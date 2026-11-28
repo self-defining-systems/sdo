@@ -519,7 +519,7 @@ def test_exec_stdout_carries_only_applied_changes_and_reports_still_reach_fuzzop
     assert "diagnosed" in [json.loads(line)["event"] for line in timeline.read_text().splitlines()]
 
 
-# Per-episode fallback pages: the plain arm's episode rule (repage.Harm), applied to SDO after its own pages. -------
+# Per-episode fallback pages: the harm-episode rule (repage.Harm), applied to SDO after its own pages. ---------------
 
 #: FuzzOps settles a second's requests this long after it.
 LAG = 4
@@ -619,7 +619,7 @@ def _episode_starts(record: dict[str, Any]) -> list[str]:
     return [episode["at"] for episode in record["episodes"]]
 
 
-def test_a_later_harm_episode_sdo_missed_gets_the_plain_arms_page_after_the_fallback_delay(
+def test_a_later_harm_episode_sdo_missed_gets_a_harness_page_after_the_fallback_delay(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # SDO pages itself for the first episode and closes; users are hurt again from 100 s and SDO never notices.
@@ -633,7 +633,7 @@ def test_a_later_harm_episode_sdo_missed_gets_the_plain_arms_page_after_the_fall
     assert (first["at"], first["sdo_page_at"], first["fallback_id"]) == (_at(0), _at(15), None)
     assert (second["at"], second["sdo_page_at"], second["open_incident"]) == (_at(100), None, None)
     assert (second["fallback_id"], second["fallback_page_at"]) == (alert["id"], _at(220))
-    # The row's first page stays SDO's own; the page limit is the plain arm's.
+    # The row's first page stays SDO's own; the page limit is the problem's faults plus one.
     assert (record["page_source"], record["sdo_page_at"], record["fallback_id"]) == ("own", _at(15), None)
     assert record["page_limit"] == 4
     # Standing by only after SDO's first close, while SDO is idle and no page is pending.
@@ -672,7 +672,7 @@ def test_a_later_episode_that_ended_before_the_delay_is_not_paged(
     assert _episode_starts(record) == [_at(0), _at(100)]
 
 
-def test_harness_pages_stop_at_the_plain_arms_limit_counting_sdos_own(
+def test_harness_pages_stop_at_the_page_limit_counting_sdos_own(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # One fault: two pages at most. SDO missed every episode, so the harness pages the first two.
@@ -680,7 +680,7 @@ def test_harness_pages_stop_at_the_plain_arms_limit_counting_sdos_own(
     run = Run(tmp_path, monkeypatch, bad=bad, end=700)
     record = run.watch(SINGLE)
     assert run.page_times() == [120, 320]
-    # Paged out, the watch ends once SDO is idle, as the plain arm stops watching at its limit.
+    # Paged out, the watch ends once SDO is idle.
     assert [bool(e["fallback_id"]) for e in record["episodes"]] == [True, True]
     # The first page is the row's fallback page, as before.
     assert (record["page_source"], record["fallback_page_at"]) == ("fallback", _at(120))
@@ -691,7 +691,7 @@ def test_harness_pages_stop_at_the_plain_arms_limit_counting_sdos_own(
     assert run.page_times() == [320]
 
 
-def test_fallback_episodes_are_the_plain_arms_episodes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fallback_episodes_are_the_harm_rules_episodes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bad = [range(20), range(34, 40), range(56, 60), range(200, 210)]
     run = Run(tmp_path, monkeypatch, bad=bad, own=[(5, 250)], end=300)
     record = run.watch()

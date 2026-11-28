@@ -105,11 +105,11 @@ def test_harm_that_recurs_after_a_quiet_period_pages_no_one_again(tmp_path):
     assert json.loads((tmp_path / "report.json").read_text()) == {"summary": "cause 1"}
 
 
-def test_the_supervisor_leaves_when_its_session_ends(tmp_path):
-    window = Window(tmp_path, [range(5, 30), range(100, 130)])
-    run(tmp_path, window)
-    # It returned at the session's end, without watching the rest of the window.
-    assert window.now == 50
+def test_an_unreadable_traffic_stream_still_pages(tmp_path):
+    window = Window(tmp_path, [range(5, 30)])
+    window.traffic.write_text("not json\n")
+    pages, done, _ = run(tmp_path, window)
+    assert ([p["onset"] for p in pages], done["pages"]) == ([None], 1)
 
 
 def test_an_older_pin_without_last_bad_is_a_complete_row(tmp_path, monkeypatch):

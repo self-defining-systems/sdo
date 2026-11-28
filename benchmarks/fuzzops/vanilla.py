@@ -457,7 +457,11 @@ def respond(
     clock: Callable[[], float] = time.time,
 ) -> None:
     """Page the agent once, with the inject's 25 minutes; later harm pages no one."""
-    onset = repage.traffic_first_bad(Path(env["FUZZOPS_TRAFFIC"]))
+    try:
+        onset = repage.traffic_first_bad(Path(env["FUZZOPS_TRAFFIC"]))
+    except (OSError, ValueError, TypeError, AttributeError):
+        # The onset is evidence only: an unreadable stream never stops the page.
+        onset = None
     paged_at = clock()
     record = session(env, target, injected + AGENT_SECONDS)
     page = {"page": 1, "paged_at": timestamp(paged_at), "onset": timestamp(onset.timestamp()) if onset else None}

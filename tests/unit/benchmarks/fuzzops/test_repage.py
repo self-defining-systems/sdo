@@ -38,3 +38,55 @@ def test_the_quiet_period_is_sdos_stability_window():
     assert found
     assert float(found[1]) == repage.QUIET_SECONDS
     assert "stability_window" not in (root / "benchmarks/fuzzops/sdo-bench.yaml").read_text()
+
+
+def episodes(bad: list[range], end: int = 300, lag: int = 4) -> list[datetime]:
+    """The episode starts :class:`repage.Harm` sees in one FuzzOps sample a second, users hurt in ``bad``."""
+    seconds = sorted(s for span in bad for s in span)
+    harm, starts = repage.Harm(), []
+    for published in range(1, end):
+        through = published - lag
+        seen = [s for s in seconds if s < through]
+        at = lambda s: (T0 + timedelta(seconds=s)).isoformat()  # noqa: E731
+        harm.observe(
+            {
+                "through": at(through),
+                "first_bad": {"Start": at(seen[0])} if seen else None,
+                "last_bad": {"Start": at(seen[-1])} if seen else None,
+            }
+        )
+        if harm.episode is not None and (not starts or starts[-1] != harm.episode):
+            starts.append(harm.episode)
+    return starts
+
+
+@pytest.mark.parametrize(
+    ("bad", "starts"),
+    [
+        # Bad again within the quiet period: the same episode, as SDO's incident that was never Recovered.
+        ([range(5, 60), range(60 + int(repage.QUIET_SECONDS) - 1, 90)], [5]),
+        # Exactly the quiet period is enough.
+        ([range(5, 60), range(60 + int(repage.QUIET_SECONDS), 90)], [5, 60 + int(repage.QUIET_SECONDS)]),
+        ([range(5, 30), range(100, 130), range(200, 220)], [5, 100, 200]),
+    ],
+)
+def test_a_bad_second_after_the_quiet_period_starts_a_new_episode(bad, starts):
+    assert episodes(bad) == [T0 + timedelta(seconds=s) for s in starts]
+
+
+def test_harmed_holds_until_the_quiet_period_passes():
+    harm = repage.Harm()
+    at = lambda s: (T0 + timedelta(seconds=s)).isoformat()  # noqa: E731
+    bad = {"Start": at(5)}
+    harm.observe({"through": at(6), "first_bad": bad, "last_bad": bad})
+    assert harm.harmed
+    harm.observe({"through": at(6 + repage.QUIET_SECONDS - 1), "first_bad": bad, "last_bad": bad})
+    assert harm.harmed
+    harm.observe({"through": at(6 + repage.QUIET_SECONDS), "first_bad": bad, "last_bad": bad})
+    assert not harm.harmed
+
+
+def test_a_pin_without_last_bad_is_unsupported():
+    harm = repage.Harm()
+    harm.observe({"through": T0.isoformat(), "first_bad": None})
+    assert harm.unsupported
