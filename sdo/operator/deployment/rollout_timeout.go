@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -33,6 +34,9 @@ type RolloutTimeoutError struct {
 	Stalled bool
 	// Reason names why the rollout ended; see the RolloutReason constants.
 	Reason RolloutReason
+	// Logs is the last output of the crashing containers' previous run,
+	// rendered after the advice so the deployer can fix the cause in one round.
+	Logs string
 }
 
 // RolloutReason is the typed cause of a RolloutTimeoutError.
@@ -56,6 +60,10 @@ const (
 	// RolloutReasonJobRetryDeadline: the rollout deadline passed while the
 	// Job's attempts kept failing.
 	RolloutReasonJobRetryDeadline RolloutReason = "job-retry-deadline-exceeded"
+	// RolloutReasonCrashLoop: a container reached Kubernetes' own give-up
+	// state before the deadline: CrashLoopBackOff with an entrypoint that
+	// cannot run, or with the kubelet's back-off at its cap; see crashGivenUp.
+	RolloutReasonCrashLoop RolloutReason = "container-crash-loop"
 )
 
 func (e *RolloutTimeoutError) Error() string {
@@ -71,6 +79,9 @@ func (e *RolloutTimeoutError) Error() string {
 		message := fmt.Sprintf("workload %s did not become ready after %s (limit %s) and its pods are not progressing: %s. This is a plan problem, not a time limit", e.Resource, waited.Round(time.Second), e.Limit, detail)
 		if e.Advice != "" {
 			message += ": " + e.Advice
+		}
+		if e.Logs != "" {
+			message += ". " + e.Logs
 		}
 		return message
 	}
@@ -97,6 +108,16 @@ const (
 	mountGrace      = 90 * time.Second
 	imagePullGrace  = 2 * time.Minute
 	crashLoopRepeat = 3
+	// crashLoopGiveUp is the restart count at which a container in
+	// CrashLoopBackOff waits out the kubelet's capped back-off: the kubelet
+	// waits 10s, 20s, 40s, 80s and 160s before restarts 1 to 5 and then its
+	// 5-minute maximum (sdk.DefaultSelfHealHold), so CrashLoopBackOff after the
+	// 5th restart means about 5 minutes of identical failures and Kubernetes
+	// itself has stopped retrying quickly.
+	crashLoopGiveUp  = 5
+	maxCrashLogs     = 2
+	crashLogLines    = 20
+	maxCrashLogBytes = 1500
 )
 
 func (b CommandBackend) now() time.Time {
@@ -150,6 +171,9 @@ func (b CommandBackend) rolloutTimeout(ctx context.Context, resourceID string, l
 	assessment := assessRollout(resourceID, pods, events, b.now(), b.rolloutInputsFor(ctx, resourceID, workload, limit, limit))
 	failure.Detail, failure.Stalled, failure.Advice = assessment.Detail, !assessment.Progressing, assessment.Advice
 	failure.Reason = assessment.reason()
+	if failure.Stalled {
+		failure.Logs = b.crashLogs(resourceID, pods)
+	}
 	return failure
 }
 
@@ -164,7 +188,7 @@ func (b CommandBackend) stuckRollout(ctx context.Context, resourceID string, lim
 	if !assessment.Stuck {
 		return nil
 	}
-	return &RolloutTimeoutError{Resource: resourceID, Limit: limit, Waited: waited, Detail: assessment.Detail, Advice: assessment.Advice, Stalled: true, Reason: assessment.reason()}
+	return &RolloutTimeoutError{Resource: resourceID, Limit: limit, Waited: waited, Detail: assessment.Detail, Advice: assessment.Advice, Stalled: true, Reason: assessment.reason(), Logs: b.crashLogs(resourceID, pods)}
 }
 
 type containerStatus struct {
@@ -235,12 +259,17 @@ type rolloutAssessment struct {
 	// because containers of that kind were still retrying past the progress
 	// deadline; empty otherwise.
 	RetryKind string
+	// CrashLoop is true when a container reached Kubernetes' give-up state
+	// (crashGivenUp) before the deadline.
+	CrashLoop bool
 }
 
 func (a rolloutAssessment) reason() RolloutReason {
 	switch {
 	case a.Progressing:
 		return RolloutReasonProgressing
+	case a.CrashLoop:
+		return RolloutReasonCrashLoop
 	case a.RetryKind == retryInit:
 		return RolloutReasonInitRetryDeadline
 	case a.RetryKind == retryContainer:
@@ -326,6 +355,7 @@ type podVerdict struct {
 	progress string // positive evidence of progress, empty if none
 	stuck    bool
 	retry    string // stuck is only containers of this kind retrying past the deadline
+	crash    bool   // a container reached Kubernetes' give-up state (crashGivenUp)
 	advice   []string
 	notes    []string
 }
@@ -354,13 +384,14 @@ func hasEvent(events []rolloutEvent, reasons ...string) bool {
 }
 
 const (
-	adviceSchedule = "the pod cannot be scheduled: fix its resource requests, nodeSelector/affinity/tolerations or the PersistentVolumeClaim and storageClass it needs"
-	adviceMount    = "a volume cannot be mounted: every ConfigMap, Secret and PVC the pod mounts must be defined in the plan with that exact name and keys"
-	advicePull     = "the image cannot be pulled: use the image reference the build produced, with a valid name and tag"
-	adviceConfig   = "the container cannot be created: fix its env valueFrom/ConfigMap/Secret references, command or securityContext"
-	adviceCrash    = "the container keeps crashing: read its exit code and fix the command, environment, config or the dependency host/port it connects to"
-	adviceProbe    = "the container runs but never reports ready: fix the readinessProbe port, path and timing, or the configuration the app needs to start serving"
-	adviceNoPods   = "the controller cannot create pods: fix the ServiceAccount, namespace, quota or pod security settings named in the events"
+	adviceSchedule  = "the pod cannot be scheduled: fix its resource requests, nodeSelector/affinity/tolerations or the PersistentVolumeClaim and storageClass it needs"
+	adviceMount     = "a volume cannot be mounted: every ConfigMap, Secret and PVC the pod mounts must be defined in the plan with that exact name and keys"
+	advicePull      = "the image cannot be pulled: use the image reference the build produced, with a valid name and tag"
+	adviceConfig    = "the container cannot be created: fix its env valueFrom/ConfigMap/Secret references, command or securityContext"
+	adviceCrash     = "the container keeps crashing: read its exit code and fix the command, environment, config or the dependency host/port it connects to"
+	adviceProbe     = "the container runs but never reports ready: fix the readinessProbe port, path and timing, or the configuration the app needs to start serving"
+	adviceCannotRun = "the container's entrypoint cannot run (exit 126/127 or a start error: a missing binary, shared library or execute permission in the runtime image): fix the image's runtime stage or the command"
+	adviceNoPods    = "the controller cannot create pods: fix the ServiceAccount, namespace, quota or pod security settings named in the events"
 )
 
 // A container that has run proves the pod passed volume setup.
@@ -476,6 +507,16 @@ func (v *podVerdict) retryContainer(kind string, s containerStatus, in rolloutIn
 	if kind == retryInit {
 		label = "init " + s.Name
 	}
+	if cannotRun, givenUp := crashGivenUp(s, in); givenUp {
+		v.stuck, v.crash = true, true
+		if cannotRun {
+			v.advice = append(v.advice, adviceCannotRun)
+		} else {
+			v.advice = append(v.advice, adviceCrash)
+		}
+		v.notes = append(v.notes, label+" crash-looping ("+lastExit(s)+")")
+		return
+	}
 	switch {
 	case len(in.RunningJobs) > 0:
 		if v.progress == "" {
@@ -492,6 +533,27 @@ func (v *podVerdict) retryContainer(kind string, s containerStatus, in rolloutIn
 		}
 		v.advice = append(v.advice, "deadline exceeded while "+strings.TrimPrefix(kind+" ", retryContainer+" ")+"container "+s.Name+" was retrying ("+lastExit(s)+"): fix its command, environment or the dependency it waits for")
 	}
+}
+
+// crashGivenUp reports a container in CrashLoopBackOff, the kubelet's own
+// signal that it terminated and is being restarted with back-off, that
+// Kubernetes will not heal by retrying. cannotRun is an entrypoint the runtime
+// could not run (exit 126 or 127, or a StartError/ContainerCannotRun
+// termination): no dependency appearing later changes that, so its first
+// back-off is the give-up, even while a Job runs. Any other exit is given up
+// once the back-off reached its cap (crashLoopGiveUp restarts) with no Job of
+// the same or an earlier phase still running; before that, the container may
+// still be waiting for a dependency that is starting.
+func crashGivenUp(s containerStatus, in rolloutInputs) (cannotRun, givenUp bool) {
+	if s.State.Waiting == nil || s.State.Waiting.Reason != "CrashLoopBackOff" {
+		return false, false
+	}
+	if t := s.LastState.Terminated; t != nil && s.RestartCount > 0 {
+		if t.ExitCode == 126 || t.ExitCode == 127 || t.Reason == "StartError" || t.Reason == "ContainerCannotRun" {
+			return true, true
+		}
+	}
+	return false, s.RestartCount >= crashLoopGiveUp && len(in.RunningJobs) == 0
 }
 
 // containerRetrying reports a container that exited non-zero and is being
@@ -618,6 +680,7 @@ func assessRollout(resourceID string, podsJSON, eventsJSON []byte, now time.Time
 			}
 			if verdict.stuck {
 				result.Stuck = true
+				result.CrashLoop = result.CrashLoop || verdict.crash
 				if verdict.retry == "" {
 					retryOnly = false
 				} else if retryKind != retryInit {
@@ -674,4 +737,54 @@ func clip(s string, max int) string {
 		return string(runes[:max]) + "..."
 	}
 	return s
+}
+
+// crashLogs reads the last log lines of up to maxCrashLogs unready containers
+// that exited non-zero, from their previous (crashed) run, so the failure
+// carries the cause the exit code alone does not name. Logs are best effort:
+// a container whose log cannot be read is skipped.
+func (b CommandBackend) crashLogs(resourceID string, podsJSON []byte) string {
+	var list struct {
+		Items []podObject `json:"items"`
+	}
+	if json.Unmarshal(podsJSON, &list) != nil {
+		return ""
+	}
+	namespace := strings.Split(resourceID, "/")[1]
+	var sections []string
+	for _, pod := range list.Items {
+		if podReady(pod) {
+			continue
+		}
+		for _, statuses := range [][]containerStatus{pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses} {
+			for _, s := range statuses {
+				if len(sections) == maxCrashLogs {
+					return strings.Join(sections, " ")
+				}
+				if s.Ready || !containerRetrying(s) {
+					continue
+				}
+				args := []string{"logs", pod.Metadata.Name, "--namespace", namespace, "--container=" + s.Name, fmt.Sprintf("--tail=%d", crashLogLines)}
+				if s.State.Terminated == nil {
+					args = append(args, "--previous")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				output, err := b.run(ctx, b.kubectl(), b.kubectlArgs(args...), nil)
+				cancel()
+				text := strings.TrimSpace(string(output))
+				if err != nil || text == "" {
+					continue
+				}
+				if len(text) > maxCrashLogBytes {
+					cut := len(text) - maxCrashLogBytes
+					for cut < len(text) && !utf8.RuneStart(text[cut]) {
+						cut++
+					}
+					text = "..." + text[cut:]
+				}
+				sections = append(sections, fmt.Sprintf("Last log lines of pod %s container %s (previous run, %s): %s", pod.Metadata.Name, s.Name, lastExit(s), text))
+			}
+		}
+	}
+	return strings.Join(sections, " ")
 }
