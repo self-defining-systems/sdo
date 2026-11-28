@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,7 +96,7 @@ func TestAssessRolloutClassifiesOnPositiveEvidenceOnly(t *testing.T) {
 		{"missing configmap volume", podOpen + `{"phase":"Pending","containerStatuses":[{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}` + podClose, warning("FailedMount", `configmap \"web-conf\" not found`), false, true, []string{"FailedMount", "web-conf", "cannot be mounted"}},
 		{"image pull backoff", podOpen + `{"phase":"Pending","containerStatuses":[{"name":"web","state":{"waiting":{"reason":"ImagePullBackOff"}}}]}` + podClose, "", false, true, []string{"ImagePullBackOff", "cannot be pulled"}},
 		{"main container exited nonzero", podOpen + `{"phase":"Failed","containerStatuses":[{"name":"web","state":{"terminated":{"exitCode":2,"reason":"Error"}}}]}` + podClose, "", false, true, []string{"exit 2"}},
-		{"init container failing past the deadline", podOpen + `{"phase":"Pending","initContainerStatuses":[{"name":"wait-db","restartCount":5,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}],"containerStatuses":[{"name":"web","state":{"waiting":{"reason":"PodInitializing"}}}]}` + podClose, "", false, true, []string{"init wait-db", "init container wait-db"}},
+		{"init container failing past the deadline", podOpen + `{"phase":"Pending","initContainerStatuses":[{"name":"wait-db","restartCount":5,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}],"containerStatuses":[{"name":"web","state":{"waiting":{"reason":"PodInitializing"}}}]}` + podClose, "", false, true, []string{"init wait-db", "init wait-db crash-looping"}},
 		{"zero pods and replicaset cannot create", `{"items":[]}`, `{"reason":"FailedCreate","message":"error looking up service account demo/web: not found","involvedObject":{"kind":"ReplicaSet","name":"web-5d9"}}`, false, true, []string{"no pods exist", "service account", "cannot create pods"}},
 		{"zero pods no events", `{"items":[]}`, "", false, false, []string{"no pods exist"}},
 		{"ready pod beside a progressing one", `{"items":[{"metadata":{"name":"web-0",` + podAge + `},"status":{"phase":"Running","containerStatuses":[{"name":"web","ready":true,"state":{"running":{` + longAgo + `}}}]}},{"metadata":{"name":"web-1",` + podAge + `},"status":{"phase":"Pending","containerStatuses":[{"name":"web","state":{"waiting":{"reason":"ContainerCreating"}}}]}}]}`, "", true, false, []string{"ready"}},
@@ -357,5 +358,118 @@ func TestRolloutMountEventsStopApplyingOnceInitStarts(t *testing.T) {
 	got := assessRollout("Deployment/demo/web", []byte(pods), []byte(events), now, rolloutInputs{})
 	if got.Stuck || !got.Progressing {
 		t.Fatalf("expected init progress at pod age 93s: %+v", got)
+	}
+}
+
+// crashPod is a main container in CrashLoopBackOff after restarts whose last
+// termination had the given exit code.
+func crashPod(restarts, exit int, reason string) string {
+	return podOpen + `{"phase":"Running","containerStatuses":[{"name":"app","restartCount":` + itoa(restarts) +
+		`,"state":{"waiting":{"reason":"CrashLoopBackOff","message":"back-off restarting failed container"}},"lastState":{"terminated":{"exitCode":` +
+		itoa(exit) + `,"reason":"` + reason + `"}}}]}` + podClose
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// A container whose entrypoint cannot run (exit 126/127, StartError,
+// ContainerCannotRun) is in Kubernetes' give-up state on its first
+// CrashLoopBackOff: no dependency appearing later can make it start, so the
+// rollout is stuck at once, even before the progress deadline.
+func TestCrashLoopOfAnEntrypointThatCannotRunIsStuckAtOnce(t *testing.T) {
+	early := rolloutInputs{Waited: 40 * time.Second, Deadline: 10 * time.Minute}
+	for name, pods := range map[string]string{
+		"exit 127":           crashPod(1, 127, "Error"),
+		"exit 126":           crashPod(2, 126, "Error"),
+		"StartError":         crashPod(1, 128, "StartError"),
+		"ContainerCannotRun": crashPod(1, 128, "ContainerCannotRun"),
+	} {
+		got := assessRollout("Deployment/demo/web", []byte(pods), []byte(`{"items":[]}`), mustTime(testNow), early)
+		if !got.Stuck || got.Progressing || got.reason() != RolloutReasonCrashLoop {
+			t.Fatalf("%s: want stuck crash loop, got %+v", name, got)
+		}
+		if !strings.Contains(got.Advice, "cannot run") {
+			t.Fatalf("%s: advice must say the entrypoint cannot run: %s", name, got.Advice)
+		}
+	}
+}
+
+// Any other crash loop is stuck once the kubelet's back-off has reached its
+// 5-minute cap (CrashLoopBackOff after the 5th restart), unless a Job of the
+// same or an earlier phase still runs; fewer restarts may be a dependency
+// that is still starting.
+func TestCrashLoopIsStuckOnceKubeletBackOffIsCapped(t *testing.T) {
+	early := rolloutInputs{Waited: 5 * time.Minute, Deadline: 10 * time.Minute}
+	got := assessRollout("Deployment/demo/web", []byte(crashPod(4, 1, "Error")), []byte(`{"items":[]}`), mustTime(testNow), early)
+	if got.Stuck || !got.Progressing {
+		t.Fatalf("4 restarts is still inside the kubelet's growing back-off: %+v", got)
+	}
+	got = assessRollout("Deployment/demo/web", []byte(crashPod(5, 1, "Error")), []byte(`{"items":[]}`), mustTime(testNow), early)
+	if !got.Stuck || got.reason() != RolloutReasonCrashLoop {
+		t.Fatalf("5 restarts in CrashLoopBackOff is Kubernetes' give-up: %+v", got)
+	}
+	jobs := rolloutInputs{Waited: 5 * time.Minute, Deadline: 10 * time.Minute, RunningJobs: []string{"Job/demo/migrate"}}
+	got = assessRollout("Deployment/demo/web", []byte(crashPod(5, 1, "Error")), []byte(`{"items":[]}`), mustTime(testNow), jobs)
+	if got.Stuck || !got.Progressing {
+		t.Fatalf("a running Job keeps a generic crash loop waiting: %+v", got)
+	}
+}
+
+// A slow-starting container that fails once and then becomes ready passes.
+func TestObserveSlowStarterThatRestartsOnceThenBecomesReadyPasses(t *testing.T) {
+	notReady := podOpen + `{"phase":"Running","containerStatuses":[{"name":"app","restartCount":1,"state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"exitCode":1,"reason":"Error"}}}]}` + podClose
+	ready := strings.Replace(rollingDeployment, `"readyReplicas":0`, `"readyReplicas":1,"availableReplicas":1,"replicas":1`, 1)
+	gets := 0
+	backend := CommandBackend{
+		ObserveLimit: 10 * time.Minute,
+		Run: func(_ context.Context, _ string, args []string, _ []byte) ([]byte, error) {
+			if len(args) > 1 && args[1] == "pods" {
+				return []byte(notReady), nil
+			}
+			gets++
+			if gets > 30 {
+				return []byte(ready), nil
+			}
+			return []byte(rollingDeployment), nil
+		},
+	}
+	if _, err := observeWithClock(backend, context.Background(), 2*time.Second, 100); err != nil {
+		t.Fatalf("a pod that restarts once and becomes ready must pass: %v", err)
+	}
+}
+
+// The crash-loop failure ends the wait within a minute and carries the last
+// termination and the container's last log lines from its previous run.
+func TestObserveFailsFastOnCrashLoopWithExitCodeAndLogs(t *testing.T) {
+	var logArgs []string
+	backend := CommandBackend{
+		ObserveLimit: 10 * time.Minute,
+		Run: func(_ context.Context, _ string, args []string, _ []byte) ([]byte, error) {
+			switch {
+			case len(args) > 1 && args[1] == "pods":
+				return []byte(crashPod(2, 127, "Error")), nil
+			case len(args) > 0 && args[0] == "logs":
+				logArgs = args
+				return []byte("starting\n/app/server: error while loading shared libraries: libsynthetic.so.1: cannot open shared object file\n"), nil
+			}
+			return []byte(rollingDeployment), nil
+		},
+	}
+	waited, err := observeWithClock(backend, context.Background(), 2*time.Second, 1000)
+	var timeout *RolloutTimeoutError
+	if !errors.As(err, &timeout) || !timeout.Stalled || timeout.Reason != RolloutReasonCrashLoop {
+		t.Fatalf("want a crash-loop plan outcome, got %v", err)
+	}
+	if waited > time.Minute {
+		t.Fatalf("waited %s on a crash loop", waited)
+	}
+	for _, want := range []string{"exit 127", "app", "libsynthetic.so.1: cannot open shared object file", "previous run"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("feedback lacks %q: %v", want, err)
+		}
+	}
+	for _, want := range []string{"web-1", "--container=app", "--previous", "--namespace"} {
+		if !strings.Contains(strings.Join(logArgs, " "), want) {
+			t.Fatalf("log read lacks %q: %v", want, logArgs)
+		}
 	}
 }
