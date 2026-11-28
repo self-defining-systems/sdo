@@ -211,7 +211,7 @@ func (d Deployer) BuildImages(ctx context.Context, checkout string, plan *contra
 	request := in.request
 	request.Finished = progressReporter(report, opts)
 	if opts.Progress != nil {
-		opts.Progress(fmt.Sprintf("Building %d images from tree %s; one line as each finishes:", len(report.Images), shortTree(report.Tree)))
+		opts.Progress(fmt.Sprintf("Building %d images from tree %s; one line as each finishes; this command returns when all are done:", len(report.Images), shortTree(report.Tree)))
 	}
 	resolved, err := d.Images.ResolveAll(ctx, report.Images, declared, request)
 	if err != nil {

@@ -32,7 +32,7 @@ from libs.agent_cli.usage_checkpoint import UsageCheckpoint
 from sdo.agents.context_output import save_context
 from sdo.agents.prompt_templates import RenderedPrompt, named_prompt, render_prompt
 from sdo.agents.prompt_templates import run_agent_turn as run_structured_turn
-from sdo.agents.provider import memory_check_timeout_seconds
+from sdo.agents.provider import bash_tool_timeouts, memory_check_timeout_seconds
 from sdo.agents.replay import selected_skills_root
 from sdo.agents.responder.credentials import SKILLS_ROOT
 from sdo.agents.responder.memory_check import (
@@ -141,11 +141,8 @@ _CHECK_TOOL_SLACK_SECONDS = 30
 
 
 def closing_tool_timeouts() -> dict[str, str]:
-    """The closing turn's Bash tool bound (Claude Code's ``BASH_DEFAULT_TIMEOUT_MS`` and ``BASH_MAX_TIMEOUT_MS``): the
-    memory-check bound plus slack. The CLI's own default is 2 minutes, shorter than a check on a cold Go cache, so the
-    agent's foreground check was moved to the background and the agent slept blind until it guessed the check ended."""
-    milliseconds = str((memory_check_timeout_seconds() + _CHECK_TOOL_SLACK_SECONDS) * 1000)
-    return {"BASH_DEFAULT_TIMEOUT_MS": milliseconds, "BASH_MAX_TIMEOUT_MS": milliseconds}
+    """The closing turn's Bash tool bound: the memory-check bound plus slack."""
+    return bash_tool_timeouts(memory_check_timeout_seconds() + _CHECK_TOOL_SLACK_SECONDS)
 
 
 def closing_prompt(*, incident_id: str, changes: Sequence[str]) -> RenderedPrompt:

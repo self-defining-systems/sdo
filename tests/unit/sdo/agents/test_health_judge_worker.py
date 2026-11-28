@@ -8,6 +8,7 @@ from sdo.agents.code_paths import SKILLS_ROOT
 from sdo.agents.health_judge import worker as judge_worker
 from sdo.agents.health_judge.worker import _validate_judge_draft, run_judge_task
 from sdo.agents.lifecycle.agents import CodexLifecycleBackend, HealthJudgeDraft
+from sdo.agents.provider import lifecycle_timeout_seconds
 from sdo.contracts.proto import (
     AgentTask,
     HealthJudgeRequest,
@@ -192,6 +193,10 @@ def test_design_task_runs_through_the_worker_with_its_production_environment(
     document = json.loads(checkpoint.read_text())
     assert (document["incident_id"], document["task_id"], document["phase"]) == ("", "initial-judge-1", "design")
     assert (session / "setup-usage.jsonl").is_file()
+    if provider == "claude":
+        environment = agent.executor.spawns[-1].env
+        bound = str(lifecycle_timeout_seconds() * 1000)
+        assert environment["BASH_DEFAULT_TIMEOUT_MS"] == environment["BASH_MAX_TIMEOUT_MS"] == bound
 
 
 def _judge_prompt_text(name: str) -> str:

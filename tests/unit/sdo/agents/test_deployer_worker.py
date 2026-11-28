@@ -181,3 +181,26 @@ def test_deployer_turn_uses_the_configured_lifecycle_limit(tmp_path: Path, monke
     monkeypatch.setenv("SDO_LIFECYCLE_TIMEOUT_SECONDS", "5400")
     propose_source(SourceDeploymentRequest(application="demo", namespace="demo", attempt=1), tmp_path)
     assert limits == [5400]
+
+
+def test_deployer_bash_tool_runs_a_foreground_build_for_the_whole_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code caps a foreground command at 10 minutes by default; a cold build takes longer, so the deployer
+    backgrounded it and slept blind. Its Bash tool bound is the lifecycle turn limit."""
+    from types import SimpleNamespace
+
+    seen: dict[str, object] = {}
+
+    def turn(_provider: str, _prompt: str, **kwargs: object) -> SimpleNamespace:
+        seen.update(kwargs)
+        return SimpleNamespace(output_json='{"proposed":true,"summary":"ready"}', session_id="s")
+
+    monkeypatch.setenv("SDO_LIFECYCLE_TIMEOUT_SECONDS", "3600")
+    monkeypatch.setattr("sdo.agents.source_deployment.worker.run_structured_turn", turn)
+    request = SourceDeploymentRequest(application="demo", namespace="demo", attempt=1, registry_host="r.synthetic:5000")
+    propose_source(request, tmp_path)
+    assert seen["timeout_seconds"] == 3600
+    environment = seen["environment"]
+    assert isinstance(environment, dict)
+    assert environment["BASH_DEFAULT_TIMEOUT_MS"] == environment["BASH_MAX_TIMEOUT_MS"] == "3600000"

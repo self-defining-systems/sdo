@@ -65,6 +65,17 @@ def lifecycle_timeout_seconds(environ: Mapping[str, str] | None = None) -> int:
     return positive_seconds(LIFECYCLE_TIMEOUT_ENV, "lifecycle timeout", environ)
 
 
+def bash_tool_timeouts(seconds: int) -> dict[str, str]:
+    """Claude Code's Bash tool bounds (``BASH_DEFAULT_TIMEOUT_MS`` and ``BASH_MAX_TIMEOUT_MS``) for a turn whose
+    commands may run *seconds*. The CLI's own bounds (2 and 10 minutes) are shorter than a cold image build or memory
+    check, so the agent backgrounded those commands and slept a fixed guess past their end."""
+
+    if seconds <= 0:
+        raise ValueError("bash tool timeout must be positive seconds")
+    milliseconds = str(seconds * 1000)
+    return {"BASH_DEFAULT_TIMEOUT_MS": milliseconds, "BASH_MAX_TIMEOUT_MS": milliseconds}
+
+
 def memory_check_timeout_seconds(environ: Mapping[str, str] | None = None) -> int:
     """The configured limit of one memory check; the controller always sets it."""
 

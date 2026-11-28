@@ -239,4 +239,8 @@ func TestBuildImagesReportsProgressPerImage(t *testing.T) {
 	if !strings.Contains(joined, "Building 2 images") || !strings.Contains(joined, "failed  "+buildRegistry+"/currency:1") || !strings.Contains(joined, "ok      "+buildRegistry+"/frontend:1") || !strings.Contains(joined, "of 2") {
 		t.Fatalf("progress:\n%s", joined)
 	}
+	// An agent that backgrounded the command slept a fixed guess past its end; the first line says it returns.
+	if !strings.HasSuffix(lines[0], "this command returns when all are done:") {
+		t.Fatalf("first progress line does not say when the command returns: %q", lines[0])
+	}
 }
