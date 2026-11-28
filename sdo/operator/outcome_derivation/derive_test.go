@@ -131,3 +131,56 @@ func TestAgentReportedChangesDecideSuccessOnlyWithTheRecordingOff(t *testing.T) 
 		})
 	}
 }
+
+// A clear that followed SDO's own write is a repair, whatever its receipt says about credit: a stage write handed off
+// at its deadline keeps its apply-time rollout_pending error and a SUPERSEDED settlement, so its receipt reads FAILED,
+// yet it wrote the object and Recovered counted it. Only a write that changed nothing, was rolled back, or landed
+// outside detection..clear leaves the clear without action.
+func TestSDOWriteBeforeTheClearIsSuccessWhateverItsCredit(t *testing.T) {
+	at := func(seconds int) *timestamppb.Timestamp {
+		return timestamppb.New(time.Date(2026, 11, 10, 12, 0, seconds, 0, time.UTC))
+	}
+	restore := &contracts.Action{Kind: &contracts.Action_ReconcileFromSource{ReconcileFromSource: &contracts.ReconcileFromSource{
+		Ref: &contracts.ObjectRef{ApiVersion: "apps/v1", Kind: "StatefulSet", Namespace: "app", Name: "store"},
+	}}}
+	handedOff := func() *contracts.PlanApplication {
+		return &contracts.PlanApplication{
+			ApplicationId: "application-1", Applied: true, ActionsApplied: []*contracts.Action{restore},
+			StartedAt: at(1), CompletedAt: at(2), Error: "rollout_pending: StatefulSet/store rollout is pending",
+			RolloutPending:            &contracts.RolloutPending{Reason: "StatefulSet/store rollout is pending"},
+			SettlementRejectionReason: contracts.SettlementRejectionReason_SETTLEMENT_REJECTION_REASON_SUPERSEDED,
+		}
+	}
+	failedReceipt := &contracts.RepairActionReceipt{ActionId: "sdo-program-application-1", Kind: "program-plan", StartedAt: at(1), CompletedAt: at(2), FailureReason: "application_error"}
+	for name, tc := range map[string]struct {
+		mutate func(*contracts.PlanApplication)
+		want   string
+	}{
+		"handed-off stage write":   {func(*contracts.PlanApplication) {}, outcomeclass.Success},
+		"write after the clear":    {func(a *contracts.PlanApplication) { a.StartedAt, a.CompletedAt = at(8), at(9) }, outcomeclass.ClearedWithoutAction},
+		"write before detection":   {func(a *contracts.PlanApplication) { a.StartedAt, a.CompletedAt = at(-6), at(-5) }, outcomeclass.ClearedWithoutAction},
+		"rolled back":              {func(a *contracts.PlanApplication) { a.RolledBack = true }, outcomeclass.ClearedWithoutAction},
+		"nothing written":          {func(a *contracts.PlanApplication) { a.ActionsApplied = nil }, outcomeclass.ClearedWithoutAction},
+		"not applied":              {func(a *contracts.PlanApplication) { a.Applied = false }, outcomeclass.ClearedWithoutAction},
+		"dry run":                  {func(a *contracts.PlanApplication) { a.DryRun = true }, outcomeclass.ClearedWithoutAction},
+		"rollback failed":          {func(a *contracts.PlanApplication) { a.RollbackError = "conflict" }, outcomeclass.ClearedWithoutAction},
+		"never completed recorded": {func(a *contracts.PlanApplication) { a.CompletedAt = nil }, outcomeclass.ClearedWithoutAction},
+	} {
+		t.Run(name, func(t *testing.T) {
+			closure := outOfReachClosure(outcomeclass.ReachInScope, true)
+			closure.HealthClearedAt = at(3)
+			application := handedOff()
+			tc.mutate(application)
+			closure.Result.PlanApplications = []*contracts.PlanApplication{application}
+			closure.Result.RepairActions = []*contracts.RepairActionReceipt{failedReceipt}
+			// Recording on: the agent's reported changes play no part.
+			derived, err := Derive(context.Background(), closure, "", "codex", "model", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := derived.Record.GetClassification(); got != tc.want {
+				t.Fatalf("classification = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
