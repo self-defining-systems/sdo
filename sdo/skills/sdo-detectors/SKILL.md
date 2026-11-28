@@ -33,9 +33,9 @@ only if it has a scenario):
   [probe identity](../sdo-operations-map/references/map.md#probe-identity).
 - Probes are self-contained: each passes on a freshly deployed application with nothing set up by hand.
   `Setup` steps are ensure steps (`OrExisting(status, text)` accepts the duplicate answer).
-- Advice: read the records users already have where a fixture cannot show their loss (`ReadsExistingRecords`,
-  [Users' own records](references/probes.md#users-own-records)); a later read detects loss only if no other probe
-  rewrites that record.
+- Advice: per health objective, read the records users already have where a fixture cannot show their loss
+  (`ReadsExistingRecords`, [Users' own records](references/probes.md#users-own-records)); a later read detects loss
+  only if no other probe rewrites that record.
 - Clean up what a write creates when a delete route exists (`SideEffectWriteWithCleanup`); else bound its growth.
 - Every scenario is sampled at least every 10 s; keep probe requests under 5% of the app's request rate, else
   under 4 per second. Signatures and options: [traffic reference](references/traffic.md).
