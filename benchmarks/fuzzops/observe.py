@@ -9,7 +9,7 @@ nor stops it. This watcher polls the controller state ConfigMap and
   opens, and again from the responder's confirmed root causes once it has them;
 * keeps every distinct state snapshot under ``$FUZZOPS_OUT`` for later analysis;
 * with ``--fallback-page-after``, pages SDO through its external-incident inbox for every harm episode it has not
-  paged itself for (:class:`FallbackPaging`, the plain arm's episode rule from :mod:`benchmarks.fuzzops.repage`);
+  paged itself for (:class:`FallbackPaging`, the episode rule from :mod:`benchmarks.fuzzops.repage`);
 * exits once the incident it saw is closed (or keeps watching until fuzzops ends the window); a fallback-paging
   watch stays for later episodes and stands by (``FUZZOPS_STANDBY``) while it only waits.
 """
@@ -130,14 +130,15 @@ def live_incident(state: dict[str, Any], fallback_ids: set[str]) -> tuple[str, d
 
 @dataclass
 class FallbackPaging:
-    """Which harm episodes the harness pages SDO for: the plain arm's rule with SDO's own pages first.
+    """Which harm episodes the harness pages SDO for, SDO's own pages first.
 
     Episodes are :class:`repage.Harm`'s: a bad user second after :data:`repage.QUIET_SECONDS` without one starts a new
     one. An episode SDO has paged itself for (an own incident opened at or after the episode's ``since``) gets no page.
     Otherwise the harness pages it ``delay`` seconds after its first bad second, once no SDO incident is open: the first
-    episode as the plain arm's first page (whether or not it still goes on), a later one only while it still goes on
-    and the traffic stream is live, as the plain arm's re-page. At most ``limit`` episodes are paged, SDO's own pages
-    included. Pure: the caller feeds traffic samples and controller states and sends the page."""
+    episode as the plain arm's one page (whether or not it still goes on), a later one only while it still goes on
+    and the traffic stream is live. At most ``limit`` episodes are paged, SDO's own pages included. The plain Claude
+    Code arm gets no later page: SDO keeps watching, the one-shot baseline does not. Pure: the caller feeds traffic
+    samples and controller states and sends the page."""
 
     inject: datetime
     delay: float

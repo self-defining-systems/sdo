@@ -38,16 +38,12 @@ takes `detection.self_heal_hold: 60s` from `sdo-bench.yaml`; the hold is bound i
   repeat/first ratios per sequence, churn findings, false alarms from healthy runs and alarms while gating).
 - `hooks.py`: SDO's operator hooks for fuzzops-bench (below).
 - `cellevidence.py` / `capture.py`: the per-cell evidence manifest and validator (below); `capture.py` takes build identity, host load, the Prometheus/Jaeger stores for the window and all application and control pod logs at collect time.
-- `vanilla.py`: the plain Claude Code subject. It pages the agent at the first harm onset (`FUZZOPS_TRAFFIC`'s
-  `first_bad`) and, because SDO keeps watching and would open a new incident, pages it again when users are harmed
-  anew (`repage.py`): a bad second after 15 s without one (SDO's stability window), still going while no agent is
-  working. Each page is a new session with the same scoped identity and prompt, nothing carried over, at most faults
-  + 1 pages per run; users who never had the quiet period are not paged again. While it only watches, `idle` answers
-  idle and `FUZZOPS_STANDBY` lets FuzzOps' early stop apply; `collect` ends the watch. Needs a FuzzOps pin whose
-  traffic samples carry `last_bad` (an older one pages once; a multi-fault row then fails its evidence).
+- `vanilla.py`: the plain Claude Code subject: stock Claude Code, paged once at the first harm onset
+  (`FUZZOPS_TRAFFIC`'s `first_bad`) with the inject's 25 minutes, and never again; later harm in the window pages no
+  one. `pages.jsonl` holds that one page and `done.json`'s `pages` is always 1. "Claude plus alerting" is the
+  separate ablation of SDO without its responder, not this arm.
 - `external.py`: the plain Claude arm (`vanilla.py`) around any agent command (`settings.external`: `command`, `label`, `model`), called with
   the external-agent contract of `benchmarks/sregym/fastloop/README.md` (`--phase incident` only, never `--state-in`).
-  It is paged once: the re-page is the plain Claude subject's only.
   The command confines its own agent, stops it at `--deadline-epoch`, and adds `incident/transcript.jsonl` (Claude Code
   JSONL, shell calls as `Bash`) and `incident/usage.json` to its result; a missing one makes the row's evidence
   incomplete. Host setup: `hook_command` entry `external: ... python -m benchmarks.fuzzops.external`.
@@ -123,11 +119,11 @@ evaluating detectors, joining alerts and verifying recovery. The clock starts at
 `FUZZOPS_TRAFFIC` (the AWS arm's rule); with no harm there is no page. This requires a FuzzOps pin that publishes that stream. Set `settings.fallback_page: false` to
 disable the fallback or `settings.fallback_page_seconds` to change the delay. Healthy runs send no fallback page.
 
-The same holds for every later harm episode, so SDO gets the plain arm's signal: episodes are `repage.Harm`'s (a bad
+The same holds for every later harm episode, since SDO keeps watching: episodes are `repage.Harm`'s (a bad
 second after 15 s without one starts a new one), and an episode SDO did not page itself for (an own incident opened
 after the previous episode's last bad second, or after the inject for the first) gets the same generic page, under a
 new inbox id, once its delay has passed and no SDO incident is open. A later episode is paged only while it still goes
-on and the traffic stream is live, as the plain arm's re-page; at most faults + 1 episodes are paged per row, SDO's own
+on and the traffic stream is live; at most faults + 1 episodes are paged per row, SDO's own
 pages included (`repage.page_limit`). The watch therefore stays after its incident closes, standing by
 (`FUZZOPS_STANDBY`, so FuzzOps' early stop applies) while SDO is idle and no page is pending, and ends when no further
 page can come, the window is over or the traffic stream stalls. `sdo-page.json` and `collect.json` list every episode
