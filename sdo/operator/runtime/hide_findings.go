@@ -8,19 +8,26 @@ import (
 	"time"
 
 	"sdo.dev/operator/contracts/settings"
+	"sdo.dev/operator/sdk"
 )
 
 // detection.hide_findings_from_agent (with detection.pages_only) is a
 // benchmark arm that measures what SDO's detector findings are worth to the
 // agent. The agent is told the page and nothing SDO's detectors found; it keeps
 // its cluster access (kubectl, pod logs, exec) and the application's own
-// metrics, logs and traces. Every agent-reachable surface is covered here or
+// metrics, logs and traces. SDO itself still uses them: the page's incident
+// carries the active findings as clues (page.go), so the automatic stage
+// matches learned playbooks through their own Diagnose and applies them as on
+// any page under pages_only. Every agent-reachable surface is covered here or
 // at its owner:
 //
-//   - the opening incident: admitPage opens it with no clue (page.go), and the
-//     encoded agent task is hiddenFindingsRequest of it (kubernetes_job_dispatcher.go);
-//     the task's request ConfigMap holds that same payload;
-//   - the agent's sdo commands: hiddenToolResponse below, at ResponderLoop.Handle;
+//   - the opening incident: the encoded agent task is hiddenFindingsRequest of
+//     it (kubernetes_job_dispatcher.go); the task's request ConfigMap holds
+//     that same payload;
+//   - the agent's sdo commands: hiddenToolResponse below, at ResponderLoop.Handle
+//     (the stage's own calls pass); the menu offers no finding-bound option
+//     (listMenu);
+//   - corpus captures in the session directory name no finding (captureFindings);
 //   - investigators: none start (run.go), since each is briefed on a candidate node;
 //   - the Kubernetes proxy every agent call goes through refuses SDO's control
 //     namespace and cluster-wide lists of kinds that can hold SDO state
@@ -30,6 +37,12 @@ import (
 
 // FindingsHiddenText is every hidden sdo command's answer.
 const FindingsHiddenText = "SDO's detector output is hidden in this run. Use kubectl, pod logs and exec, and the application's own metrics, logs and traces (sdo metrics, sdo logs, sdo traces, sdo source)."
+
+// PageReturnLine tells a responder working a page that it must return: no
+// detector clears a page, so Recovered is judged only after the responder
+// returned (awaitsResponderReturn). sdo detect shows it on every page; with
+// findings hidden, status and detect answer it before FindingsHiddenText.
+const PageReturnLine = "page: no detector clears a page; Recovered is judged after you return, once the alert set stays clear for the stability window. Return when it is fixed."
 
 // hiddenFindingsCommands are the sdo commands whose answer stays available: the
 // application's own telemetry, intended source state and the worker's session
@@ -53,10 +66,17 @@ func hiddenFindingsRequest(request IncidentRequest) IncidentRequest {
 // Allowed and playbook-scoped commands run as usual and lose every structured
 // detector field (the loop never refreshes its findings from the controller's
 // evidence, so a menu or diagnose sees none);
-// verify keeps only its healthy bit; detect --wait waits only for Recovered;
-// every other command answers FindingsHiddenText.
+// verify keeps only its healthy bit; on a page status and detect answer
+// PageReturnLine (detect --wait at once: a page is not Recovered before the
+// responder returns); otherwise detect --wait waits only for Recovered; every
+// other command answers FindingsHiddenText. No hidden answer carries a healthy
+// bit.
 func (l *ResponderLoop) hiddenToolResponse(ctx context.Context, request ToolRequest) ToolResponse {
+	page := l.workingAPage()
 	switch {
+	case page && (request.Command == "status" || request.Command == "detect" && request.ProgramID == "" && request.Name == ""):
+		text := PageReturnLine + "\n" + FindingsHiddenText
+		return ToolResponse{Command: request.Command, Text: text, Summary: PageReturnLine, findingsHidden: true}
 	case slices.Contains(hiddenFindingsAllowed, request.Command):
 		return withoutDetectorFields(l.handle(ctx, request))
 	case request.Command == "verify":
@@ -81,7 +101,15 @@ func (l *ResponderLoop) hiddenToolResponse(ctx context.Context, request ToolRequ
 		response.ProgramRuns = runs
 		return response
 	}
-	return ToolResponse{Command: request.Command, Text: FindingsHiddenText, Summary: FindingsHiddenText}
+	return ToolResponse{Command: request.Command, Text: FindingsHiddenText, Summary: FindingsHiddenText, findingsHidden: true}
+}
+
+// workingAPage reports an incident only the responder's return can make
+// Recovered (a page).
+func (l *ResponderLoop) workingAPage() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return awaitsResponderReturn(&l.Request)
 }
 
 // playbookScoped reports a command that runs or lists one learned playbook the
@@ -94,7 +122,8 @@ func playbookScoped(request ToolRequest) bool {
 	case "diagnose", "menu":
 		return request.ProgramID != ""
 	case "mitigate":
-		return request.Selection != nil || request.SelectionSet != nil
+		// The CLI sends `sdo mitigate NAME --bind ...` as targets.
+		return request.Selection != nil || request.SelectionSet != nil || len(request.Targets) > 0
 	}
 	return false
 }
@@ -121,7 +150,7 @@ func (l *ResponderLoop) hiddenWait(ctx context.Context, request ToolRequest) Too
 		}
 	}
 	text := strings.Join([]string{line, FindingsHiddenText}, "\n")
-	return ToolResponse{Command: request.Command, Text: text, Summary: line}
+	return ToolResponse{Command: request.Command, Text: text, Summary: line, findingsHidden: true}
 }
 
 // withoutDetectorFields clears every structured field that carries a finding,
@@ -131,7 +160,19 @@ func withoutDetectorFields(response ToolResponse) ToolResponse {
 	response.Findings, response.DriftEvents, response.DetectorStates, response.ProgramRuns = nil, nil, nil, nil
 	response.Progress, response.IncidentVerified, response.PriorStages, response.VerificationBlockers = nil, nil, nil, nil
 	response.MitigationHealth, response.Burst, response.Healthy = nil, nil, false
+	response.UnexplainedRemovalBlockers, response.TargetedHealthy, response.Unresolved = nil, false, false
+	response.findingsHidden = true
 	return response
+}
+
+// captureFindings are the findings whose objects and routes a corpus capture
+// names: none with findings hidden, since captures land in the agent's
+// session directory.
+func captureFindings(hide bool, findings []sdk.Finding) []sdk.Finding {
+	if hide {
+		return nil
+	}
+	return findings
 }
 
 // agentInvestigators is response.investigators, or none under

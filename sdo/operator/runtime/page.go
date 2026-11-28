@@ -104,7 +104,7 @@ func (c *Controller) admitPage(ctx context.Context, now time.Time, snapshot sdk.
 	if busy || c.startupHolds(now) {
 		return ErrExternalIncidentBusy
 	}
-	if c.config.PagesOnly && !c.config.HideFindings && !c.pageEvidenceReady(now, alert.ID) {
+	if c.config.PagesOnly && !c.pageEvidenceReady(now, alert.ID) {
 		return ErrExternalIncidentBusy
 	}
 	if snapshot == nil {
@@ -114,12 +114,9 @@ func (c *Controller) admitPage(ctx context.Context, now time.Time, snapshot sdk.
 		}
 	}
 	// The clues active now ride as evidence; none is an alert of the page.
+	// With findings hidden they ride too, for the automatic stage; the agent's
+	// task and tools leave them out (hide_findings.go).
 	clues := c.activeClues(nil)
-	if c.config.HideFindings {
-		// Nothing a detector found rides in the page's incident: the agent is
-		// told the page only (hide_findings.go).
-		clues = nil
-	}
 	request := c.incidentRequest(now, clues)
 	request.Page = alert.Message
 	request.StandingKeys = findingKeys(clues)

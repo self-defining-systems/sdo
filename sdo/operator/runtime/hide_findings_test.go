@@ -130,13 +130,15 @@ func TestHideFindingsSdoCommands(t *testing.T) {
 		NewSinceDispatch: []sdk.Finding{{DetectorID: "synthetic"}}, Drift: []sdk.Finding{{DetectorID: "synthetic"}},
 		DriftEvents: []sdk.DriftEvent{{}}, DetectorStates: []DetectorEvaluation{{}}, ProgramRuns: []ProgramRun{{}},
 		Progress: &FindingProgress{}, PriorStages: []StageNote{{}}, VerificationBlockers: []VerificationBlocker{{}},
-		MitigationHealth: &MitigationHealth{}, Healthy: true}
+		MitigationHealth: &MitigationHealth{}, Healthy: true, TargetedHealthy: true, Unresolved: true,
+		UnexplainedRemovalBlockers: []UnexplainedRemovalBlocker{{FindingFingerprint: "synthetic"}}}
 	stripped := withoutDetectorFields(full)
 	encoded, err := json.Marshal(stripped)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(encoded), "synthetic") || stripped.Text != "app log line" || stripped.Healthy || stripped.MitigationHealth != nil || stripped.Progress != nil {
+	if strings.Contains(string(encoded), "synthetic") || stripped.Text != "app log line" || stripped.Healthy || stripped.TargetedHealthy || stripped.Unresolved ||
+		strings.Contains(string(encoded), `"healthy"`) || stripped.MitigationHealth != nil || stripped.Progress != nil {
 		t.Fatalf("an allowed command keeps detector fields: %s", encoded)
 	}
 }
@@ -162,17 +164,19 @@ func TestHideFindingsDetectWaitOnlyWaitsForRecovered(t *testing.T) {
 	}
 }
 
-// With the setting on a page opens its incident at once (no evidence wait) and
-// with no clue, whatever is active; with pages_only alone it waits or carries the clue.
-func TestHideFindingsPageOpensAtOnceWithNoClue(t *testing.T) {
+// With findings hidden a page opens its incident the way pages_only alone
+// opens it: it waits while nothing is active and carries the active findings
+// as clues, so the automatic playbook stage can match them. Only the agent's
+// task and tools leave them out (hiddenFindingsRequest, hiddenToolResponse).
+func TestHideFindingsPageKeepsCluesForTheStage(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		hide, active bool
 		findings     int
 		opensAtOnce  bool
 	}{
-		{name: "hidden, a clue is active", hide: true, active: true, findings: 0, opensAtOnce: true},
-		{name: "hidden, nothing active", hide: true, findings: 0, opensAtOnce: true},
+		{name: "hidden, a clue is active", hide: true, active: true, findings: 1, opensAtOnce: true},
+		{name: "hidden, nothing active", hide: true, findings: 0, opensAtOnce: false},
 		{name: "pages only, a clue is active", active: true, findings: 1, opensAtOnce: true},
 		{name: "pages only, nothing active", findings: 0, opensAtOnce: false},
 	} {
@@ -203,10 +207,150 @@ func TestHideFindingsPageOpensAtOnceWithNoClue(t *testing.T) {
 				return
 			}
 			request := c.currentIncidentRequest
-			if request.Page != syntheticPage || len(request.Findings) != tc.findings || (tc.hide && len(request.StandingKeys) != 0) {
+			if request.Page != syntheticPage || len(request.Findings) != tc.findings || len(request.StandingKeys) != tc.findings {
 				t.Fatalf("page opened with %d findings, standing %v; want %d", len(request.Findings), request.StandingKeys, tc.findings)
 			}
+			if told := (KubernetesJobDispatcher{HideFindings: tc.hide}).agentTaskRequest(*request); tc.hide && (len(told.Findings) != 0 || len(told.StandingKeys) != 0) {
+				t.Fatalf("the agent's task carries the page's clues: %+v", told)
+			}
 		})
+	}
+}
+
+// The 'Playbooks, no detectors' arm keeps SDO's automatic playbook stage: a
+// page-opened incident with findings hidden matches the learned playbook the
+// active finding names through the playbook's own Diagnose, applies it, and
+// the agent is never dispatched. The stage's own plan and apply calls pass
+// through the hidden loop's Handle, so they must not get the hidden answer.
+func TestHideFindingsPagedIncidentAppliesTheLearnedPlaybookWithoutTheAgent(t *testing.T) {
+	now := time.Unix(1000, 0).UTC()
+	c, world, _, request := pagedRouteController(t, &now, true)
+	if len(request.Findings) != 1 || request.Findings[0].DetectorID != memory.RequestMetricsDetectorID {
+		t.Fatalf("the hidden page does not keep the real-traffic clue for the stage: %v", request.Findings)
+	}
+	if told := (KubernetesJobDispatcher{HideFindings: true}).agentTaskRequest(request); len(told.Findings) != 0 || told.Page != syntheticPage {
+		t.Fatalf("the agent's task is not the page alone: %+v", told)
+	}
+	_, reports, err := c.runResponsePipeline(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, diagnosed := false, false
+	for _, report := range reports {
+		for _, d := range report.Diagnoses {
+			diagnosed = diagnosed || d.GetPlaybookId() == "fix"
+		}
+		for _, m := range report.Mitigations {
+			applied = applied || m.PlaybookId == "fix" && m.GetApplyReceipt().GetApplied()
+		}
+	}
+	if !diagnosed || !applied || world.restarts.Load() != 1 {
+		t.Fatalf("the learned playbook was not diagnosed and applied once on the hidden paged incident: writes %d, %v", world.restarts.Load(), reports)
+	}
+	if calls := c.dispatcher.(*stagedDispatcher).calls; calls != 0 {
+		t.Fatalf("the agent was dispatched %d times after the playbook cleared the page's clue", calls)
+	}
+}
+
+// hiddenLeakMarkers are strings only the page's detector finding carries.
+func hiddenLeakMarkers(finding sdk.Finding) []string {
+	return []string{FindingFingerprint(finding), finding.Summary, finding.DetectorID, finding.RuleID}
+}
+
+// Nothing a detector found reaches the agent through its sdo commands, even
+// though the agent's loop now holds the page's clues and the stage's
+// coverage: status and detect answer the page line (no healthy bit), detect
+// --wait returns at once with it (no detector clears a page, so the agent must
+// return), and the named playbook verbs (in the CLI's own wire shapes) run
+// with no finding, finding binding or coverage match in their answer.
+func TestHideFindingsAgentToolsShowNothingADetectorFound(t *testing.T) {
+	now := time.Unix(1000, 0).UTC()
+	c, _, _, request := pagedRouteController(t, &now, true)
+	loop := c.dispatcher.(*stagedDispatcher).stage.(*DeterministicResponseStage).NewLoop(request)
+	loop.MenuConfig = productionResponderMenu()
+	runs := loop.InitialDiagnose(context.Background())
+	loop.Request.InitialProgramRuns = runs
+	loop.Request.PlaybookCoverage = buildPlaybookCoverage(request.Findings, runs, loop.lastDiagnosisView, loop.Trust)
+	if len(loop.Request.PlaybookCoverage.GetMatches()) == 0 {
+		t.Fatal("the fixture's coverage holds no match to hide")
+	}
+	markers := hiddenLeakMarkers(request.Findings[0])
+	api := `"name":"api"`
+	for _, tc := range []struct {
+		name    string
+		request ToolRequest
+		page    bool
+	}{
+		{name: "status", request: ToolRequest{Command: "status"}, page: true},
+		{name: "detect", request: ToolRequest{Command: "detect"}, page: true},
+		{name: "detect --wait", request: ToolRequest{Command: "detect", WaitSeconds: 600}, page: true},
+		{name: "menu", request: ToolRequest{Command: "menu"}},
+		{name: "menu NAME", request: ToolRequest{Command: "menu", ProgramID: "fix"}},
+		{name: "diagnose NAME --bind", request: ToolRequest{Command: "diagnose", ProgramID: "fix", Parameters: map[string]string{ComponentRole: "Deployment/app/worker"}}},
+		{name: "mitigate NAME --bind", request: ToolRequest{Command: "mitigate", Targets: []MitigateTarget{{Name: "fix", Parameters: map[string]BindValues{ComponentRole: {"Deployment/app/worker"}}}}}},
+		{name: "verify", request: ToolRequest{Command: "verify"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			started := time.Now()
+			response := loop.Handle(ctx, tc.request)
+			encoded, err := json.Marshal(response)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, marker := range markers {
+				if strings.Contains(string(encoded), marker) {
+					t.Fatalf("%s shows %q: %s", tc.name, marker, encoded)
+				}
+			}
+			if strings.Contains(string(encoded), api) {
+				t.Fatalf("%s names the finding's resource: %s", tc.name, encoded)
+			}
+			if tc.request.Command == "menu" || tc.request.Command == "diagnose" || tc.request.Command == "mitigate" {
+				if tc.request.ProgramID != "" || len(tc.request.Targets) > 0 {
+					if response.Text == FindingsHiddenText {
+						t.Fatalf("%s was hidden: %s", tc.name, encoded)
+					}
+				}
+			}
+			if !tc.page {
+				return
+			}
+			if !strings.Contains(response.Text, PageReturnLine) || strings.Contains(string(encoded), `"healthy"`) {
+				t.Fatalf("%s does not tell the agent to return, or keeps a healthy bit: %s", tc.name, encoded)
+			}
+			if elapsed := time.Since(started); elapsed > time.Second {
+				t.Fatalf("%s took %s; a page's wait must return at once", tc.name, elapsed)
+			}
+		})
+	}
+	if !playbookScoped(ToolRequest{Command: "mitigate", Targets: []MitigateTarget{{Name: "fix"}}}) {
+		t.Fatal("the CLI's mitigate NAME shape is not playbook-scoped")
+	}
+	// The production menu offers removing each drift-unexplained object the
+	// controller found; each is a finding, so the hidden menu offers none.
+	loop.MenuConfig.Unexplained = func(context.Context) (UnexplainedRemovalAssessment, error) {
+		return UnexplainedRemovalAssessment{Removals: []UnexplainedRemoval{{FindingFingerprint: "synthetic-unexplained", Ref: sdk.ObjectRef{Kind: "ConfigMap", Namespace: "app", Name: "synthetic-unexplained"}}}}, nil
+	}
+	encoded, err := json.Marshal(loop.Handle(context.Background(), ToolRequest{Command: "menu", ProgramID: "fix"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "synthetic-unexplained") {
+		t.Fatalf("the hidden menu offers a drift-unexplained removal: %s", encoded)
+	}
+}
+
+// Corpus captures land in the agent's session directory, so with findings
+// hidden they are taken with no finding's objects or routes.
+func TestHideFindingsCapturesNameNoFinding(t *testing.T) {
+	findings := []sdk.Finding{{DetectorID: "synthetic", PrimaryResource: sdk.ObjectRef{Kind: "Node", Name: "synthetic-node"}}}
+	if got := captureFindings(true, findings); len(got) != 0 {
+		t.Fatalf("hidden captures keep %v", got)
+	}
+	if got := captureFindings(false, findings); len(got) != 1 {
+		t.Fatalf("captures lost the findings with the setting off: %v", got)
 	}
 }
 
@@ -303,5 +447,48 @@ func TestHideFindingsAgentOnlyStagesNeverRunTheAutomaticStage(t *testing.T) {
 		if dispatcher.calls != 1 || runs != wantRuns {
 			t.Fatalf("stages %v: agent dispatched %d times, automatic stage ran %d times; want 1 and %d", stages, dispatcher.calls, runs, wantRuns)
 		}
+	}
+}
+
+// The whole controller loop on the hidden arm: the page opens the incident,
+// the automatic stage applies the learned playbook, Recovered holds and the
+// incident closes success with no agent turn (no responder return is awaited:
+// the pipeline that ran the stage is the response).
+func TestHideFindingsPagedIncidentClosesOnTheLearnedPlaybookWithNoAgentTurn(t *testing.T) {
+	ctx := context.Background()
+	// Wall-clock start: the incident's response deadline, set from the
+	// controller clock, bounds the stage's real-time plan and apply.
+	now := time.Now().UTC().Truncate(time.Second)
+	c, world, _, _ := pagedRouteController(t, &now, true)
+	c.config.ClosureStabilityWindow = 3 * time.Second
+	closed := new(IncidentClosure)
+	c.OnIncidentClosed = func(closure IncidentClosure) { *closed = closure }
+	for range 30 {
+		now = now.Add(time.Second)
+		if err := c.Step(ctx, now, nil); err != nil {
+			t.Fatal(err)
+		}
+		if effect, ok := c.PendingDispatchEffect(); ok {
+			if err := c.ExecuteDispatchEffect(ctx, effect); err != nil {
+				t.Fatal(err)
+			}
+		} else if effect, ok := c.PendingClosureEffect(); ok {
+			if err := c.ExecuteClosureEffect(ctx, effect); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c.Wait()
+		if closed.Result != nil {
+			break
+		}
+	}
+	if closed.Result == nil || closed.Result.Status != IncidentCompleted || closed.Result.ResolutionPath != "deterministic" {
+		t.Fatalf("the hidden paged incident did not close success on the playbook: %+v", closed.Result)
+	}
+	if world.restarts.Load() != 1 {
+		t.Fatalf("the learned playbook wrote %d times, want one restart", world.restarts.Load())
+	}
+	if calls := c.dispatcher.(*stagedDispatcher).calls; calls != 0 {
+		t.Fatalf("the agent was dispatched %d times", calls)
 	}
 }

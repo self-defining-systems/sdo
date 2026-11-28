@@ -66,7 +66,8 @@ func (c *Controller) captureClosureEvidence(ctx context.Context, in closureEvide
 		return nil
 	}
 	start := c.clock()
-	if err := memory.CaptureIncidentSnapshot(root, in.IncidentID, "fixed", in.Snapshot, c.config.Namespace, findingCaptureRefs(in.Findings)...); err != nil {
+	findings := captureFindings(c.config.HideFindings, in.Findings)
+	if err := memory.CaptureIncidentSnapshot(root, in.IncidentID, "fixed", in.Snapshot, c.config.Namespace, findingCaptureRefs(findings)...); err != nil {
 		return fmt.Errorf("capture verified snapshot: %w", err)
 	}
 	if err := memory.BindClosureHealthyBaseline(root, in.IncidentID); err != nil {
@@ -81,7 +82,7 @@ func (c *Controller) captureClosureEvidence(ctx context.Context, in closureEvide
 	readsMs := c.clock().Sub(readsStart).Milliseconds()
 	routingStart := c.clock()
 	if err == nil {
-		err = captureRoutingEvidence(ctx, root, in.IncidentID, "fixed", in.Findings, c.drift.View(in.Snapshot))
+		err = captureRoutingEvidence(ctx, root, in.IncidentID, "fixed", findings, c.drift.View(in.Snapshot))
 	}
 	slog.Info("verified_capture_timing", "incident_id", in.IncidentID, "snapshot_ms", snapshotMs, "program_reads_ms", readsMs, "routing_ms", c.clock().Sub(routingStart).Milliseconds())
 	if err != nil {

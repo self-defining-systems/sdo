@@ -842,7 +842,7 @@ func buildDetectSummary(in detectInput) detectSummary {
 		header = append(header, line)
 	}
 	if in.Request.Page != "" {
-		header = append(header, "page: no detector clears a page; Recovered is judged after you return, once the alert set stays clear for the stability window. Return when it is fixed.")
+		header = append(header, PageReturnLine)
 	}
 	for _, note := range in.Request.PriorStages {
 		for _, mitigation := range note.GetMitigations() {

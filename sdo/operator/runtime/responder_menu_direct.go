@@ -41,7 +41,12 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 			}
 		}
 	}
-	if l.MenuConfig.Unexplained != nil {
+	// With findings hidden the agent's menu offers nothing a finding bound or
+	// the stage's coverage matched (hide_findings.go).
+	hide := l.HideFindings
+	if hide {
+		// No removal of drift-unexplained objects: each is a finding.
+	} else if l.MenuConfig.Unexplained != nil {
 		assessment, err := l.MenuConfig.Unexplained(ctx)
 		if err != nil {
 			response.Error = err.Error()
@@ -81,7 +86,7 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 				bindings = append(bindings, bound)
 			} else if len(request.Bindings.Objects)+len(request.Bindings.Values) > 0 {
 				bindings = append(bindings, request.Bindings)
-			} else {
+			} else if !hide {
 				for _, finding := range l.Request.Findings {
 					if bound, err := program.BindFinding(spec, finding); err == nil {
 						bindings = append(bindings, bound)

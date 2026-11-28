@@ -163,7 +163,7 @@ func (r ToolResponse) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(struct {
+	encoded, err := json.Marshal(struct {
 		plain
 		OptionReports  []json.RawMessage `json:"option_reports,omitempty"`
 		Receipt        json.RawMessage   `json:"receipt,omitempty"`
@@ -172,6 +172,16 @@ func (r ToolResponse) MarshalJSON() ([]byte, error) {
 		Session        json.RawMessage   `json:"session,omitempty"`
 		RolloutPending json.RawMessage   `json:"rollout_pending,omitempty"`
 	}{plain(r), optionReports, receipt, menu, report, session, pending})
+	if err != nil || !r.findingsHidden {
+		return encoded, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		return nil, err
+	}
+	delete(fields, "healthy")
+	delete(fields, "unresolved")
+	return json.Marshal(fields)
 }
 
 // Defining an outer marshaler prevents the embedded ToolResponse marshaler

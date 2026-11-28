@@ -226,8 +226,10 @@ func (d learnedClue) Spec() sdk.DetectorSpec {
 }
 
 // pagedRouteController is a pages_only controller whose real-traffic alert
-// names a learned playbook, paged while the alert fires.
-func pagedRouteController(t *testing.T, now *time.Time) (*Controller, *sameWriteWorld, *e2eRoute, IncidentRequest) {
+// names a learned playbook, paged while the alert fires. hide also sets
+// detection.hide_findings_from_agent, on the controller and on the loop as
+// run.go's LoopFactory does.
+func pagedRouteController(t *testing.T, now *time.Time, hide bool) (*Controller, *sameWriteWorld, *e2eRoute, IncidentRequest) {
 	t.Helper()
 	ctx := context.Background()
 	world := e2eWorld()
@@ -236,9 +238,10 @@ func pagedRouteController(t *testing.T, now *time.Time) (*Controller, *sameWrite
 	detectors := []sdk.Detector{route}
 	cfg := testControllerConfig()
 	cfg.Namespace = "app"
-	cfg.PagesOnly = true
+	cfg.PagesOnly, cfg.HideFindings = true, hide
 	cfg.RequestMetricsOpens = true
 	cfg.AfterPlaybook = settings.AfterPlaybookWait
+	cfg.RepairPolicy = "recorded-actions"
 	restart := componentRestart{id: "fix"}
 	registry, err := program.NewRegistry([]program.Diagnoser{restart}, []program.Mitigator{restart})
 	if err != nil {
@@ -274,6 +277,7 @@ func pagedRouteController(t *testing.T, now *time.Time) (*Controller, *sameWrite
 	request.RepairPolicy = "recorded-actions"
 	executor := PlanExecutor{Client: TypedPlanClient{Client: world.client}, Source: world, Rollouts: world, Verifier: PlanHealthVerifier{Detectors: detectors, Provider: world}}
 	loop := NewResponderLoop(request, registry, world, detectors, executor, 5)
+	loop.HideFindings = hide
 	loop.ReadView = func(v sdk.DetectionContext) program.ReadView {
 		return &sdktest.ReplayReadView{Snapshot: v.(sdktest.Snapshot)}
 	}
@@ -290,7 +294,7 @@ func pagedRouteController(t *testing.T, now *time.Time) (*Controller, *sameWrite
 // detector-opened incident, and the agent is not asked.
 func TestPagesOnlyPagedIncidentAppliesTheLearnedPlaybook(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
-	c, world, _, request := pagedRouteController(t, &now)
+	c, world, _, request := pagedRouteController(t, &now, false)
 	if len(request.Findings) != 1 || request.Findings[0].DetectorID != memory.RequestMetricsDetectorID {
 		t.Fatalf("the page does not carry the real-traffic clue: %v", request.Findings)
 	}

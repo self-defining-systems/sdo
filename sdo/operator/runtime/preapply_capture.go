@@ -68,7 +68,7 @@ func (l *ResponderLoop) capturePreApplySnapshot(ctx context.Context, refs ...sdk
 		return fmt.Errorf("pre-apply snapshot: %w", err)
 	}
 	endWrite := l.phase("preapply_capture_write")
-	err = memory.CaptureIncidentSnapshot(l.CorpusSessionRoot, l.Request.IncidentID, "open@pre-apply", snapshot, l.Request.Namespace, append(findingCaptureRefs(l.Request.Findings), refs...)...)
+	err = memory.CaptureIncidentSnapshot(l.CorpusSessionRoot, l.Request.IncidentID, "open@pre-apply", snapshot, l.Request.Namespace, append(findingCaptureRefs(captureFindings(l.HideFindings, l.Request.Findings)), refs...)...)
 	endWrite()
 	if err != nil {
 		return fmt.Errorf("capture pre-apply snapshot: %w", err)

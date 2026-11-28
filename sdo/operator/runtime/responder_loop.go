@@ -176,6 +176,10 @@ type ToolResponse struct {
 	Healthy                     bool                    `json:"healthy"`
 	Unresolved                  bool                    `json:"unresolved"`
 	Trust                       map[string]ProgramTrust `json:"trust,omitempty"`
+	// findingsHidden marks an answer to the agent under
+	// detection.hide_findings_from_agent: it is encoded with no healthy or
+	// unresolved bit, which would read as a detector verdict.
+	findingsHidden bool
 }
 
 type ToolCall struct {
@@ -546,7 +550,9 @@ type toolTiming struct{ capture, refresh, persist time.Duration }
 // Handle answers one sdo command. Under detection.hide_findings_from_agent the
 // answer is hiddenToolResponse's (hide_findings.go).
 func (l *ResponderLoop) Handle(ctx context.Context, request ToolRequest) ToolResponse {
-	if l.HideFindings {
+	// The automatic stage's own calls (stage set, never decodable from a tool
+	// call) are SDO's, not the agent's.
+	if l.HideFindings && !request.stage {
 		return l.hiddenToolResponse(ctx, request)
 	}
 	return l.handle(ctx, request)
@@ -1035,7 +1041,7 @@ func (l *ResponderLoop) snapshotView(ctx context.Context) (program.ReadView, err
 	}
 	if l.CorpusSessionRoot != "" && l.capturePhase != "" {
 		endCapture := l.phase("corpus_capture")
-		err := memory.CaptureIncidentSnapshot(l.CorpusSessionRoot, l.Request.IncidentID, l.capturePhase, snapshot, l.Request.Namespace, findingCaptureRefs(l.Request.Findings)...)
+		err := memory.CaptureIncidentSnapshot(l.CorpusSessionRoot, l.Request.IncidentID, l.capturePhase, snapshot, l.Request.Namespace, findingCaptureRefs(captureFindings(l.HideFindings, l.Request.Findings))...)
 		endCapture()
 		if err != nil {
 			return nil, err
@@ -1140,7 +1146,7 @@ func (l *ResponderLoop) diagnose(ctx context.Context, findings []sdk.Finding, st
 	l.lastDiagnosisView = view
 	l.runs = append(l.runs, runs...)
 	if l.capturePhase != "" {
-		l.recordSourceComparisons(ctx, l.capturePhase, findingCaptureRefs(findings)...)
+		l.recordSourceComparisons(ctx, l.capturePhase, findingCaptureRefs(captureFindings(l.HideFindings, findings))...)
 	}
 	return runs
 }

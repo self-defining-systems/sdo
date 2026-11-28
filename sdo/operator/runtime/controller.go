@@ -49,9 +49,9 @@ type ControllerConfig struct {
 	// PagesOnly makes every detector finding a clue: only a page opens an
 	// incident (detection.pages_only).
 	PagesOnly bool
-	// HideFindings (detection.hide_findings_from_agent, with PagesOnly) opens a
-	// page's incident at once and with no clue, state change or drift: the agent
-	// is told the page and nothing SDO's detectors found (hide_findings.go).
+	// HideFindings (detection.hide_findings_from_agent, with PagesOnly): the
+	// agent is told the page and nothing SDO's detectors found. The page's
+	// incident still carries its clues for the automatic stage (hide_findings.go).
 	HideFindings bool
 	// WatchOnly detects, opens, verifies and closes incidents as usual but never
 	// responds: the controller's dispatcher is replaced by one that idles until
@@ -1250,7 +1250,8 @@ func (c *Controller) captureOpenDetect(ctx context.Context, snapshot sdk.Detecti
 			return
 		}
 	}
-	if err := memory.CaptureIncidentSnapshot(c.config.CorpusSessionRoot, request.IncidentID, "open@detect", snapshot, request.Namespace, findingCaptureRefs(request.Findings)...); err != nil {
+	findings := captureFindings(c.config.HideFindings, request.Findings)
+	if err := memory.CaptureIncidentSnapshot(c.config.CorpusSessionRoot, request.IncidentID, "open@detect", snapshot, request.Namespace, findingCaptureRefs(findings)...); err != nil {
 		report(fmt.Errorf("capture incident open snapshot: %w", err))
 		return
 	}
@@ -1265,7 +1266,7 @@ func (c *Controller) captureOpenDetect(ctx context.Context, snapshot sdk.Detecti
 		if err := memory.AppendCapturedRecordings(c.config.CorpusSessionRoot, request.IncidentID, "open@detect", comparisons); err != nil {
 			report(fmt.Errorf("capture incident source comparisons: %w", err))
 		}
-		if err := captureRoutingEvidence(ctx, c.config.CorpusSessionRoot, request.IncidentID, "open@detect", request.Findings, view); err != nil {
+		if err := captureRoutingEvidence(ctx, c.config.CorpusSessionRoot, request.IncidentID, "open@detect", findings, view); err != nil {
 			report(fmt.Errorf("capture incident routing evidence: %w", err))
 		}
 	})
