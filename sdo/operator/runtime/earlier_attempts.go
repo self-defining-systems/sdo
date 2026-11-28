@@ -35,7 +35,7 @@ func earlierAttempts(outcomes []*contracts.OutcomeRecord, openingKeys []string, 
 	var matched []*contracts.OutcomeRecord
 	for _, outcome := range outcomes {
 		completed := outcome.GetTimestamps().GetCompletedAt()
-		if len(outcome.GetAgentFindings()) == 0 || completed == nil || now.Sub(completed.AsTime()) > maxAge {
+		if len(agentWrittenFindings(outcome)) == 0 || completed == nil || now.Sub(completed.AsTime()) > maxAge {
 			continue
 		}
 		switch outcome.GetClassification() {
@@ -65,7 +65,7 @@ func earlierAttempts(outcomes []*contracts.OutcomeRecord, openingKeys []string, 
 			IncidentId: outcome.GetIncidentId(), CompletedAt: timestamppb.New(outcome.GetTimestamps().GetCompletedAt().AsTime()),
 			Outcome: outcome.GetClassification(), Changes: attemptChanges(outcome),
 		}
-		for _, finding := range outcome.GetAgentFindings() {
+		for _, finding := range agentWrittenFindings(outcome) {
 			attempt.Findings = append(attempt.Findings, proto.Clone(finding).(*contracts.IncidentFinding)) //assertcheck:ok proto.Clone of a T returns a T
 		}
 		for proto.Size(attempt) > remaining && len(attempt.Findings) > 1 && len(attempts) == 0 {
@@ -123,4 +123,16 @@ func (d KubernetesJobDispatcher) withEarlierAttempts(ctx context.Context, snapsh
 	cloned := proto.Clone(snapshot).(*contracts.OperationalMemorySnapshot) //assertcheck:ok proto.Clone of a T returns a T
 	cloned.EarlierAttempts = attempts
 	return cloned, nil
+}
+
+// agentWrittenFindings are the outcome's agent findings without the note SDO adds when it had to repair them
+// (storableOutcome): that note is SDO's, never an earlier attempt's finding.
+func agentWrittenFindings(outcome *contracts.OutcomeRecord) []*contracts.IncidentFinding {
+	var findings []*contracts.IncidentFinding
+	for _, finding := range outcome.GetAgentFindings() {
+		if finding.GetSeenIn() != outcomeAgentTextSeenIn {
+			findings = append(findings, finding)
+		}
+	}
+	return findings
 }

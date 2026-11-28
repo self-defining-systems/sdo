@@ -350,6 +350,9 @@ func (n NativeIncidentBroker) processClosure(ctx context.Context, closure Incide
 				ledger.OutcomeDocument = proto.Clone(derived.Record).(*contracts.OutcomeRecord)
 				ledger.OutcomeDocument.CodePath = codePathContract(n.CodePath)
 				ledger.OutcomeDocument.ReflectionSkipReason = "frozen_memory"
+				if err := n.makeOutcomeStorable(ctx, ledger); err != nil {
+					return err
+				}
 			}
 			ledger.OutcomeCommit = closure.Request.RepositoryBaseCommit
 			ledger.RequiresReflection = false
@@ -442,11 +445,18 @@ func (n NativeIncidentBroker) processClosure(ctx context.Context, closure Incide
 				ledger.RequiresReflection = false
 				ledger.ReflectionSkippedReason = ClosingTurnOffReason
 			}
+			if err := n.makeOutcomeStorable(ctx, ledger); err != nil {
+				return err
+			}
 			if err := n.saveLedger(ledger); err != nil {
 				return err
 			}
 		}
 		if ledger.OutcomeCommit == "" {
+			// A ledger an earlier build saved can hold a document the store refuses.
+			if err := n.makeOutcomeStorable(ctx, ledger); err != nil {
+				return err
+			}
 			accepted, err := n.Repository.RecordOutcome(ctx, id, proto.Clone(ledger.OutcomeDocument).(*contracts.OutcomeRecord))
 			if err != nil {
 				return err
@@ -491,6 +501,21 @@ func (n NativeIncidentBroker) processClosure(ctx context.Context, closure Incide
 		return n.saveLedger(ledger)
 	})
 	return receipt, err
+}
+
+// makeOutcomeStorable replaces the ledger's outcome document with one the
+// broker's store accepts when only its agent text made the store refuse it
+// (storableOutcome). Any other refusal is returned for the closure retry.
+func (n NativeIncidentBroker) makeOutcomeStorable(ctx context.Context, ledger *contracts.BrokerLedger) error {
+	storable, repaired, err := storableOutcome(ledger.GetOutcomeDocument())
+	if err != nil {
+		return err
+	}
+	if repaired {
+		slog.WarnContext(ctx, "outcome_agent_text_repaired", "incident_id", ledger.GetIncidentId(), "note", storable.GetAgentFindings()[len(storable.GetAgentFindings())-1].GetStatement())
+		ledger.OutcomeDocument = storable
+	}
+	return nil
 }
 
 // acceptSourceRepair accepts the responder's source repair through Repairs
