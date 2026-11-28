@@ -142,8 +142,8 @@ class Row:
     first_episode_end_s: float | None = None
     inject_to_page_s: float | None = None
     page_source: str = "n.a."
-    #: Harness pages (the plain arm's pages; SDO's fallback pages for harm episodes it did not page itself for), their
-    #: times, and for SDO the harm episodes, those it paged itself for, and the fallback pages sent after an SDO
+    #: Harness pages (the plain arm's one page; SDO's fallback pages for harm episodes it did not page itself for),
+    #: their times, and for SDO the harm episodes, those it paged itself for, and the fallback pages sent after an SDO
     #: incident had already been open in that episode.
     external_pages: int | None = None
     external_page_at: list[str] = field(default_factory=list)
@@ -546,7 +546,7 @@ def _vanilla(row: Row, op: Path, inject: datetime | None, observed: list[Documen
     row.inject_to_page_s = _seconds(inject, start)
     # The headline time to fix ends at the last fixing write for both arms (set by _record_write); the agent's
     # session end includes its own verification after the fix, so it is kept apart.
-    # With several pages, the time between them is not the agent's.
+    # Rows from before the one-page baseline can hold several pages; the time between them is not the agent's.
     sessions = _number(done.get("agent_seconds"))
     row.agent_wall_s = sessions if done.get("pages", 1) > 1 else _seconds(start, end)
     pages = [page for page in _events(op / "pages.jsonl") if page]
