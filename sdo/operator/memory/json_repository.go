@@ -36,6 +36,20 @@ func (s *JSONStore) Put(ctx context.Context, record *contracts.OutcomeRecord) (O
 	return s.putDocument(ctx, document)
 }
 
+// CheckOutcome reports whether Put would accept record: the same encoding,
+// logical rewrite and validation, without writing anything.
+func CheckOutcome(record *contracts.OutcomeRecord) error {
+	if record == nil {
+		return fmt.Errorf("outcome record is required")
+	}
+	document, err := wire.MarshalFull(record)
+	if err != nil {
+		return err
+	}
+	_, err = parse(document)
+	return err
+}
+
 func (s *JSONStore) putDocument(ctx context.Context, document []byte) (Outcome, error) {
 	if err := ctx.Err(); err != nil {
 		return Outcome{}, err
@@ -189,19 +203,29 @@ func LogicalOutcome(record *contracts.OutcomeRecord) (*contracts.OutcomeRecord, 
 
 // parse is the one path by which outcome documents are written and read, so
 // stored outcomes, including memory accepted before agent prose was rewritten,
-// never show a worker a physical memory path.
+// never show a worker a physical memory path. The rewrite works on the decoded
+// message (LogicalizeMessage), so a string it lengthens is fit back to its
+// field's bound before validation instead of failing it.
 func parse(document []byte) (Outcome, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(document, &fields); err != nil || fields == nil {
 		return Outcome{}, fmt.Errorf("outcome must be a JSON object")
 	}
-	document, err := logicalDocument(document)
-	if err != nil {
-		return Outcome{}, err
-	}
 	record := new(contracts.OutcomeRecord)
-	if err := wire.UnmarshalLenientMigrating(document, record); err != nil {
-		return Outcome{}, err
+	if !layout.ContainsPhysicalPath(string(document)) {
+		if err := wire.UnmarshalLenientMigrating(document, record); err != nil {
+			return Outcome{}, err
+		}
+	} else {
+		if err := wire.DecodeLenientMigratingUnvalidated(document, record); err != nil {
+			return Outcome{}, err
+		}
+		LogicalizeMessage(record)
+		logical, err := wire.MarshalFull(record)
+		if err != nil {
+			return Outcome{}, err
+		}
+		document = logical
 	}
 	var buf bytes.Buffer
 	if err := json.Indent(&buf, bytes.TrimSpace(document), "", "  "); err != nil {
@@ -228,44 +252,4 @@ func safeDirectory(directory string) error {
 		}
 	}
 	return nil
-}
-
-// logicalDocument rewrites every string in a JSON document, known or
-// historical field, through layout.LogicalizeText. A document without a
-// physical memory path is returned unchanged.
-func logicalDocument(document []byte) ([]byte, error) {
-	if !layout.ContainsPhysicalPath(string(document)) {
-		return document, nil
-	}
-	decoder := json.NewDecoder(bytes.NewReader(document))
-	decoder.UseNumber()
-	var tree any
-	if err := decoder.Decode(&tree); err != nil {
-		return nil, err
-	}
-	var logical func(any) any
-	logical = func(value any) any {
-		switch value := value.(type) {
-		case string:
-			return layout.LogicalizeText(value)
-		case []any:
-			for i := range value {
-				value[i] = logical(value[i])
-			}
-		case map[string]any:
-			rewritten := make(map[string]any, len(value))
-			for key, item := range value {
-				rewritten[layout.LogicalizeText(key)] = logical(item)
-			}
-			return rewritten
-		}
-		return value
-	}
-	var buf bytes.Buffer
-	encoder := json.NewEncoder(&buf)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(logical(tree)); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }

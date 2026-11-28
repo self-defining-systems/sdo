@@ -45,11 +45,21 @@ var retiredValues = map[string]map[string]string{
 // field names and values are first mapped to their successors, so a document
 // written by an earlier build decodes and validates under the current schema.
 func UnmarshalLenientMigrating(data []byte, message proto.Message) error {
+	if err := DecodeLenientMigratingUnvalidated(data, message); err != nil {
+		return err
+	}
+	return Validate(message)
+}
+
+// DecodeLenientMigratingUnvalidated is UnmarshalLenientMigrating without the
+// validation, for a reader that rewrites the decoded message (and then
+// validates it) before anything else sees it.
+func DecodeLenientMigratingUnvalidated(data []byte, message proto.Message) error {
 	migrated, err := migrateRetired(data, message.ProtoReflect().Descriptor())
 	if err != nil {
 		return fmt.Errorf("decode %s: %w", name(message), err)
 	}
-	return UnmarshalLenient(migrated, message)
+	return DecodeLenientUnvalidated(migrated, message)
 }
 
 func migrateRetired(data json.RawMessage, descriptor protoreflect.MessageDescriptor) (json.RawMessage, error) {
