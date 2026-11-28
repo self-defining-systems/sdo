@@ -3,6 +3,8 @@ package memory
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -15,6 +17,7 @@ import (
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/contracts/wire"
+	"sdo.dev/operator/memory/layout"
 )
 
 // pathDense is agent prose made of physical memory paths, each of which the
@@ -99,5 +102,26 @@ func TestTheLogicalRewriteKeepsEveryBoundedContractStringWithinItsBound(t *testi
 	})
 	if checked == 0 {
 		t.Fatal("no contract message declares a bounded string")
+	}
+}
+
+// An outcome an earlier build stored in another spelling (its keys sorted) is
+// the same outcome: writing the same record again is no conflict.
+func TestRewritingTheSameOutcomeStoredInAnotherSpellingIsNoConflict(t *testing.T) {
+	record := &contracts.OutcomeRecord{SchemaVersion: 1, IncidentId: "synthetic-incident", Classification: "failed"}
+	document, err := wire.Canonical(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	directory := filepath.Join(root, layout.OutcomesDir)
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, layout.OutcomeFileName(record.GetIncidentId())), document, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewJSONStore(root).Put(context.Background(), record); err != nil {
+		t.Fatalf("the same record in another spelling conflicted: %v", err)
 	}
 }

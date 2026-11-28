@@ -30,41 +30,33 @@ func StringBound(field protoreflect.FieldDescriptor) (maxRunes, maxBytes uint64)
 	return text.GetMaxLen(), text.GetMaxBytes()
 }
 
-// FitString returns value within the field's declared length bound (see
-// StringBound), cut at a character boundary and ended with TruncationMark, and
-// whether it had to be cut. A value already within the bound is returned
-// unchanged. Text SDO rewrites after the contract validated it (a logical
-// memory reference is longer than the path it replaces) goes through here, so
-// the rewrite can never make a valid message invalid.
+// FitString returns value within the field's declared max_len (characters),
+// cut at a character boundary and ended with TruncationMark, and whether it
+// had to be cut. A value already within the bound is returned unchanged. Text
+// SDO rewrites after the contract validated it (a logical memory reference is
+// longer than the path it replaces) goes through here, so the rewrite never
+// makes a valid message invalid. A max_bytes bound is never fit: it bounds
+// code and scripts, where a cut would run something else, so such a value is
+// left for validation to refuse.
 func FitString(field protoreflect.FieldDescriptor, value string) (string, bool) {
-	maxRunes, maxBytes := StringBound(field)
-	return fitString(value, maxRunes, maxBytes)
+	maxRunes, _ := StringBound(field)
+	return fitString(value, maxRunes)
 }
 
-func fitString(value string, maxRunes, maxBytes uint64) (string, bool) {
-	fits := func(text string) bool {
-		return (maxRunes == 0 || uint64(utf8.RuneCountInString(text)) <= maxRunes) && (maxBytes == 0 || uint64(len(text)) <= maxBytes)
-	}
-	if fits(value) {
+func fitString(value string, maxRunes uint64) (string, bool) {
+	if maxRunes == 0 || uint64(utf8.RuneCountInString(value)) <= maxRunes {
 		return value, false
 	}
 	runes := []rune(value)
 	mark := TruncationMark
-	if (maxRunes != 0 && maxRunes <= uint64(len(mark))) || (maxBytes != 0 && maxBytes <= uint64(len(mark))) {
+	if maxRunes <= uint64(len(mark)) {
 		mark = ""
 	}
-	keep := len(runes)
-	if maxRunes != 0 {
-		keep = min(keep, int(maxRunes)-utf8.RuneCountInString(mark))
-	}
-	for keep > 0 && !fits(string(runes[:keep])+mark) {
-		keep--
-	}
-	return string(runes[:keep]) + mark, true
+	return string(runes[:int(maxRunes)-len(mark)]) + mark, true
 }
 
 // FitStrings fits, in place, every string message holds (nested messages, list
-// items and map values included) to its field's declared length bound, and
+// items and map values included) to its field's declared max_len (FitString), and
 // returns the paths of the strings it cut.
 func FitStrings(message proto.Message) []string {
 	if message == nil {

@@ -94,8 +94,8 @@ func TestAFindingAtItsBoundNamingMemoryFilesStillClosesTheIncident(t *testing.T)
 
 // Agent text the store refuses for any reason never keeps an incident open:
 // retrying the identical document cannot succeed, so the closure records the
-// outcome without the offending agent text and says so in it.
-func TestAgentTextTheStoreRefusesIsDroppedWithADiagnosticAndTheIncidentCloses(t *testing.T) {
+// outcome without the offending entries, keeps the valid ones and says so.
+func TestInvalidAgentEntriesAreDroppedWithADiagnosticAndTheIncidentCloses(t *testing.T) {
 	base := ProtoOutcomeDeriver{}
 	deriver := OutcomeDeriverFunc(func(ctx context.Context, closure IncidentClosure, repairCommit, backend, model string) (DerivedOutcome, error) {
 		derived, err := base.Derive(ctx, closure, repairCommit, backend, model)
@@ -111,11 +111,12 @@ func TestAgentTextTheStoreRefusesIsDroppedWithADiagnosticAndTheIncidentCloses(t 
 	if record.GetClassification() != "failed" {
 		t.Fatalf("classification = %q, want the derived failed", record.GetClassification())
 	}
-	if len(record.GetAgentChanges()) != 0 || len(record.GetAgentFindings()) != 1 {
-		t.Fatalf("agent text = %v / %v, want only SDO's diagnostic", record.GetAgentFindings(), record.GetAgentChanges())
+	findings := record.GetAgentFindings()
+	if len(record.GetAgentChanges()) != 0 || len(findings) != 2 || findings[0].GetStatement() != "kept only if storable" {
+		t.Fatalf("agent text = %v / %v, want the valid finding kept, the invalid entries dropped and SDO's note", findings, record.GetAgentChanges())
 	}
-	note := record.GetAgentFindings()[0]
-	if note.GetSeenIn() != "outcome validation" || !strings.Contains(note.GetStatement(), "agent_findings") {
+	note := findings[1]
+	if note.GetSeenIn() != "outcome validation" || !strings.Contains(note.GetStatement(), "1 agent_findings and 1 agent_changes dropped") {
 		t.Fatalf("diagnostic = %+v, want it to name the dropped agent text", note)
 	}
 }

@@ -23,11 +23,8 @@ func TestFitStringMeetsTheDeclaredBoundAtACharacterBoundary(t *testing.T) {
 	if !cut || utf8.RuneCountInString(got) != 300 || !utf8.ValidString(got) || !strings.HasSuffix(got, TruncationMark) {
 		t.Fatalf("fitted value = %q (cut %v), want 300 valid characters ending in the mark", got, cut)
 	}
-	for _, tc := range []struct{ runes, bytes uint64 }{{2, 0}, {0, 5}, {10, 7}} {
-		got, _ := fitString("ééééééééééééé", tc.runes, tc.bytes)
-		if (tc.runes != 0 && uint64(utf8.RuneCountInString(got)) > tc.runes) || (tc.bytes != 0 && uint64(len(got)) > tc.bytes) || !utf8.ValidString(got) {
-			t.Fatalf("fitString(%d runes, %d bytes) = %q", tc.runes, tc.bytes, got)
-		}
+	if got, _ := fitString("ééééé", 2); got != "éé" {
+		t.Fatalf("a bound below the mark keeps whole characters, got %q", got)
 	}
 }
 
