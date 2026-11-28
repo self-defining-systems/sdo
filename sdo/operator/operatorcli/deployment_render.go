@@ -43,8 +43,9 @@ const DeploymentUsage = `usage: sdo-operator deployment render [--root .] [--pla
         why. IMAGE (a rendered image reference, its repository or the
         repository's last path segment) builds just those, and the report
         lists other images your changes affect. Nothing is applied.
-        It blocks until every selected image is done (a cold build of many
-        images takes minutes) and prints one line as each image finishes,
+        Run it in the foreground: it returns when every selected image is
+        done (a cold build of many images takes minutes), printing one line
+        as each image finishes,
         then the report: each failure with its failing step and build-log
         tail. A passing build is cached, so Go's deploy of the same commit
         reuses it. Exit 0 when every image built or none needed building, 1

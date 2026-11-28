@@ -14,6 +14,7 @@ from libs.agent_cli.structured import (
 from sdo.agents.code_paths import SKILLS_ROOT, agent_guidance
 from sdo.agents.prompt_templates import named_prompt, render_prompt
 from sdo.agents.prompt_templates import run_agent_turn as run_structured_turn
+from sdo.agents.provider import bash_tool_timeouts
 from sdo.agents.replay import selected_skills_root
 
 if TYPE_CHECKING:
@@ -143,6 +144,7 @@ class CodexLifecycleBackend:
                 model=self.model,
                 reasoning_effort=self.reasoning_effort,
                 timeout_seconds=self.timeout_seconds,
+                environment=bash_tool_timeouts(self.timeout_seconds),
                 executor=self.executor,
             )
         except StructuredTurnTimeout as exc:
