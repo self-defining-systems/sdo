@@ -15,14 +15,14 @@ the [worked example](references/example.md), [probe design](references/probe-des
 3. Write one scenario at a time; run `onboarding journeys --only ID --quick` after each edit (one pass, every
    request and answer). SDO runs the full checks after the session.
 4. Only if `init` found request counters: `onboarding check --metrics`
-   ([example](../sdo-operations-map/references/request-metrics.md)). With none, skip it.
+   ([example](../sdo-operations-map/references/request-metrics.md)).
 
 The checks require every operation in a `call` probe. Read-back probes (`write-read`, `read-later`,
 `ReadsExistingRecords`) are advice: add one only where a call probe misses a loss users would see. A later read
 detects loss only if no other probe rewrites that record.
 
 `onboarding journeys --plan` sends nothing. Fix `missing-map`, `missing-probe`, then `failing` and `unchecked`.
-Keep every journey ID. Dotted JSON paths name keys and indexes (`data.items.0.id`); `""` is the whole body.
+Keep every journey ID. Dotted JSON paths and `field`s name keys and indexes (`data.items.0.id`); `""` is the whole.
 
 <!-- probe-sdk:begin -->
 ## Probe SDK
@@ -80,6 +80,7 @@ type State map[string]string // carries values between the steps of one iteratio
 // Custom checks and SSH
 const MethodExec = "EXEC"
 type Endpoint interface{Build(ctx context.Context, rng *rand.Rand, state State) (Request, error); Check(response Response, state State) Verdict}
+func Eventually(endpoint Endpoint) *EventualEndpoint
 type Request struct{Method string; Path string; Query map[string]string; Headers map[string]string; Body string}
 type Response struct{Status int; Header http.Header; Body []byte}
 type Verdict struct{OK bool; Reason string; Pending bool}
@@ -88,7 +89,7 @@ func NotYet(format string, args ...any) Verdict
 func Pass() Verdict
 ```
 Imports: the standard library and the SDK, except network, files, processes and own randomness: net crypto/tls crypto/rand math/rand hash/maphash mime/multipart os syscall log flag io/ioutil path/filepath plugin runtime unsafe embed debug go testing expvar C and below (but net/url, net/textproto and math/rand/v2, whose `*rand.Rand` Build gets). Time: `state[traffic.StateNow]`, not `time.Now`.
-Map evidence: `config`, `manifest`, `observed`. Use `config` for application source.
+Map evidence: `config`, `manifest`, `observed`. Use `config` for application source. Full docs: grep `Name(` in the [traffic reference](../sdo-detectors/references/traffic.md), not SDO's source.
 <!-- probe-sdk:end -->
 
 ## Finish line

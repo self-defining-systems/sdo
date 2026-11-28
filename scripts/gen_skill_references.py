@@ -320,7 +320,8 @@ def render_onboarding_card() -> str:
             r"|const (?:StateNow|DateLayout|UniqueWidth)\b)"
         ),
         "Custom checks and SSH": (
-            r"(?:type (?:Endpoint|Request|Response|Verdict)\b|func (?:Fail|NotYet|Pass)\(|const MethodExec\b)"
+            r"(?:type (?:Endpoint|Request|Response|Verdict)\b|func (?:Fail|NotYet|Pass|Eventually)\("
+            r"|const MethodExec\b)"
         ),
     }
     lines = ["## Probe SDK", "", "```go"]
@@ -361,7 +362,9 @@ def render_onboarding_card() -> str:
             f" {' '.join(imports)} and below"
             " (but net/url, net/textproto and math/rand/v2, whose `*rand.Rand` Build gets)."
             " Time: `state[traffic.StateNow]`, not `time.Now`.",
-            f"Map evidence: {', '.join(f'`{value}`' for value in evidence)}. Use `config` for application source.",
+            f"Map evidence: {', '.join(f'`{value}`' for value in evidence)}. Use `config` for application source."
+            " Full docs: grep `Name(` in the [traffic reference](../sdo-detectors/references/traffic.md),"
+            " not SDO's source.",
         ]
     )
 
