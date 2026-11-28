@@ -140,7 +140,8 @@ delete can mean the removal is only scheduled. Where deleted records stay readab
 ## `.sdo/diagnostics/traffic/workloads/`
 
 One file per probe kind: `probe-call.yaml`, `probe-write.yaml`, `probe-read-later.yaml`. The map's probe lines place
-each scenario in its kind's file; list a scenario only to give it its own settings.
+each scenario in its kind's file; list a scenario only to give it its own settings (`scenarios: [{id, weight, slo,
+knownBroken}]`). `sampleInterval` is per file: a scenario that needs its own goes in a workload file of its own.
 
 ```yaml
 apiVersion: sdo.dev/v1alpha1
