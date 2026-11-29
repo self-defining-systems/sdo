@@ -536,6 +536,10 @@ type detectSuspectSet struct {
 	openingFindings, clues []sdk.Finding
 	conditions             []string
 	onset                  time.Time
+	// causeBound is the newest onset among the failing tests (at least onset):
+	// a foreign change up to it can cause a symptom that began then, so only a
+	// change after every symptom began is a consequence.
+	causeBound time.Time
 	// nodes are the candidates in position order, before any evidence ranks them.
 	nodes []*candidateNode
 }
@@ -609,6 +613,12 @@ func buildSuspectSet(in detectInput) detectSuspectSet {
 			onset = test.onset
 		}
 	}
+	causeBound := onset
+	for _, test := range append(slices.Clone(judged.failing), judged.alsoFailing...) {
+		if test.onset.After(causeBound) {
+			causeBound = test.onset
+		}
+	}
 	// Display only: the onset above cuts off evidence, so it stays what the
 	// windows say.
 	history := in.Signals.history()
@@ -623,7 +633,7 @@ func buildSuspectSet(in detectInput) detectSuspectSet {
 			conditions = append(conditions, component.Name)
 		}
 	}
-	set := detectSuspectSet{m: m, graph: g, mapNote: note, judged: judged, failing: judged.failing, passing: judged.passing, unevaluated: judged.unevaluated, openingFindings: openingFindings, clues: clues, conditions: conditions, onset: onset}
+	set := detectSuspectSet{m: m, graph: g, mapNote: note, judged: judged, failing: judged.failing, passing: judged.passing, unevaluated: judged.unevaluated, openingFindings: openingFindings, clues: clues, conditions: conditions, onset: onset, causeBound: causeBound}
 	if len(judged.disagreement) > 0 {
 		line := fmt.Sprintf("map: live traffic: %s, not on its mapped path", judged.disagreement[0])
 		if n := len(judged.disagreement) - 1; n > 0 {
@@ -708,7 +718,7 @@ func candidateEvidenceFor(in detectInput, set detectSuspectSet, rows []IncidentC
 		if event.ManagerAt != nil {
 			at = *event.ManagerAt
 		}
-		if !set.onset.IsZero() && at.After(set.onset.Add(departureOnsetSlack)) {
+		if !set.causeBound.IsZero() && at.After(set.causeBound.Add(departureOnsetSlack)) {
 			continue
 		}
 		name := event.Ref.Kind + "/" + event.Ref.Name
