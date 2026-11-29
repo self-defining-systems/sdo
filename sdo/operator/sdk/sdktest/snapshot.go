@@ -50,8 +50,10 @@ type Snapshot struct {
 	// namespace. A missing object of one of them is absent; of any other kind
 	// the snapshot cannot say.
 	CompleteKindList []schema.GroupVersionKind `json:"complete_kinds,omitempty"`
-	// TrimmedObjects counts, by kind, the objects a capture dropped to fit the
-	// snapshot budget; detectors that need them see an evidence gap.
+	// TrimmedObjects counts what a capture dropped to fit the snapshot budget:
+	// objects by kind and, as a last resort, frozen observations and readings
+	// by read method (TrafficWindow, MetricResult, ...). Detectors that need
+	// them see an evidence gap.
 	TrimmedObjects map[string]int `json:"trimmed_objects,omitempty"`
 	// SourceName names the file a loaded snapshot came from, for messages.
 	SourceName         string `json:"-"`

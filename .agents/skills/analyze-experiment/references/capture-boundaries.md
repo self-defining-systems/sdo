@@ -261,3 +261,19 @@ same digest; a label digest of the exact old file bytes also still matches.
 
 Script capture identifies Secret resources by the API path and retains only
 their identity, including collection preimages whose items omit TypeMeta.
+
+## Snapshot size budget
+
+Every captured snapshot (`open@*`, join captures and `fixed.json`) is capped at
+`MaxCapturedSnapshotBytes` (4 MiB, the fastloop checkpoint limit on corpus
+files). A capture never keeps readings the snapshot answers from its own
+frozen fields (a successful `TrafficWindow`, `MetricResult`, `QueryMetrics`,
+`AlertsResult` or `ServiceReachability` read whose answer it stores), because
+replay never consults them. Over budget, it drops trimmable kinds first, then as
+a last resort protected kinds (Pod, Deployment, StatefulSet, Service) and
+frozen observations or readings, largest first. `trimmed_objects` counts drops
+by kind and, for observations, by read method. Before this, a large app (about
+50 Pods/Deployments/Services, a large microservice namespace) failed
+the `fixed` capture with "the protected kinds ... alone are too large", and the
+incident never closed. Read a nonzero protected-kind or read-method count as an
+evidence gap in that capture, not a capture failure.

@@ -20,10 +20,12 @@ const CapturedFixedNoMatchPhase = "fixed"
 const MaxCapturedSnapshotBytes = 4 << 20
     MaxCapturedSnapshotBytes is the encoded size a captured snapshot may reach.
     It is the smallest limit on a snapshot's path: fastloop checkpoints record
-    corpus files up to 4 MiB, the memory validator accepts corpus files up to 8
-    MiB, and the healthy-baseline writer's 8 MiB bounds a whole set. A capture
-    that fits here is recordable and publishable. Larger namespaces are trimmed
-    to it (trimToBudget), not rejected.
+    corpus files up to 4 MiB, the memory validator accepts corpus files up
+    to 8 MiB, and the healthy-baseline writer's 8 MiB bounds a whole set.
+    A capture that fits here is recordable and publishable. Larger namespaces
+    are trimmed to it (trimToBudget), not rejected: a capture fails on size only
+    if it cannot fit even with every droppable item gone, since a failed closure
+    capture keeps the incident open.
 
 const ObjectsOnlySnapshotVersion = 2
     ObjectsOnlySnapshotVersion stores every captured object once, in Objects.
@@ -209,13 +211,4 @@ type JoinCaptureContext struct {
     SDO's or the agent's writes, so a Diagnose that matches it may be matching
     state a write made rather than the fault. It is evidence for readers,
     never a gate.
-
-type MitigationReplayResult struct {
-	ProgramID string                 `json:"program_id"`
-	CaseID    string                 `json:"case_id,omitempty"`
-	Status    MitigationReplayStatus `json:"mitigation_replay"`
-	Effects   []string               `json:"effects,omitempty"`
-}
-    MitigationReplayResult is informational. A skipped effect proves no repair
-    and must never substitute for independently verified live trust credits.
 ```
