@@ -116,6 +116,22 @@ an unsupported verb although declared hold it (`held`).
   holds its lane until it lists none). The answer of `describe` is recorded when a spec is added, so a pin that predates the
   field is not bound.
 
+### Run checks (the spec's, not the subject's)
+
+A spec may list `checks: [{name, command, dir?, timeout?, hold?}]` (live-editable, not part of the identity). After every
+run's `collect` (and `verify-evidence`), while the lane still exists and before it is released, reset or torn down, the run
+step runs each `command` as `sh -c` in `dir` on the lane's host (timeout default 5m), with the lane's environment plus
+`BENCH_RUN_DIR` (the step's run directory: the record and what `collect` left), `BENCH_RUN`, `BENCH_FAULT` and
+the interval. Its last stdout line is `{"complete": bool, "gaps": ["..."], "summary": "..."}`.
+
+- The answers are in the step's `result.json` (`checks`, `checks_incomplete`) and the run's `run.json`
+  (`checks_incomplete`); an incomplete or failed check writes `RUN CHECK INCOMPLETE` to the runner log and
+  `run <id>: checks incomplete` to `bench.log`. A check never changes the run's status or grade.
+- `hold: true` also holds the lane as incomplete evidence does (`held` until the manifest problems clear), so what is
+  missing can still be read from the cluster; without it the lane goes on.
+- The command is the spec's own, so a check can come from a newer checkout than the subject's pinned one (the FuzzOps
+  timing check: `cd <checkout> && uv run -q python -m benchmarks.fuzzops.timing_check --lanes`).
+
 ## Workload verbs
 
 | verb | operations (`WORKLOAD_ACTION`) | built-in `fuzzops` workload runs |

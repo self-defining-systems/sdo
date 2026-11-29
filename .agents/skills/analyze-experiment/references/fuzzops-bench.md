@@ -215,8 +215,30 @@ lower bound: the plan's preflight comes first), a script's successful write at i
 (`plan_application_completed_at`, a bound after the write: the plan's waits come before it)), responder change records (`Kind/ns/name`
 tokens, Pod names, and the first word as a name) and a deployed source repair (no per-object target). A target
 known only by name (a reached store, a bare name) covers only a workload of that name, never a Service or ConfigMap. An open incident's plans come from `controller-state.json`'s
-`pending_closure`. With one fault, any write counts (`confidence: sole_fault`). Unattributed reasons:
-`write_precedes_recorded_arrival` (writes on its objects only before the recorded arrival; a config fault records
-its arrival after the injector's rollout), `no_write_on_member_objects` (repaired through other objects, such as
-restarting a registry's clients, or by a named program with no bound object), `no_write_evidence`, and
-`repaired_unknown` when the record does not say (`faults_repaired` null).
+`pending_closure`. With one fault, any write counts (`confidence: sole_fault`). Writes also recognized: `kubectl set env|image`
+(assignments are not objects; receipts `env updated`, `image updated`, `rolled back`), MySQL statements, `valkey-cli`,
+Redis `client unpause`, `config set` and writing `redis.call` scripts, a local client writing through a `kubectl
+port-forward` an earlier call left running (a memcached delete or flush, a Consul deregistration, a PUT/POST/DELETE),
+a kubectl alias (`R="kubectl exec ..."; $R del k`), and an unbound `sdo mitigate` whose collected report
+(`<incident>/scratch/sdo-reports/<inc>/<n>-mitigate.json`) names the objects it acted on (`evidence:
+<source>_and_report`). A network-policy member also covers the NetworkPolicy fuzzops creates
+(`restrict-egress-<workload>-<port>`). When no operator write on the member's objects follows its arrival, in order:
+`object_write_during_inject` (one after the member's inject began, bounded by the previous member's return and 120 s, but
+before its recorded arrival: the inject waited, the effect did not), `observed_object_change` (the grader's own namespace
+watch, `lifecycle.observed.mutations`, saw a member object change or go after the arrival, outside the harness's churn;
+`repair_source: k8s_observer`, not attributable to one writer), `errored_write` (a failed call that wrote to its
+objects). Unattributed reasons: `write_precedes_recorded_arrival`, `no_write_on_member_objects` (repaired through other
+objects, such as restarting a registry's clients, or a store state that expired by itself), `no_write_evidence`, and
+`repaired_unknown` when the record does not say (`faults_repaired` null). Each member also carries `arrival_source`,
+`effect_s`/`effect_source` (the grader-watched change during the inject, or the record's `inject_started_at`) and the
+grader's own state sample when the record has one (`state_repaired_s`, `state_first_inactive_s`, `state_source:
+grader_active_sample`, or `active_sample_skipped: <why>`).
+
+## Timing completeness (`timing-check.json`)
+
+`uv run python -m benchmarks.fuzzops.timing_check RUN_DIR...` prints, per run, the page (`sdo_own_page`,
+`sdo_fallback_page` or `harness_page`), the users' recovery (`grader_user_series`: the second after the last bad second),
+SDO's own Recovered (`sdo_timeline_recovered_at`), every member's repair as above, and `gaps` (`<member|run>: <arrival|
+page|repair_write|recovery> (<why>)`); `--summary` gives coverage per arm. With `--lanes` it is the lanes run check
+(spec `checks`, run before the lane is released): it writes `timing-check.json` into the run directory and lanes records
+an incomplete answer as `checks_incomplete` in `result.json` and `run.json`. Gaps never change a grade.

@@ -926,6 +926,9 @@ func (m *Manager) expStep(ctx context.Context, l *LaneFile, x *Experiment, kind 
 		b := s.BuildBad()
 		st.BuildBad = &b
 	}
+	if kind == StepRun {
+		st.Checks = s.Checks
+	}
 	if kind == StepBuild {
 		p := m.preparedFor(l, x)
 		if o := s.Operator; o.Hooks != "" {
@@ -1845,6 +1848,9 @@ func (m *Manager) runFile(x *Experiment, l *LaneFile, rs *RunSpec, res Result, s
 		Started: res.Started, Ended: res.Ended, InjectAt: res.InjectAt, SettleEnd: res.SettleEnd, Capped: res.Capped, Isolation: res.Isolation, Layout: m.eksLayout(l)}
 	if l.Seq != nil {
 		rf.Sequence = l.Seq.Q
+	}
+	if rf.ChecksIncomplete = res.ChecksIncomplete; rf.ChecksIncomplete != "" {
+		m.logf("run %s: checks incomplete (the run stands): %s", rs.ID, rf.ChecksIncomplete)
 	}
 	if rf.Started.IsZero() {
 		rf.Started = m.now().UTC()

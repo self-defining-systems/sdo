@@ -418,4 +418,303 @@ def test_cli_prints_one_line_per_member(tmp_path: Path, capsys) -> None:
         "evidence": None,
         "confidence": "none",
         "reason": "not_repaired",
+        "arrival_source": "grader_injected_at",
+        "effect_s": None,
+        "effect_source": None,
+        "state_repaired_s": None,
+        "state_first_inactive_s": None,
+        "state_source": None,
+    }
+
+
+def test_kubectl_writes_named_by_their_receipts_or_assignments_time_their_members(tmp_path: Path) -> None:
+    # `set env` / `set image` name the object before their assignments; `rollout undo` in a loop acknowledges with
+    # "rolled back" even when a later read in the same call is refused.
+    record(
+        tmp_path,
+        [
+            member("f1", ["deploy/frontend"]),
+            member("f2", ["deploy/gateway"]),
+            member("f3", ["deploy/db"]),
+            member("f4", ["deploy/shipping"]),
+        ],
+    )
+    put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
+    transcript(
+        tmp_path,
+        "operator/transcript.jsonl",
+        [
+            (
+                10,
+                40,
+                "kubectl set env deploy/frontend -n app ADDR=catalog:8080 && kubectl rollout status deploy/frontend",
+                False,
+                'deployment.apps/frontend env updated\ndeployment "frontend" successfully rolled out',
+            ),
+            (12, 13, "kubectl set env deploy/gateway -n app TIMEOUT-", False, "deployment.apps/gateway env updated"),
+            (14, 15, "kubectl -n app set image deploy/db db=db:17", False, "deployment.apps/db image updated"),
+            (
+                20,
+                21,
+                "for d in shipping db; do kubectl rollout undo deploy/$d -n app; done; kubectl get secrets -n app",
+                False,
+                "deployment.apps/shipping rolled back\ndeployment.apps/db rolled back\n"
+                "Error from server (Forbidden): secrets is forbidden",
+            ),
+        ],
+    )
+    repairs = by_name(tmp_path)
+    assert {name: (r["repaired_s"], r["confidence"]) for name, r in repairs.items()} == {
+        "f1": (10, "object_write"),
+        "f2": (12, "object_write"),
+        "f3": (14, "object_write"),
+        "f4": (20, "object_write"),
+    }
+
+
+def test_store_clients_that_change_state_through_settings_scripts_or_failed_calls_time_their_members(
+    tmp_path: Path,
+) -> None:
+    record(
+        tmp_path,
+        [member("f1", ["deploy/cart-store"]), member("f2", ["deploy/timeline-redis"]), member("f3", ["deploy/feed"])],
+    )
+    put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
+    transcript(
+        tmp_path,
+        "operator/transcript.jsonl",
+        [
+            # A read is no write; the unpause is.
+            (10, 11, "kubectl exec deploy/cart-store -- sh -c 'valkey-cli info clients'", False, "blocked_clients:0"),
+            (12, 13, "kubectl exec deploy/cart-store -- sh -c 'valkey-cli client unpause'", False, "OK"),
+            (
+                20,
+                21,
+                "kubectl exec deploy/timeline-redis -- redis-cli EVAL \"redis.call('RENAME','bak:1','1')\" 0",
+                False,
+                "(nil)",
+            ),
+            # The call wrote (removed 60) and then a later command in it failed: an errored write, kept last.
+            (
+                30,
+                31,
+                "kubectl exec deploy/feed -- sh -c 'for k in $(redis-cli --scan); do redis-cli zrem $k x; done; false'",
+                True,
+                "removed 60\ncommand terminated with exit code 1",
+            ),
+        ],
+    )
+    repairs = by_name(tmp_path)
+    assert {name: (r["repaired_s"], r["evidence"], r["confidence"]) for name, r in repairs.items()} == {
+        "f1": (12, "claude_tool_start", "object_write"),
+        "f2": (20, "claude_tool_start", "object_write"),
+        "f3": (30, "claude_tool_start_errored", "errored_write"),
+    }
+
+
+def test_a_write_during_the_members_inject_repairs_it_and_the_watched_change_times_its_effect(tmp_path: Path) -> None:
+    # f2's inject began when f1's returned (3 s) and returned at 23 s after waiting; the grader's watch saw its Service
+    # change at 6 s and the automatic stage restored it at 18 s, before the recorded arrival.
+    record(tmp_path, [member("f1", ["deploy/db"], arrived=3), member("f2", ["svc/cache", "deploy/rate"], arrived=23)])
+    record_doc = json.loads((tmp_path / "record.json").read_text())
+    record_doc["lifecycle"]["observed"] = {
+        "mutations": [
+            {"at": at(6), "object": "service/cache", "op": "changed", "target": "service/cache"},
+            {"at": at(18), "object": "service/cache", "op": "changed", "target": "service/cache"},
+        ]
+    }
+    put(tmp_path, "record.json", record_doc)
+    incident = "app-1"
+    folder = f"operator/evidence/incidents/{hashlib.sha256(incident.encode()).hexdigest()[:32]}"
+    put(
+        tmp_path,
+        "operator/evidence-manifest.json",
+        {"timelines": [{"incident": incident, "opened_at": at(8), "resolution_path": "deterministic"}]},
+    )
+    ref = {"api_version": "v1", "kind": "Service", "name": "cache", "namespace": "app"}
+    plan = {
+        "application_id": "application-1",
+        "applied": True,
+        "started_at": at(18),
+        "completed_at": at(19),
+        "actions_applied": [{"reconcile_from_source": {"ref": ref}}],
+    }
+    put(
+        tmp_path,
+        f"{folder}/ledger.json",
+        {
+            "incident_id": incident,
+            "outcome_document": {
+                "plan_applications": [plan],
+                "prior_stages": [{"stage": "deterministic", "mitigations": [{"apply_receipt": plan}]}],
+            },
+        },
+    )
+    f2 = by_name(tmp_path)["f2"]
+    assert (f2["repaired_s"], f2["repair_source"], f2["confidence"]) == (
+        18,
+        "sdo_automatic_stage",
+        "object_write_during_inject",
+    )
+    assert (f2["arrived_s"], f2["effect_s"], f2["effect_source"]) == (23, 6, "k8s_observer")
+
+
+def test_the_graders_watch_times_a_repair_no_operator_write_names_but_never_its_churn(tmp_path: Path) -> None:
+    record(
+        tmp_path,
+        [
+            member("f1", ["deploy/api"]),
+            member("f2", ["deploy/orders"], arrived=1),
+            member("f3", ["deploy/worker"], arrived=2),
+            member("f4", ["deploy/queue"], arrived=2),
+        ],
+    )
+    doc = json.loads((tmp_path / "record.json").read_text())
+    doc["fault"] = "synthetic"
+    doc["members"][1]["fault"] = "network-policy-deny@link:orders->db:3306"
+    doc["lifecycle"]["window_end"] = at(100)
+    doc["churn"] = {"events": [{"kind": "rollout-restart", "target": "deploy/worker", "start": at(40)}]}
+    doc["lifecycle"]["observed"] = {
+        "mutations": [
+            {"at": at(30), "object": "deployment/api", "op": "changed"},
+            {"at": at(31), "object": "pod/api-6d4f8b7c9-abcde", "op": "pod-started"},
+            # The NetworkPolicy the network-policy fault created, deleted by someone.
+            {"at": at(35), "object": "networkpolicy/restrict-egress-orders-3306", "op": "deleted"},
+            # The harness's churn restarted worker: not a repair.
+            {"at": at(45), "object": "deployment/worker", "op": "changed"},
+            # After the window: not counted.
+            {"at": at(110), "object": "deployment/queue", "op": "changed"},
+        ]
+    }
+    put(tmp_path, "record.json", doc)
+    put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
+    repairs = by_name(tmp_path)
+    assert {name: (r["repaired_s"], r["repair_source"], r["confidence"]) for name, r in repairs.items()} == {
+        "f1": (30, "k8s_observer", "observed_object_change"),
+        "f2": (35, "k8s_observer", "observed_object_change"),
+        "f3": (None, None, "none"),
+        "f4": (None, None, "none"),
+    }
+
+
+def test_the_graders_own_state_samples_are_carried_with_their_source(tmp_path: Path) -> None:
+    sampled = member("f1", ["deploy/db"]) | {
+        "active_samples": 9,
+        "active_sample_every_s": 10,
+        "first_inactive_at": at(40),
+        "repaired_at": at(50),
+    }
+    skipped = member("f2", ["deploy/cache"]) | {"active_sample_skipped": "its check reads the app"}
+    record(tmp_path, [sampled, skipped, member("f3", ["deploy/web"])])
+    put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
+    repairs = by_name(tmp_path)
+    assert {n: (r["state_repaired_s"], r["state_first_inactive_s"], r["state_source"]) for n, r in repairs.items()} == {
+        "f1": (50, 40, "grader_active_sample"),
+        "f2": (None, None, "active_sample_skipped: its check reads the app"),
+        "f3": (None, None, None),
+    }
+
+
+def test_a_local_client_writing_through_a_port_forward_or_an_aliased_exec_times_its_member(tmp_path: Path) -> None:
+    record(tmp_path, [member("f1", ["deploy/cache"]), member("f2", ["deploy/registry"]), member("f3", ["deploy/kv"])])
+    put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
+    transcript(
+        tmp_path,
+        "operator/transcript.jsonl",
+        [
+            # Reads through the forward are no write.
+            (
+                10,
+                11,
+                "(kubectl port-forward -n app svc/cache 21211:11211 >/dev/null 2>&1 &); sleep 3; python3 - <<'E'\n"
+                'import socket\ns=socket.create_connection(("127.0.0.1",21211)); s.sendall(b"stats items\\r\\n")\nE',
+                False,
+                "STAT items:1:number 2",
+            ),
+            # A later call writes through the forward the first one left running.
+            (
+                20,
+                21,
+                "python3 - <<'E'\nimport socket\n"
+                's=socket.create_connection(("127.0.0.1",21211))\n'
+                'for k in range(9): s.sendall(f"delete {k}\\r\\n".encode())\nE',
+                False,
+                "OK",
+            ),
+            (
+                30,
+                31,
+                "kubectl port-forward -n app pod/registry-6d4f8b7c9-abcde 28500:8500 & sleep 2; "
+                "curl -s -X PUT localhost:28500/v1/agent/service/deregister/stray",
+                False,
+                "",
+            ),
+            (40, 41, 'R="kubectl exec -n app deploy/kv -- redis-cli"; $R type 1; $R del 1', False, "(integer) 1"),
+        ],
+    )
+    repairs = by_name(tmp_path)
+    assert {name: r["repaired_s"] for name, r in repairs.items()} == {"f1": 20, "f2": 30, "f3": 40}
+
+
+def test_mysql_statements_and_a_forwarded_port_passed_to_a_local_script_are_writes(tmp_path: Path) -> None:
+    record(tmp_path, [member("f1", ["sts/db"]), member("f2", ["sts/db"], arrived=20), member("f3", ["deploy/cache"])])
+    put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
+    transcript(
+        tmp_path,
+        "operator/transcript.jsonl",
+        [
+            (8, 9, "kubectl exec db-0 -- sh -c 'mysql -uroot -e \"select user from mysql.user\"'", False, "root"),
+            (10, 11, "kubectl exec db-0 -- sh -c 'mysql -uroot -e \"update app.station set name=1\"'", False, "13"),
+            (22, 23, "kubectl exec db-0 -- sh -c \"mysql -e \\\"ALTER USER 'ts'@'%' ACCOUNT UNLOCK\\\"\"", False, ""),
+            (
+                30,
+                31,
+                "(kubectl port-forward deploy/cache 21211:11211 &); sleep 3; python3 mc.py 21211 flush_all",
+                False,
+                "",
+            ),
+        ],
+    )
+    repairs = by_name(tmp_path)
+    assert {name: r["repaired_s"] for name, r in repairs.items()} == {"f1": 10, "f2": 22, "f3": 30}
+
+
+def test_an_unbound_playbook_run_takes_its_written_objects_from_the_collected_mitigate_report(tmp_path: Path) -> None:
+    # The incident is still open at collect: no outcome; the responder's report copy names the store it restored.
+    record(tmp_path, [member("f1", ["deploy/web"]), member("f2", ["sts/db"])])
+    digest = hashlib.sha256(b"app-1").hexdigest()[:32]
+    folder = f"operator/evidence/incidents/{digest}"
+    put(tmp_path, "operator/evidence-manifest.json", {"timelines": [], "open_incidents": [digest]})
+    transcript(
+        tmp_path,
+        f"{folder}/claude/projects/w/s.jsonl",
+        [
+            (
+                30,
+                31,
+                "sdo mitigate store-locked 2>&1 | tail -5",
+                False,
+                "incident_verified: false\nFull JSON: /sdo/session/scratch/sdo-reports/app-1/0001-mitigate.json",
+            )
+        ],
+    )
+    pod = {"api_version": "v1", "kind": "Pod", "namespace": "app", "name": "db-0"}
+    put(
+        tmp_path,
+        f"{folder}/scratch/sdo-reports/app-1/0001-mitigate.json",
+        {
+            "actions": [
+                {
+                    "report": {
+                        "rounds": [{"actions": [{"resource": pod, "state": "STATE_APPLIED"}]}],
+                        "execution": [{"action_results": [{"store_restore": {"component": "db"}}]}],
+                    }
+                }
+            ]
+        },
+    )
+    repairs = by_name(tmp_path)
+    assert {n: (r["repaired_s"], r["repair_source"], r["evidence"]) for n, r in repairs.items()} == {
+        "f1": (None, None, None),
+        "f2": (30, "sdo_agent_playbook", "claude_tool_start_and_report"),
     }

@@ -43,7 +43,10 @@ takes `detection.self_heal_hold: 60s` from `sdo-bench.yaml`; the hold is bound i
 - `hooks.py`: SDO's operator hooks for fuzzops-bench (below).
 - `fault_repairs.py`: per-fault repair times and who wrote them (the first operator write on a member's objects after its arrival;
   the automatic stage, a playbook the responder ran, its other writes or a source repair)
-  from the write evidence `row_metrics.py` reads ([reference](../../.agents/skills/analyze-experiment/references/fuzzops-bench.md)).
+  from the write evidence `row_metrics.py` reads, then the grader's own namespace watch and state samples ([reference](../../.agents/skills/analyze-experiment/references/fuzzops-bench.md)).
+- `timing_check.py`: timing completeness per run (arrival, page, repair write, recovery, each with its source) and coverage
+  per arm; `--lanes` is the lanes run check (a spec's `checks`, run after collect while the lane exists) and writes
+  `timing-check.json`.
 - `cellevidence.py` / `capture.py`: the per-cell evidence manifest and validator (below); `capture.py` takes build identity, host load, the Prometheus/Jaeger stores for the window and all application and control pod logs at collect time.
 - `vanilla.py`: the plain Claude Code subject: stock Claude Code, paged once at the first harm onset
   (`FUZZOPS_TRAFFIC`'s `first_bad`) with the inject's 25 minutes, and never again; later harm in the window pages no
