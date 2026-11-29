@@ -111,7 +111,9 @@ type ReadView interface {
 	DiffAgainstBaseline(ref sdk.ObjectRef) (Diff, error)
 	// DatabaseUsers lists nonsecret user names and direct roles of one database catalog.
 	DatabaseUsers(DatabaseTarget) ([]DatabaseUser, error)
+	// Observe runs an exec or HTTP observation and returns its exit code; see ObservationNeedsChange.
 	Observe(ExternalOperation) (int32, error)
+	// KubernetesRead sends one GET or HEAD to the Kubernetes API (a cluster-scoped object, a subresource) and returns the recorded body.
 	KubernetesRead(KubernetesRequest) (json.RawMessage, error)
 	// Read returns bounded typed rows: store records over a RepairData scope, or
 	// named fields of an unauthenticated HTTP status response. See Query.
@@ -171,38 +173,4 @@ type RemoveServicePort struct {
     TCP). The last port is protected unless AllowEmpty is explicitly set;
     Kubernetes schema validation still applies. Conditional writes preserve
     concurrent edits.
-
-type RepairData struct {
-	Target          StoreTarget
-	Scope           DataScope
-	Statement       string
-	MemberPredicate *MemberPredicate
-	CopyFrom        *DataScope
-	ExpectMin       int
-	ExpectMax       int
-	Backup          string
-	Reason          string
-}
-    RepairData runs one write on a scope. Its effect is data-write. It sets
-    exactly one of:
-      - Statement: a redis single-key write per matched key ("SREM member";
-        an argument with spaces is quoted as in redis-cli; only a whole argument
-        can be quoted), a mongodb update document or pipeline, a postgres or
-        mysql assignment list (SET is optional; a quoted value may hold any
-        character), or "delete" (the only memcached statement);
-      - MemberPredicate (redis): remove the members it selects from every set,
-        sorted set or list the scope matches, for example the members that are
-        not digits or whose "post:{member}" key is missing;
-      - CopyFrom: copy every item of the CopyFrom scope that Scope's namespace
-        lacks into it (a renamed collection, table or key pattern back under its
-        name; redis merges sets and sorted sets member by member). Scope names
-        the target namespace whole; CopyFrom is left as it is.
-
-    The controller counts the matching items first (the CopyFrom items for a
-    copy) and refuses unless the count is within [ExpectMin, ExpectMax], writes
-    (atomically with the count on redis, postgres and mysql), then counts Scope
-    again and reads the store's facts. Backup optionally names a StoreBackup of
-    this incident; the controller records it and whether it covers Scope.
-
-func (a RepairData) Validate() error
 ```

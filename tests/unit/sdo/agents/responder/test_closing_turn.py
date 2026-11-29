@@ -246,7 +246,8 @@ def test_a_failing_check_gets_exactly_one_correction_turn(tmp_path: Path, prepar
 def test_the_learning_message_is_about_600_bytes_plus_the_change_list() -> None:
     prompt = expand_context(closing_prompt(incident_id="0123456789abcdef", changes=CHANGES))
     message = prompt.replace("\n".join(CHANGES), "")
-    assert len(message.encode()) <= 1040, len(message.encode())  # +~190 for the detector line
+    # +~190 for the detector line, +~115 for the generalization line
+    assert len(message.encode()) <= 1160, len(message.encode())
     assert "\n".join(CHANGES) in prompt
     cleanup = expand_context(cleanup_prompt(leftovers=["a.go"], turn=1))
     assert len(cleanup.encode()) <= 560, len(cleanup.encode())
@@ -260,3 +261,11 @@ def test_the_learning_message_omits_the_changes_section_when_nothing_was_recorde
     assert "closed as success" in prompt
     with_changes = expand_context(closing_prompt(incident_id="0123456789abcdef", changes=CHANGES))
     assert "Known changes by target:\n" + "\n".join(CHANGES) in with_changes
+
+
+def test_the_learning_message_asks_for_a_general_complete_bounded_playbook() -> None:
+    """A playbook copied from one instance misses its near-repeat; one missing a follow-up does not recover users."""
+    prompt = expand_context(closing_prompt(incident_id="0123456789abcdef", changes=CHANGES))
+    assert "never this incident's names" in prompt
+    assert "follow-up steps" in prompt
+    assert "not sleeps" in prompt
