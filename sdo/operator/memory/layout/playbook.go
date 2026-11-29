@@ -139,6 +139,34 @@ func indexTitle(readme []byte, id string) string {
 	return id
 }
 
+// PlaybookDescription is how a playbook describes itself in one line: its front matter description, else its
+// README's first heading, else the first line of its body. It is empty when the README says nothing.
+func PlaybookDescription(readme []byte) string {
+	text := string(readme)
+	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
+		if front, body, closed := strings.Cut(rest, "---\n"); closed {
+			var meta map[string]any
+			if yaml.Unmarshal([]byte(front), &meta) == nil {
+				if description, ok := meta["description"].(string); ok && strings.TrimSpace(description) != "" {
+					return strings.TrimSpace(description)
+				}
+			}
+			text = body
+		}
+	}
+	first := ""
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if title, ok := strings.CutPrefix(line, "# "); ok && strings.TrimSpace(title) != "" {
+			return strings.TrimSpace(title)
+		}
+		if first == "" && line != "" && !strings.HasPrefix(line, "#") {
+			first = line
+		}
+	}
+	return first
+}
+
 func readCapped(path string) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
