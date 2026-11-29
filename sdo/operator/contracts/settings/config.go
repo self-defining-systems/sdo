@@ -140,6 +140,18 @@ const (
 	AfterPlaybookWait  = "wait"
 )
 
+// The values of response.playbooks.
+const (
+	PlaybooksLearned = "learned"
+	PlaybooksNone    = "none"
+)
+
+// The values of response.findings.
+const (
+	FindingsShown  = "shown"
+	FindingsHidden = "hidden"
+)
+
 // Response bounds and shapes the incident response.
 type Response struct {
 	Timeout              Duration `yaml:"timeout" doc:"how long one responder session may work on an incident; when it passes before Recovered, SDO starts a fresh session on the same incident (it never escalates). The reflection deadline derives from it"`
@@ -159,6 +171,8 @@ type Response struct {
 	CleanupTurns         int      `yaml:"cleanup_turns" doc:"how many times the responder's session is asked, after Recovered, to keep or remove the app-file edits it left uncaptured; edits still left after that are discarded and recorded as source_repair_uncaptured. 0 asks no cleanup turn"`
 	PageOnly             bool     `yaml:"page_only" doc:"the responder is a plain agent that gets only the incident page: no sdo commands on its PATH, no skills, no memory checkout, no investigators, no closing or cleanup turn, and no learning from the incident. SDO still detects, pages and verifies as usual. For comparing SDO's page alone against SDO's tools and memory"`
 	ExternalClues        bool     `yaml:"external_clues" doc:"with mode external: keep the detectors, synthetic traffic and state baseline running as clues (sdo detect, the candidate view). Their findings never open, join or close an external incident; the caller opens it and the responder's completion closes it. Default off: an external controller observes nothing"`
+	Playbooks            string   `yaml:"playbooks" doc:"which learned playbooks the incident response uses: learned (the accepted .sdo/playbooks programs feed the automatic stage, sdo menu, diagnose, mitigate and verify, the task's memory snapshot and the responder's checkout) or none (no learned program, playbook note or reference reaches the automatic stage or the agent: the response has no deterministic stage unless builtin_restore_auto keeps the built-in source restore, the checkout leaves learned playbook, library and corpus files out without deleting them, and the memory snapshot carries no playbook). Designer-owned health objectives still detect. none needs memory that learns nothing: a mode other than operate, or learning.closing_turn off"`
+	Findings             string   `yaml:"findings" doc:"what the agent sees of SDO's detector findings: shown or hidden (the task, every sdo tool output, the menu and the closing turn carry no finding, page text rendered from findings, detector history or playbook coverage, and no investigator starts; the agent learns only that an incident is open in its namespace and investigates with live reads; a page from the inbox is kept). Detection, incident opening, the automatic stage and closure are unchanged"`
 	Investigators        int      `yaml:"investigators" doc:"how many read-only investigator sessions SDO starts when the responder has made no progress SDO can see by investigator_delay (no known write, no alert of the set cleared, recovery not verified): one per top candidate node with non-routine evidence, each testing one hypothesis and writing a report the responder reads with sdo investigations. They never fix or close an incident and are stopped before the closing turn. 0 starts none"`
 	InvestigatorDelay    Duration `yaml:"investigator_delay" doc:"how long after its first tool call the responder may work without progress (a known write, a cleared alert or verified recovery) before investigators start; a fix faster than this costs nothing. Measured fast fixes land in 25-60 s, so the 60s default starts them only for the slow incidents"`
 	StartupBound         Duration `yaml:"startup_bound" doc:"how long a new install waits for SDO to see its application healthy (2 min with no opener firing) before detectors can open incidents. Pages can start the responder during startup. 0s turns the start-up period off"`
@@ -218,7 +232,7 @@ func Default() Config {
 			DiagnosisDeadline: Duration(10 * time.Second), StageBudget: Duration(45 * time.Second), RepairPolicy: "commit",
 			AfterPlaybook: AfterPlaybookAgent, AfterPlaybookWait: Duration(5 * time.Minute), DispatchPrepareBound: Duration(2 * time.Minute),
 			CleanupTurns: 2, InvestigatorDelay: Duration(60 * time.Second), Standby: true, Menu: true, StartupBound: Duration(30 * time.Minute),
-			BuiltinRestoreAuto: true,
+			BuiltinRestoreAuto: true, Playbooks: PlaybooksLearned, Findings: FindingsShown,
 		},
 		Detection: Detection{
 			SelfHealHold: Duration(DefaultSelfHealHold), StabilityWindow: Duration(15 * time.Second), DriftBatchWindow: Duration(20 * time.Second), RequestMetricsShadow: false,
@@ -328,6 +342,11 @@ func (c Config) Validate() error {
 	oneOf("learning.reflection_guidance", c.Learning.ReflectionGuidance, "baseline", "generalize", "generalize-spec")
 	if c.Response.ExternalClues && c.Mode != ModeExternal {
 		bad("response.external_clues", "requires mode %s, not %s", ModeExternal, c.Mode)
+	}
+	oneOf("response.playbooks", c.Response.Playbooks, PlaybooksLearned, PlaybooksNone)
+	oneOf("response.findings", c.Response.Findings, FindingsShown, FindingsHidden)
+	for _, problem := range c.componentProblems() {
+		bad(problem.key, "%s", problem.reason)
 	}
 	if c.Mode != ModeOperate && c.Learning.ForceReflection {
 		bad("learning.force_reflection", "conflicts with mode %s, which keeps memory frozen", c.Mode)
