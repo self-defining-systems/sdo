@@ -61,9 +61,10 @@ func pageOpened(request *IncidentRequest) bool {
 }
 
 // awaitsResponderReturn prevents early closure of a running responder's
-// external incident or an incident carrying a page.
+// detected incident that carries a page (a paged incident never closes on
+// recovery: pagedIncidents.close).
 func awaitsResponderReturn(request *IncidentRequest) bool {
-	return request != nil && (request.ExternalMessage != "" || request.Page != "")
+	return request != nil && request.Page != ""
 }
 
 // pageDirect reports a page the responder starts on without the automatic
@@ -89,7 +90,7 @@ func pageText(request IncidentRequest) string {
 // readPage reads the inbox once and admits a page it has not accepted yet.
 // Inbox faults never stop detection: they are logged once per reason.
 func (c *Controller) readPage(ctx context.Context, now time.Time, snapshot sdk.DetectionContext) {
-	if c.ExternalIncidents == nil || c.config.WatchOnly || c.config.ExternalIncidentsOnly {
+	if c.ExternalIncidents == nil || !c.incidents().joinsPages() {
 		return
 	}
 	alert, err := c.ExternalIncidents(ctx)

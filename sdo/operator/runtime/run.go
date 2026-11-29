@@ -9,6 +9,7 @@ import (
 	"io"
 	kclock "k8s.io/utils/clock"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -296,13 +297,12 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		return err
 	}
 	selectedPathConfig := codePathConfigFromContract(selection)
-	// The mode decides what runs; an external-incidents controller has no
-	// detectors, synthetic traffic or state baseline.
-	externalIncidents := policy.Mode == settings.ModeExternal
-	frozenMemory, forceReflection := policy.Mode != settings.ModeOperate, policy.Learning.ForceReflection
-	// External clues keep them running as clues the incident never depends on.
-	externalQuiet := externalIncidents && !policy.Response.ExternalClues
-	syntheticTraffic, stateBaseline := !externalQuiet, !externalQuiet
+	// The composition root: every swappable part the settings select. With
+	// the detector source unwired there are no detectors, synthetic traffic
+	// or state baseline.
+	composition := Compose(policy)
+	frozenMemory, forceReflection := composition.FrozenMemory(), policy.Learning.ForceReflection
+	syntheticTraffic, stateBaseline := composition.ObservesWorkload(), composition.ObservesWorkload()
 	leaseDuration := options.LeaseDuration
 	if leaseDuration <= 0 {
 		leaseDuration = defaultLeaseDuration
@@ -315,9 +315,10 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if selectedCodePath.Selection.Coverage == "none" {
 		options.Programs = nil
 	}
-	if externalQuiet {
-		detectors = nil
-	}
+	detectors = composition.Detectors(detectors)
+	// Every program registry the response uses goes through the playbook catalog, at each place it is built or swapped.
+	playbooks := composition.Playbooks
+	options.Programs = playbooks.Programs(options.Programs)
 	var hostManager *memoryhost.Manager
 	// initialTelemetrySources are the launch revision's accepted telemetry
 	// bindings as its memory host reported them.
@@ -353,16 +354,16 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			return err
 		}
 		hostio.SetRecovery(hostManager, hostio.LaunchConfig{Namespace: *namespace, ProtectedNamespace: hostProtectedNamespace(*controlNamespace, *namespace), DisableSyntheticTraffic: !syntheticTraffic, ProbeIdentitySeed: hostio.ProbeIdentitySeedPath(*repositoryMountPath), Binary: *memoryHostBinary, Digest: *memoryHostDigest, Commit: launchConfig.GetControllerRevision(), MemoryBytes: 512 << 20, Output: stderr})
-		detectors, options.Programs, initialTelemetrySources = remote.Detectors, remote.Programs, remote.TelemetrySources
-		if externalQuiet {
-			detectors = nil
-		}
+		detectors, options.Programs, initialTelemetrySources = composition.Detectors(remote.Detectors), playbooks.Programs(remote.Programs), remote.TelemetrySources
 	}
 	if frozenMemory && forceReflection {
 		return errors.New("frozen memory conflicts with force reflection")
 	}
 	if options.NativeBroker != nil {
 		options.NativeBroker.FrozenMemory = frozenMemory
+		if options.NativeBroker.Repository != nil {
+			options.NativeBroker.Repository.ProposalCheckoutExclusions = composition.View.CheckoutExclusions()
+		}
 	}
 	if options.NativeBroker != nil && forceReflection {
 		options.NativeBroker.ForceReflection = true
@@ -629,12 +630,16 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		options.NativeBroker.CodePath = selectedPathConfig
 		options.NativeBroker.ShellReader = shellReader
 	}
-	jobEnvironment[ControllerStateEnvironment] = controllerStateLocation(*controlNamespace)
+	maps.Copy(jobEnvironment, composition.AgentStateEnvironment(*controlNamespace))
+	agentSeal, err := composition.AgentSeal(*controlNamespace, *namespace)
+	if err != nil {
+		return err
+	}
 	if launchConfig != nil {
 		if options.NativeBroker != nil {
 			options.NativeBroker.Programs = options.Programs
 		}
-		if err := attachNativeReflector(options.NativeBroker, launchConfig, policy, bootstrapProvider.Client, registeredWorkers, options.Telemetry); err != nil {
+		if err := attachNativeReflector(options.NativeBroker, launchConfig, policy, agentSeal, bootstrapProvider.Client, registeredWorkers, options.Telemetry); err != nil {
 			return err
 		}
 	}
@@ -698,21 +703,22 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		buildLoop := func(request IncidentRequest) *ResponderLoop {
 			memoryCatalogMu.RLock()
 			defer memoryCatalogMu.RUnlock()
-			loop := NewResponderLoop(request, options.Programs, snapshotProvider, detectors, PlanExecutor{
+			agentSees := newAgentDetectors(composition.Playbooks, detectors)
+			loop, err := composition.ResponderLoop(request, options.Programs, snapshotProvider, detectors, PlanExecutor{
 				Client: GenericPlanClient{TypedPlanClient: TypedPlanClient{Client: bootstrapProvider.Client, ExecConfig: planExecConfig, ProtectedNamespace: protectedNamespace, ScriptImage: scriptJobImage, ScriptNamespace: *controlNamespace, ScriptNode: lifecycleio.Getenv("SDO_CONTROLLER_NODE"), ScriptRepositoryMount: *repositoryMountPath, ScriptRepositoryPVC: *repositoryPVC, ScriptRepositorySubPath: *repositoryPVCSubPath}, Objects: genericCapture}, Source: planSource,
 
 				Now: clock.Now, Sleep: func(ctx context.Context, delay time.Duration) error { return waitOnClock(ctx, clock, delay) }, Rollouts: KubernetesPlanRollouts{Client: bootstrapProvider.Client, Clock: clock}, Verifier: PlanHealthVerifier{Detectors: detectors, Provider: snapshotProvider, Timeout: time.Duration(policy.Response.VerificationTimeout), PollInterval: time.Second}, Observer: kubernetesCache,
-			}, policy.Response.MaxLoops)
+			}, policy.Response.MaxLoops, ResponderLoopOptions{})
+			if err != nil {
+				panic(err)
+			}
 			if len(TrafficWorkloadNames(detectors)) > 0 {
 				loop.Traffic = proberAPI
 			}
-			loop.WorkingProgramRoot = request.RepositoryWorktree
-			if policy.Response.ExternalClues && request.ExternalMessage != "" {
-				loop.Detectors, loop.ExternalClues = detectors, true
-			}
+			loop.WorkingProgramRoot, loop.AcceptedRepository = request.RepositoryWorktree, resolvedRoot
 			// Backups live on the repository volume beside the other
 			// controller state, outside the published .sdo/ tree.
-			loop.Executor.Stores = &StoreAccess{Read: loop.gitRead(), Snapshot: snapshotProvider, Backups: FileBackupStore{Root: filepath.Join(*repositoryMountPath, ".sdo-runtime", "backups")}, Payloads: storePayloads}
+			loop.Executor.Stores = &StoreAccess{Read: loop.gitRead(), Repository: resolvedRoot, Snapshot: snapshotProvider, Backups: FileBackupStore{Root: filepath.Join(*repositoryMountPath, ".sdo-runtime", "backups")}, Payloads: storePayloads}
 			if policy.Response.Menu {
 				loop.MenuConfig = productionResponderMenu()
 				loop.MenuConfig.Unexplained = func(ctx context.Context) (UnexplainedRemovalAssessment, error) {
@@ -759,7 +765,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 					loop.MutationGate = gate
 				}
 			}
-			loop.CachedFindings = func() ToolResponse { return controller.cachedFindingView(request.IncidentID) }
+			loop.CachedFindings = func() ToolResponse { return agentSees.tool(controller.cachedFindingView(request.IncidentID)) }
 			loop.ExternalReceipts = externalReceiptsSource(policy.Agent.Recording, *repositoryMountPath, request.IncidentID, controller.clock)
 			loop.VerifyResult = func(ctx context.Context, result IncidentResult) ToolResponse {
 				if controller == nil {
@@ -773,7 +779,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 				}
 				controller.mu.Lock()
 				defer controller.mu.Unlock()
-				return cloneIncidentRequest(controller.currentIncidentRequest)
+				return agentSees.evidence(cloneIncidentRequest(controller.currentIncidentRequest))
 			}
 			loop.DiagnosisDeadline = time.Duration(policy.Response.DiagnosisDeadline)
 			if controller != nil {
@@ -824,6 +830,8 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			CredentialsSecret: *credentialsSecret, PollInterval: time.Second,
 			Environment: jobEnvironment,
 			Catalog:     catalog, Outcomes: memory.OpenReader(resolvedRoot), RequireMemorySnapshot: options.NativeBroker != nil,
+			View: composition.View,
+			Seal: agentSeal,
 			LoopFactory: func(request IncidentRequest) *ResponderLoop {
 				loop := buildLoop(request)
 				controller.mu.Lock()
@@ -838,7 +846,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if !clientInjected && jobDispatch && isJobDispatcher && policy.Response.Standby && standbyEnabled(jobEnvironment) {
 		d := jobDispatcher
 		standbyEnvironment := standbyWorkerEnvironment(jobEnvironment)
-		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true}, d.AgentID, *application)
+		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true, Seal: d.Seal, IsolatedMemory: d.View.isolatesMemory()}, d.AgentID, *application)
 		standbyCtx, stopStandby := context.WithCancel(renewalCtx)
 		if err := pool.Start(standbyCtx); err != nil {
 			stopStandby()
@@ -881,7 +889,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		// over at least 2 s instead of waiting for the detector's interval;
 		// closure keeps the health judge's clear persistence.
 		GateConfirmation: GateConfirmationPolicy{Evaluations: 3, Window: 2 * time.Second, Interval: time.Second},
-	}.WithSettings(policy).WithMode(policy.Mode), detectors, snapshotProvider, dispatcher, start)
+	}.WithSettings(policy).WithComposition(composition), detectors, snapshotProvider, dispatcher, start)
 	if err != nil {
 		return err
 	}
@@ -894,7 +902,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if options.PlanGit != nil {
 		controller.gitRead = options.PlanGit
 	}
-	if !externalIncidents {
+	if composition.DriftDetection() {
 		controller.ConfigureDrift(DriftControllerConfig{Inventory: true, Events: kubernetesCache, Source: planSource, Client: bootstrapProvider.Client, BatchWindow: time.Duration(policy.Detection.DriftBatchWindow),
 			View: func(snapshot sdk.DetectionContext) program.ReadView {
 				if cycle, ok := snapshot.(*CycleReadView); ok {
@@ -977,9 +985,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			if err != nil {
 				return err
 			}
-			if externalQuiet {
-				remote.Detectors = nil
-			}
+			remote.Detectors = composition.Detectors(remote.Detectors)
 			if err := core.ValidateDetectors(remote.Detectors); err != nil {
 				return err
 			}
@@ -1004,7 +1010,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 				return err
 			}
 			memoryCatalogMu.Lock()
-			detectors, options.Programs, snapshotProvider, metricsObserver = remote.Detectors, remote.Programs, next, nextMetrics
+			detectors, options.Programs, snapshotProvider, metricsObserver = remote.Detectors, playbooks.Programs(remote.Programs), next, nextMetrics
 			memoryCatalogMu.Unlock()
 			_ = json.NewEncoder(stdout).Encode(map[string]any{"memory_host_activation": candidate.commit, "binary_digest": candidate.digest, "activation_latency_ms": clock.Now().Sub(candidate.started).Milliseconds(), "controller_revision": launchConfig.GetControllerRevision()})
 			hostio.SetRecovery(hostManager, hostio.LaunchConfig{Namespace: *namespace, ProtectedNamespace: hostProtectedNamespace(*controlNamespace, *namespace), DisableSyntheticTraffic: !syntheticTraffic, ProbeIdentitySeed: hostio.ProbeIdentitySeedPath(*repositoryMountPath), Binary: candidate.binary, Digest: candidate.digest, Commit: candidate.commit, MemoryBytes: 512 << 20, Output: stderr})
@@ -1372,7 +1378,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	// controller: a baseline it cannot measure is an unavailable state that
 	// later passes measure again.
 	acceptBaseline := func(gate func(context.Context, *Controller, string, string, bool, *ServiceReachabilityObserver, SnapshotProvider, *ReachabilityReference, []sdk.Detector)) {
-		if !externalIncidents && launchConfig != nil && options.NativeBroker != nil {
+		if composition.HealthyBaseline() && launchConfig != nil && options.NativeBroker != nil {
 			gate(runCtx, controller, resolvedRoot, *repositoryMountPath, policy.Learning.HealthyBaseline, reachabilityObserver, snapshotProvider, reachabilityReference, detectors)
 		}
 	}

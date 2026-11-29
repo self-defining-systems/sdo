@@ -267,7 +267,7 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 			if err != nil {
 				return report, err
 			}
-			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, state.Request.RepositoryWorktree, state.Request.SourceCommit)
+			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, loop.acceptedRepository(), state.Request.SourceCommit)
 		} else if page {
 			runs = loop.scanPage(diagnoseCtx)
 			if !pageMatch(runs) {
@@ -275,7 +275,7 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 				stage.armRecovery(state, loop, report, progress)
 				return report, save(true)
 			}
-			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, state.Request.RepositoryWorktree, state.Request.SourceCommit)
+			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, loop.acceptedRepository(), state.Request.SourceCommit)
 		} else {
 			// The opening read of playbook detectors and the opening diagnosis
 			// share one diagnosis deadline, so the responder's dispatch slips by
@@ -288,7 +288,7 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 			defer cancelOpen()
 			stage.readPlaybookDetectors(openCtx, loop, state, loop.clock().Add(bound/2))
 			runs = loop.InitialDiagnose(openCtx)
-			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, state.Request.RepositoryWorktree, state.Request.SourceCommit)
+			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, loop.acceptedRepository(), state.Request.SourceCommit)
 		}
 		if !state.Refresh {
 			if runs, err = stage.reaskUnanswered(openCtx, loop, state, runs, until); err != nil && (ctx.Err() != nil || openCtx.Err() == nil) {
@@ -1260,7 +1260,7 @@ func (stage *DeterministicResponseStage) reaskUnanswered(ctx context.Context, lo
 			return runs, err
 		}
 		again := loop.RediagnosePrograms(ctx, ids)
-		fillProgramRevisionsWith(loop.gitRead(), ctx, again, state.Request.RepositoryWorktree, state.Request.SourceCommit)
+		fillProgramRevisionsWith(loop.gitRead(), ctx, again, loop.acceptedRepository(), state.Request.SourceCommit)
 		for _, run := range again {
 			if _, ok := unanswered[stageAttemptKey(run.ProgramID, run.Bindings)]; ok {
 				runs = append(runs, run)
@@ -1332,7 +1332,7 @@ func (stage *DeterministicResponseStage) readPlaybookDetectors(ctx context.Conte
 	if len(pending) > 0 {
 		var m appmap.Map
 		if state.Request.SourceCommit != "" {
-			m, _ = acceptedVerificationMap(ctx, loop.gitRead(), state.Request)
+			m, _ = acceptedVerificationMap(ctx, loop.gitRead(), loop.acceptedRepository(), state.Request.SourceCommit)
 		}
 		var credits ProgramCredits
 		loop.locked(func() { credits = loop.Credits })

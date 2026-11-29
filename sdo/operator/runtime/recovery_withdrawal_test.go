@@ -164,7 +164,7 @@ func TestJoinWhileTheSessionIsRetiredDoesNotResumeIt(t *testing.T) {
 	for name, retire := range map[string]func(*Controller){
 		"response deadline passed": func(c *Controller) { c.currentIncidentRequest.ResponseDeadline = c.pendingClosure.VerifiedAt },
 		"stop being retried":       func(c *Controller) { c.earlyStopRetryAt = c.clock().Add(time.Second) },
-		"watch only":               func(c *Controller) { c.config.WatchOnly = true },
+		"watch only":               func(c *Controller) { c.config.Composition = composeComponents(watchOnlyComponents) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, gate := verifiedRunningSession(t)
@@ -311,7 +311,7 @@ func TestCommandsTellAWithdrawnRecovery(t *testing.T) {
 	w, gate := verifiedRunningSession(t)
 	c := w.controller
 	id := c.currentIncidentRequest.IncidentID
-	loop := &ResponderLoop{Request: *cloneIncidentRequest(c.currentIncidentRequest), Provider: c.provider, MutationGate: gate,
+	loop := &ResponderLoop{Incidents: DefaultComposition().Incidents, Request: *cloneIncidentRequest(c.currentIncidentRequest), Provider: c.provider, MutationGate: gate,
 		IncidentStatus: func() *apihistory.IncidentVerified { return c.incidentVerificationWarning(id) }}
 	all := func(check func(string, ToolResponse)) {
 		t.Helper()

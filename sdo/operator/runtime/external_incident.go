@@ -30,16 +30,13 @@ type ExternalIncident struct{ ID, Namespace, Message string }
 // never execute detectors and close only after the responder returns.
 func (c *Controller) OpenExternalIncident(ctx context.Context, now time.Time, alert ExternalIncident) error {
 	defer c.lockObservation("external_incident")()
-	if err := c.openExternalIncident(now, alert); err != nil {
+	if err := c.incidents().openPage(c, now, alert); err != nil {
 		return err
 	}
 	return c.PersistState(ctx)
 }
 
 func (c *Controller) openExternalIncident(now time.Time, alert ExternalIncident) error {
-	if !c.config.ExternalIncidentsOnly {
-		return fmt.Errorf("external incident entry is disabled")
-	}
 	if err := wire.Validate(&contracts.ExternalIncident{Id: alert.ID, Namespace: alert.Namespace, Message: alert.Message}); err != nil {
 		return fmt.Errorf("%w %q: %w", ErrInvalidExternalIncident, alert.ID, err)
 	}

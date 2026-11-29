@@ -103,8 +103,8 @@ func TestDispatcherFillsEarlierAttemptsOnlyForMatchingOpeningKeys(t *testing.T) 
 		t.Fatalf("matching: %v err=%v (shared snapshot must stay unchanged)", match.GetEarlierAttempts(), err)
 	}
 	other, _ := dispatcher.withEarlierAttempts(context.Background(), base, IncidentRequest{IncidentID: "now", DetectedAt: attemptNow, OpeningKeys: []string{"x/y"}})
-	external, _ := dispatcher.withEarlierAttempts(context.Background(), base, IncidentRequest{IncidentID: "now", DetectedAt: attemptNow, OpeningKeys: []string{"a/b"}, ExternalMessage: "m"})
+	external, _ := dispatcher.withEarlierAttempts(context.Background(), base, IncidentRequest{IncidentID: "now", DetectedAt: attemptNow, ExternalMessage: "m"})
 	if len(other.GetEarlierAttempts()) != 0 || len(external.GetEarlierAttempts()) != 0 {
-		t.Fatal("different keys and external alerts get no earlier attempts")
+		t.Fatal("different keys and a paged incident (no opening alert) get no earlier attempts")
 	}
 }

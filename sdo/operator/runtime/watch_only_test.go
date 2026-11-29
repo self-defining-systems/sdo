@@ -9,7 +9,6 @@ import (
 	"time"
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
-	"sdo.dev/operator/contracts/settings"
 	"sdo.dev/operator/sdk"
 )
 
@@ -26,7 +25,7 @@ func TestWatchOnlyIncidentClosesOnHealthWithoutResponding(t *testing.T) {
 	cfg.ClosureStabilityWindow = 5 * time.Second
 	cfg.VerificationTimeout = 30 * time.Second
 	cfg.ResponseTimeout = 5 * time.Hour
-	cfg = cfg.WithMode(settings.ModeWatchOnly)
+	cfg = cfg.WithComposition(composeComponents(watchOnlyComponents))
 	responder := &recordingDispatcher{requests: make(chan IncidentRequest, 8)}
 	controller, err := NewController(cfg, []sdk.Detector{sameWriteDetector{world: world}}, newRestartedStore(opened), responder, opened)
 	if err != nil {
@@ -140,7 +139,7 @@ func TestWatchOnlyRestartResumesLegacyPendingClosure(t *testing.T) {
 		t.Fatal("the legacy controller did not reach the pending report wait")
 	}
 	now := original.clock()
-	restarted, err := NewController(original.config.WithMode(settings.ModeWatchOnly),
+	restarted, err := NewController(original.config.WithComposition(composeComponents(watchOnlyComponents)),
 		[]sdk.Detector{sameWriteDetector{world: world.world}}, newRestartedStore(now), nil, now)
 	if err != nil {
 		t.Fatal(err)
@@ -172,24 +171,9 @@ func (b *watchOnlyTestBroker) ProcessClosure(ctx context.Context, closure Incide
 	return receipt, err
 }
 
-func TestWatchOnlyRejectsExternalIncidents(t *testing.T) {
-	cfg := testControllerConfig()
-	cfg.WatchOnly, cfg.ExternalIncidentsOnly = true, true
-	_, err := NewController(cfg, nil, staticProvider{}, &recordingDispatcher{}, time.Unix(1000, 0))
-	if err == nil || !strings.Contains(err.Error(), "watch-only") {
-		t.Fatalf("NewController error = %v, want a watch-only conflict", err)
-	}
-}
-
 // The mode is configuration only: the launch carries no mode flag for the
 // child to parse.
 func TestModeIsNotALaunchFlag(t *testing.T) {
-	for _, mode := range settings.Modes {
-		cfg := testControllerConfig().WithMode(mode)
-		if cfg.WatchOnly != (mode == settings.ModeWatchOnly) || cfg.ExternalIncidentsOnly != (mode == settings.ModeExternal) {
-			t.Fatalf("mode %s = %+v", mode, cfg)
-		}
-	}
 	for _, arg := range controllerConfigToArgs(&contracts.ControllerConfig{}) {
 		if strings.Contains(arg, "watch-only") || strings.Contains(arg, "frozen") || strings.Contains(arg, "external") {
 			t.Fatalf("launch args carry a mode: %v", arg)

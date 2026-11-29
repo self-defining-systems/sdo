@@ -58,7 +58,20 @@ type Validator func(context.Context, string, []string) error
 type Proposal struct {
 	IncidentID string
 	Path       string
+	// BaseCommit is the accepted commit the proposal starts from: stages, replays and accepted-history reads use it.
 	BaseCommit string
+	// CheckoutBase is the commit the checkout's own history starts from when the checkout is isolated
+	// (ProposalCheckoutExclusions): a commit with no parent holding BaseCommit's tree without the excluded files.
+	// Empty for a full clone, whose history holds BaseCommit itself.
+	CheckoutBase string `json:",omitempty"`
+}
+
+// CheckoutBaseCommit is the commit to diff the checkout against: what the agent's work in it is relative to.
+func (p Proposal) CheckoutBaseCommit() string {
+	if p.CheckoutBase != "" {
+		return p.CheckoutBase
+	}
+	return p.BaseCommit
 }
 
 type Receipt struct {
@@ -129,6 +142,15 @@ type Broker struct {
 	// PlanCatalogs are the registries a deployment plan in .sdo/deployment is
 	// decoded against by the shared check. Unset, only the structural decode runs.
 	PlanCatalogs planfile.Catalogs
+
+	// ProposalCheckoutExclusions are repository-rooted patterns under .sdo/ of files a responder's incident checkout
+	// (ProposalPhase) leaves out of its tree and its history. A pattern is a path whose components may be path.Match
+	// globs; it matches that file or everything below that directory, a trailing "/" is optional, and a pattern
+	// starting with "!" keeps what an earlier one left out (the last match decides). A detector package that names a
+	// left-out playbook, or imports a left-out library, is left out with it. With exclusions the checkout is isolated
+	// (isolated_checkout.go): a new repository whose only commit is the accepted tree without those files, so no Git
+	// command in it reveals them; publication treats them as untouched, never deleted. Empty keeps the full clone.
+	ProposalCheckoutExclusions []string
 
 	// Renderers is the renderer catalog the shared check renders the committed
 	// deployment source through to derive the manifest inventory. Unset, the
@@ -292,13 +314,8 @@ func (b *Broker) createProposal(ctx context.Context, incidentID string, phase Ph
 			return err
 		}
 		checkout := filepath.Join(parent, "checkout")
-		if err := cloneGit(ctx, b.target, checkout, "--no-checkout"); err != nil {
-			return err
-		}
-		if _, err := runGit(ctx, checkout, "checkout", "--quiet", "--detach", base); err != nil {
-			return err
-		}
-		if _, err := runGit(ctx, checkout, "remote", "remove", "origin"); err != nil {
+		checkoutBase, err := b.materializeCheckout(ctx, parent, checkout, phase, base)
+		if err != nil {
 			return err
 		}
 		if phase == ReflectionPhase {
@@ -307,7 +324,11 @@ func (b *Broker) createProposal(ctx context.Context, incidentID string, phase Ph
 			}
 		}
 		proposal = Proposal{IncidentID: incidentID, Path: checkout, BaseCommit: base}
-		if err := validate.WritePublicationContext(ctx, checkout, validate.PublicationContext{BaseCommit: base, IncidentID: incidentID, ObservationCeiling: b.observationCeiling, ApplicationNamespace: b.applicationNamespace}); err != nil {
+		if checkoutBase != base {
+			proposal.CheckoutBase = checkoutBase
+		}
+		// The checkout's own memory check diffs against the base its history holds.
+		if err := validate.WritePublicationContext(ctx, checkout, validate.PublicationContext{BaseCommit: proposal.CheckoutBaseCommit(), IncidentID: incidentID, ObservationCeiling: b.observationCeiling, ApplicationNamespace: b.applicationNamespace}); err != nil {
 			return err
 		}
 		data, err := json.Marshal(proposal)
@@ -317,6 +338,25 @@ func (b *Broker) createProposal(ctx context.Context, incidentID string, phase Ph
 		return os.WriteFile(filepath.Join(parent, "proposal.json"), data, 0o600)
 	})
 	return proposal, err
+}
+
+// materializeCheckout creates checkout at base for phase and returns the commit its history starts from: an
+// isolated checkout's own commit for a responder proposal with exclusions, else base in a full clone without a
+// remote. parent is the broker-private directory that holds the checkout.
+func (b *Broker) materializeCheckout(ctx context.Context, parent, checkout string, phase Phase, base string) (string, error) {
+	if phase == ProposalPhase && len(b.ProposalCheckoutExclusions) > 0 {
+		return b.isolatedCheckout(ctx, parent, checkout, base)
+	}
+	if err := cloneGit(ctx, b.target, checkout, "--no-checkout"); err != nil {
+		return "", err
+	}
+	if _, err := runGit(ctx, checkout, "checkout", "--quiet", "--detach", base); err != nil {
+		return "", err
+	}
+	if _, err := runGit(ctx, checkout, "remote", "remove", "origin"); err != nil {
+		return "", err
+	}
+	return base, nil
 }
 
 func (b *Broker) Publish(ctx context.Context, incidentID string, actor Actor, phase Phase) (Receipt, error) {
@@ -403,7 +443,7 @@ func (b *Broker) publishOrStage(ctx context.Context, incidentID string, actor Ac
 		if err != nil {
 			return err
 		}
-		paths, err := validate.ChangedPaths(ctx, proposal.Path, proposal.BaseCommit)
+		paths, err := validate.ChangedPaths(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 		if err != nil {
 			return err
 		}
@@ -412,7 +452,7 @@ func (b *Broker) publishOrStage(ctx context.Context, incidentID string, actor Ac
 		if normalized, err := validate.NormalizeAuthoredWhitespace(proposal.Path, paths); err != nil {
 			return fmt.Errorf("normalize authored whitespace: %w", err)
 		} else if len(normalized) > 0 {
-			if paths, err = validate.ChangedPaths(ctx, proposal.Path, proposal.BaseCommit); err != nil {
+			if paths, err = validate.ChangedPaths(ctx, proposal.Path, proposal.CheckoutBaseCommit()); err != nil {
 				return err
 			}
 		}
@@ -420,7 +460,7 @@ func (b *Broker) publishOrStage(ctx context.Context, incidentID string, actor Ac
 		if normalized, err := validate.NormalizeAuthoredPlaybooks(proposal.Path, paths, incidentID); err != nil {
 			return fmt.Errorf("normalize authored playbooks: %w", err)
 		} else if len(normalized) > 0 {
-			if paths, err = validate.ChangedPaths(ctx, proposal.Path, proposal.BaseCommit); err != nil {
+			if paths, err = validate.ChangedPaths(ctx, proposal.Path, proposal.CheckoutBaseCommit()); err != nil {
 				return err
 			}
 		}
@@ -428,21 +468,23 @@ func (b *Broker) publishOrStage(ctx context.Context, incidentID string, actor Ac
 		if normalized, err := b.normalizeCorpus(proposal.Path, paths); err != nil {
 			return fmt.Errorf("normalize captured corpus: %w", err)
 		} else if len(normalized) > 0 {
-			if paths, err = validate.ChangedPaths(ctx, proposal.Path, proposal.BaseCommit); err != nil {
+			if paths, err = validate.ChangedPaths(ctx, proposal.Path, proposal.CheckoutBaseCommit()); err != nil {
 				return err
 			}
 		}
-		candidateRoot := proposal.Path
+		// The candidate is the checkout, diffed against the base its history holds, until committed source is
+		// copied into a private stage of the accepted base.
+		candidateRoot, candidateBase := proposal.Path, proposal.CheckoutBaseCommit()
 		var sourceBody string
 		if publishesCommittedSource(actor, phase) {
 			// The agent's .sdo/ edits are the working tree; its source is
 			// what it committed. Scratch (uncommitted app files) is never part
 			// of the publication.
-			change, err := SourceChangeOf(ctx, proposal.Path, proposal.BaseCommit)
+			change, err := SourceChangeOf(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 			if err != nil {
 				return err
 			}
-			if err := b.requireSourceRules(ctx, proposal.Path, proposal.BaseCommit, change); err != nil {
+			if err := b.requireSourceRules(ctx, proposal.Path, proposal.CheckoutBaseCommit(), change); err != nil {
 				return err
 			}
 			paths = partitionPaths(paths).SDO
@@ -481,10 +523,10 @@ func (b *Broker) publishOrStage(ctx context.Context, incidentID string, actor Ac
 						return err
 					}
 				}
-				candidateRoot = sourceStage
+				candidateRoot, candidateBase = sourceStage, proposal.BaseCommit
 			}
 		}
-		publication := &validate.PublicationContext{BaseCommit: proposal.BaseCommit, IncidentID: incidentID, VerifiedSourceTree: expectedSourceTree}
+		publication := &validate.PublicationContext{BaseCommit: candidateBase, IncidentID: incidentID, VerifiedSourceTree: expectedSourceTree}
 		if phase == ReflectionPhase && decision == nil {
 			decision, err = validate.LoadCheckedReflectionDecision(ctx, proposal.Path, "")
 			if err != nil {
@@ -493,7 +535,7 @@ func (b *Broker) publishOrStage(ctx context.Context, incidentID string, actor Ac
 		}
 		// Validate before copying so invalid filesystem shapes also receive the
 		// shared diagnostics. Recheck the frozen private clone with the real runner.
-		preflight, err := b.checkCandidate(ctx, candidateRoot, proposal.BaseCommit, actor, phase, paths, func(context.Context, string, []string) error { return nil }, publication, decision, nil)
+		preflight, err := b.checkCandidate(ctx, candidateRoot, candidateBase, actor, phase, paths, func(context.Context, string, []string) error { return nil }, publication, decision, nil)
 		if err != nil {
 			return err
 		}
@@ -626,12 +668,12 @@ func (b *Broker) ChangedPaths(ctx context.Context, incidentID string, phase Phas
 	if err != nil {
 		return nil, err
 	}
-	paths, err := validate.ChangedPaths(ctx, proposal.Path, proposal.BaseCommit)
+	paths, err := validate.ChangedPaths(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 	if err != nil || (phase != ProposalPhase && phase != ReflectionPhase && phase != InitialPhase) {
 		return paths, err
 	}
 	// An agent's source is what it committed; its scratch is not a change.
-	change, err := SourceChangeOf(ctx, proposal.Path, proposal.BaseCommit)
+	change, err := SourceChangeOf(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 	if err != nil {
 		return nil, err
 	}
@@ -1203,3 +1245,7 @@ func (b *Broker) normalizeCorpus(root string, paths []string) ([]string, error) 
 	}
 	return validate.NormalizeCapturedCorpus(root, paths)
 }
+
+// AcceptedRepository is the accepted repository's path, for trusted controller readers of accepted commits. A worker
+// receives only its proposal checkout.
+func (b *Broker) AcceptedRepository() string { return b.target }

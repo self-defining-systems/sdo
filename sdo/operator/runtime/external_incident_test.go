@@ -18,7 +18,7 @@ import (
 func TestExternalIncidentHasNoDetectorAuthorityAndClosesOnResponderDone(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
 	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, []sdk.Detector{externalHealthDetector()}, externalUnavailableSnapshots{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,10 @@ func TestExternalToolsCannotExecuteDetectorsOrClaimHealthy(t *testing.T) {
 	request.ExternalMessage = "Investigate"
 	request.Findings = nil
 	request.DetectorHistory = nil
-	loop := NewResponderLoop(request, nil, staticProvider{}, []sdk.Detector{externalHealthDetector()}, PlanExecutor{}, 2)
+	loop, err := composeComponents(pagedComponents).ResponderLoop(request, nil, staticProvider{}, []sdk.Detector{externalHealthDetector()}, PlanExecutor{}, 2, ResponderLoopOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, command := range []string{"detect", "check", "verify", "status"} {
 		response := loop.Handle(context.Background(), ToolRequest{Command: command})
 		if len(response.DetectorStates) != 0 || response.Healthy || response.IncidentVerified != nil || response.VerificationStatus != VerificationAwaitingResponderCompletion {
@@ -136,7 +139,7 @@ func externalGoldenRequest(t *testing.T) IncidentRequest {
 func TestExternalCompletionSchedulesClosureImmediately(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
 	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, nil, externalUnavailableSnapshots{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +170,7 @@ func TestExternalCompletionSchedulesClosureImmediately(t *testing.T) {
 func TestAnInvalidExternalAlertIsRejectedWithoutStoppingTheController(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
 	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, nil, externalUnavailableSnapshots{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)

@@ -18,7 +18,6 @@ import (
 	"sdo.dev/operator/contracts/wire"
 	"sdo.dev/operator/memory"
 	"sdo.dev/operator/runtime/internal/lifecycleio"
-	"sdo.dev/operator/worker_registry"
 )
 
 // investigatorStopTimeout bounds the Job deletion of one stop.
@@ -36,7 +35,9 @@ func (d KubernetesJobDispatcher) startInvestigators(ctx context.Context, request
 		IncidentID:    request.IncidentID,
 		FirstToolCall: loop.firstToolCall(),
 		Progressed:    loop.responderProgressed,
-		Briefs:        loop.investigatorBriefs,
+		Briefs: func(ctx context.Context, max int) []investigatorBrief {
+			return loop.view().AgentBriefs(loop.investigatorBriefs(ctx, max))
+		},
 		Launch: func(ctx context.Context, id string, brief investigatorBrief) (string, error) {
 			return d.runInvestigator(ctx, task, loop, id, brief)
 		},
@@ -146,7 +147,7 @@ func (d KubernetesJobDispatcher) runInvestigator(ctx context.Context, base *cont
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return "", errors.New("investigator tool session is outside repository mount")
 	}
-	server := SessionToolServer{Directory: filepath.Join(d.RepositoryMountPath, relative, "tools"), Handle: loop.HandleInvestigatorRead}
+	server := SessionToolServer{Directory: filepath.Join(d.RepositoryMountPath, relative, "tools"), Handle: loop.AgentInvestigatorRead}
 	if err := server.Prepare(); err != nil {
 		return "", fmt.Errorf("prepare investigator tools: %w", err)
 	}
@@ -159,15 +160,7 @@ func (d KubernetesJobDispatcher) runInvestigator(ctx context.Context, base *cont
 	environment["SDO_RESPONDER_USAGE_DIR"] = "/sdo/session/usage"
 	environment["SDO_TOOLS_DIR"] = "/sdo/session/tools"
 	environment["SDO_RESPONDER_SESSION"] = "1"
-	executor := worker_registry.KubernetesExecutor{
-		APIProxyImage: d.APIProxyImage, Recording: d.Recording, ToolchainImage: d.ToolchainImage,
-		Client: d.Client, Namespace: d.Namespace, Registry: d.Registry,
-		ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC,
-		RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath,
-		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
-		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
-		TaskPayload:            string(payload),
-	}
+	executor := d.agentExecutor(environment, sessionSubPath, string(payload))
 	result, err := executor.Execute(ctx, task)
 	if err != nil {
 		return "", err

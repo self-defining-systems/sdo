@@ -37,7 +37,6 @@ func failedScriptWorld(t *testing.T) (*Controller, *settlingWorld) {
 	c, world, _ := automaticRecoveryWorld(t, settlingCase{scriptExit: &exit, testMitigate: func() (program.Plan, error) {
 		return program.Plan{Actions: []program.Action{program.RunScript{Script: "exit 3", Reason: "repair synthetic fault"}}}, nil
 	}}, settings.AfterPlaybookAgent)
-	c.config.ExternalIncidentsOnly = false
 	c.stateStore = &memoryStateStore{}
 	return c, world
 }

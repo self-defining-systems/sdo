@@ -23,7 +23,7 @@ Read captured evidence before slow reads. At handoff, run `sdo detect` for evide
 
 `sdo COMMAND --help` gives the syntax. Use `kubectl` for reads and changes. Keep a source fix with `git commit`.
 
-SDO ends detector-opened work on recovery.
+Your first message says when to return.
 
 Never print, copy, log or write a credential value anywhere, including findings and memory. A credential already in a
 pod's environment or mounted files may be used in place (exec into that pod and let its client read it) to check the

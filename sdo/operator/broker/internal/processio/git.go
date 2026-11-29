@@ -3,6 +3,7 @@ package processio
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"os/exec"
@@ -39,4 +40,20 @@ func Backoff(ctx context.Context, backoff time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+// RunGitStream runs git with stdin read from in and stdout written to out; stderr is kept for the error.
+func RunGitStream(ctx context.Context, cwd string, env []string, in io.Reader, out io.Writer, args ...string) error {
+	commandArgs := append([]string{"-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, args...)
+	cmd := exec.CommandContext(ctx, "git", commandArgs...)
+	if cwd != "" {
+		cmd.Dir = cwd
+	}
+	cmd.Env = append(os.Environ(), env...)
+	var stderr strings.Builder
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
 }

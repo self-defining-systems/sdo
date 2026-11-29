@@ -357,7 +357,7 @@ func (n NativeIncidentBroker) prepareCauseWork(ctx context.Context, outcome *con
 		if item.Disposition == "question" {
 			continue
 		}
-		revision, err := programDependencyRevision(ctx, workspace.Worktree, workspace.BaseCommit, item.ProgramId)
+		revision, err := programDependencyRevision(ctx, n.acceptedRepository(workspace), workspace.BaseCommit, item.ProgramId)
 		if err != nil || revision != item.GetProgramRevision() {
 			item.Disposition, item.Reason, item.Question = "question", "uncertain", "The accepted program revision differs from the incident evidence. Evaluate this cause without credit."
 			continue

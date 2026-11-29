@@ -64,6 +64,11 @@ type KubernetesJobDispatcher struct {
 	beforeClaim           func()
 	// Investigators is response.investigators and its running sessions; nil or Count 0 starts none.
 	Investigators *InvestigatorRegistry
+	// View is what the agent sees of its task, tools and investigator briefs; the zero value is the default
+	// composition's view.
+	View ResponderView
+	// Seal is how far the agent's Jobs reach SDO's own stores (Composition.AgentSeal); the zero value seals nothing.
+	Seal worker_registry.ControlSeal
 }
 
 // PrepareDispatch freezes the worker task before the controller records its
@@ -105,13 +110,7 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 			if typed.GetIncidentId() != request.IncidentID || typed.GetRepositoryBaseCommit() != request.RepositoryBaseCommit {
 				return IncidentRequest{}, fmt.Errorf("existing agent request ConfigMap %q differs from pending incident", name)
 			}
-			request.InitialProgramRuns = nil
-			for _, run := range typed.GetInitialProgramRuns() {
-				request.InitialProgramRuns = append(request.InitialProgramRuns, programRunState(run))
-			}
-			request.PlaybookCoverage = cloneCoverage(typed.GetPlaybookCoverage())
-			request.PriorStages = cloneStageReports(typed.GetPriorStages())
-			request.Findings = findingsState(typed.GetFindings())
+			d.View.RestoreTask(&request, typed)
 			request.MaxResponseLoops = int(typed.GetMaxResponseLoops())
 			request.PreparedAgentTask = payload
 			return request, nil
@@ -135,9 +134,14 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 			if err := d.reopenWithdrawnRecovery(ctx, request, loop); err != nil {
 				return IncidentRequest{}, err
 			}
-			trust, credits, err := d.programLearning(ctx, request)
-			if err != nil {
-				return IncidentRequest{}, err
+			// Trust and credits rank the incident's findings at dispatch; a source that owns none (paged) needs neither.
+			var trust map[string]ProgramTrust
+			var credits ProgramCredits
+			if loop.Incidents.admitsFindings() {
+				var err error
+				if trust, credits, err = d.programLearning(ctx, request); err != nil {
+					return IncidentRequest{}, err
+				}
 			}
 			loop.setCredits(credits)
 			request = loop.prepareDispatch(ctx, request, trust, coverage)
@@ -160,9 +164,11 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 		if snapshot, err = d.withEarlierAttempts(ctx, snapshot, request); err != nil {
 			return IncidentRequest{}, err
 		}
+		// The responder view strips the catalog's memory with the rest of the request: it reads the learned
+		// detectors the snapshot names first.
 		snapshots = append(snapshots, snapshot)
 	}
-	_, payload, err := encodeIncidentAgentTask(request, d.Registry, d.AgentID, snapshots...)
+	_, payload, err := encodeIncidentAgentTask(request, d.Registry, d.AgentID, d.View, snapshots...)
 	if err != nil {
 		return IncidentRequest{}, fmt.Errorf("%w: %w", ErrDispatchPermanent, err)
 	}
@@ -179,9 +185,10 @@ func (l *ResponderLoop) prepareDispatch(ctx context.Context, request IncidentReq
 	defer l.mu.Unlock()
 	l.Trust = trust
 	request.MaxResponseLoops = l.MaxBatches
-	if request.ExternalMessage != "" || pageOpened(&request) || deterministicStageReport(request.PriorStages).GetHandoffSelected() {
-		// Pages and handoffs already have a dispatch decision. The responder
-		// can request live diagnosis after it starts.
+	if !l.Incidents.admitsFindings() || pageOpened(&request) || deterministicStageReport(request.PriorStages).GetHandoffSelected() {
+		// An incident whose source owns no findings (paged), a page and a
+		// handoff already have a dispatch decision. The responder can request
+		// live diagnosis after it starts.
 		return request
 	}
 	// The automatic stage and the controller already stored open@detect; only a
@@ -191,7 +198,7 @@ func (l *ResponderLoop) prepareDispatch(ctx context.Context, request IncidentReq
 	}
 	defer func() { l.capturePhase = "" }()
 	request.InitialProgramRuns = l.diagnose(ctx, l.findings, false)
-	fillProgramRevisions(ctx, request.InitialProgramRuns, request.RepositoryWorktree, request.SourceCommit)
+	fillProgramRevisions(ctx, request.InitialProgramRuns, l.acceptedRepository(), request.SourceCommit)
 	request.PlaybookCoverage = coverage.Coverage(request.Findings, request.InitialProgramRuns, l.lastDiagnosisView, trust)
 	return request
 }
@@ -307,17 +314,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 		environment["SDO_SESSION_SCRATCH"] = "/sdo/session/scratch"
 		environment["SDO_RESPONDER_USAGE_DIR"] = "/sdo/session/usage"
 	}
-	executor := worker_registry.KubernetesExecutor{
-		APIProxyImage:  d.APIProxyImage,
-		Recording:      d.Recording,
-		ToolchainImage: d.ToolchainImage,
-		Client:         d.Client, Namespace: d.Namespace, Registry: d.Registry,
-		ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC,
-		RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath,
-		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
-		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
-		TaskPayload:            request.PreparedAgentTask,
-	}
+	executor := d.agentExecutor(environment, sessionSubPath, request.PreparedAgentTask)
 	if d.beforeClaim != nil {
 		d.beforeClaim()
 	}
@@ -347,7 +344,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 			if toolRequest.Command != "session-open" && toolRequest.Command != "finish" { // the worker itself opens and finishes the session
 				modelCalls.Add(1)
 			}
-			response := loop.Handle(toolCtx, toolRequest)
+			response := loop.AgentHandle(toolCtx, toolRequest)
 			if toolRequest.Command == "session-open" && response.Error == "" {
 				if err := worker_registry.RecordSessionStartup(d.RepositoryMountPath, d.RepositoryPVCSubPath, sessionSubPath, received, lifecycleio.Now().UTC()); err != nil {
 					slog.Warn("responder_startup_session_record", "incident_id", request.IncidentID, "error", err)
@@ -367,7 +364,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 		}
 	}
 
-	if d.Investigators.Enabled() && sessionSubPath != "" && loop.hasCandidateView(request) {
+	if d.Investigators.Enabled() && sessionSubPath != "" && loop.hasCandidateView() {
 		reportDir := ""
 		if relative, pathErr := filepath.Rel(cmp.Or(d.RepositoryPVCSubPath, "."), sessionSubPath); pathErr == nil && !strings.HasPrefix(relative, "..") {
 			reportDir = filepath.Join(d.RepositoryMountPath, relative, investigationsDirName)
@@ -394,7 +391,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 	if loop != nil {
 		result.ProgramToolCalls = loop.ToolCalls()
 		result.ProgramRuns = loop.ProgramRuns()
-		fillProgramRevisions(ctx, result.ProgramRuns, request.RepositoryWorktree, request.SourceCommit)
+		fillProgramRevisions(ctx, result.ProgramRuns, d.acceptedRepository(request), request.SourceCommit)
 		result.PlanApplications = loop.ApplicationEvidence()
 		result.RepairActions = loop.ApplicationRepairReceipts(result.RepairActions)
 		if result.Status == IncidentCompleted {
@@ -402,7 +399,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 			result.PlanApplications = loop.ApplicationEvidence()
 			result.ProgramToolCalls = loop.ToolCalls()
 			result.ProgramRuns = loop.ProgramRuns()
-			fillProgramRevisions(ctx, result.ProgramRuns, request.RepositoryWorktree, request.SourceCommit)
+			fillProgramRevisions(ctx, result.ProgramRuns, d.acceptedRepository(request), request.SourceCommit)
 		}
 		result.RepairActions = append(result.RepairActions, loop.MenuRepairActions()...)
 		result.ProgramFailureSignals = loop.FailureSignals()
@@ -421,20 +418,11 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 	return result, nil
 }
 
-func (d KubernetesJobDispatcher) programTrust(ctx context.Context, request IncidentRequest) (map[string]ProgramTrust, error) {
-	trust, _, err := d.programLearning(ctx, request)
-	return trust, err
-}
-
 // programLearning derives, from one read of the durable outcomes, what each
 // learned playbook has earned: trust counters and the credited (symptom,
 // component) pairs its key is built from.
 func (d KubernetesJobDispatcher) programLearning(ctx context.Context, request IncidentRequest) (map[string]ProgramTrust, ProgramCredits, error) {
-	// External alerts deliberately carry no Go detector/coverage authority.
-	// Trust is only diagnostic metadata for that coverage, not an execution gate.
-	// Do not walk all outcomes and executable corpus history twice before
-	// claiming a worker that cannot consume that evidence.
-	if request.ExternalMessage != "" || d.Outcomes == nil {
+	if d.Outcomes == nil {
 		return nil, nil, nil
 	}
 	defer dispatchPreparationTiming(request.IncidentID, "program_trust")()
@@ -522,5 +510,22 @@ func dispatchPreparationTiming(incident, phase string) func() {
 	started := lifecycleio.Now()
 	return func() {
 		slog.Info("responder_dispatch_preparation", "incident_id", incident, "phase", phase, "duration_ms", lifecycleio.Since(started).Milliseconds())
+	}
+}
+
+// agentExecutor is the Job executor of one responder or investigator task.
+func (d KubernetesJobDispatcher) agentExecutor(environment map[string]string, sessionSubPath, payload string) worker_registry.KubernetesExecutor {
+	return worker_registry.KubernetesExecutor{
+		APIProxyImage:  d.APIProxyImage,
+		Recording:      d.Recording,
+		ToolchainImage: d.ToolchainImage,
+		Client:         d.Client, Namespace: d.Namespace, Registry: d.Registry,
+		ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC,
+		RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath,
+		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
+		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
+		TaskPayload:            payload,
+		Seal:                   d.Seal,
+		IsolatedMemory:         d.View.isolatesMemory(),
 	}
 }

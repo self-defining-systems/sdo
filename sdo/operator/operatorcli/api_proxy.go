@@ -44,22 +44,11 @@ func RunAPIProxy(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "ready" {
 		return processio.DialReady(address)
 	}
-	flags := flag.NewFlagSet("api-proxy", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	scopeFlag := flags.String("scope", "", "incident:<id> for a responder, task:<key> for any other agent (read-only)")
-	directory := flags.String("directory", "", "runtime history directory")
-	worktree := flags.String("worktree", "", "the responder's checkout; each recorded write names its commit")
-	recording := flags.Bool("recording", false, "record every Kubernetes call in the history directory (agent.recording)")
-	if err := flags.Parse(args); err != nil {
-		return err
-	}
-	if *scopeFlag == "" || *directory == "" || flags.NArg() != 0 {
-		return errors.New("api-proxy requires --scope and --directory")
-	}
-	scope, err := parseProxyScope(*scopeFlag)
+	options, err := parseAPIProxyFlags(args)
 	if err != nil {
 		return err
 	}
+	scope := options.scope
 	config, err := rest.InClusterConfig()
 	if err != nil {
 		return err
@@ -75,17 +64,17 @@ func RunAPIProxy(ctx context.Context, args []string) error {
 	// With recording off the proxy keeps no history: no lease, no store, no admission. It still forwards, forces
 	// the field manager and applies the fence; an exec or a write moves no clock because nothing is stored.
 	var recorder kubeproxy.Recorder
-	if *recording {
+	if options.recording {
 		// The directory lease exposes this forwarding generation even if storage
 		// writes fail and an old closed manifest remains readable.
-		lease, leaseErr := apihistory.BeginWriter(*directory)
+		lease, leaseErr := apihistory.BeginWriter(options.directory)
 		if leaseErr == nil {
 			defer lease.Close()
 		}
 		// A store that cannot open leaves the endpoint up (the startup probe and reads still work) but refuses every
 		// write, exec, attach and port-forward: no write is forwarded without a record.
 		recorder = unavailableRecorder{}
-		store, storeErr := apihistory.Open(*directory, scope.historyIdentity(), apihistory.Limits{})
+		store, storeErr := apihistory.Open(options.directory, scope.historyIdentity(), apihistory.Limits{})
 		if storeErr == nil {
 			recorder = store
 			defer store.Close()
@@ -94,18 +83,68 @@ func RunAPIProxy(ctx context.Context, args []string) error {
 	// Disabled markers and writer liveness make failed initialization Unknown.
 	var gate *apihistory.MutationGate
 	if scope.Kind == "incident" {
-		gate, err = apihistory.PrepareMutationGate(*directory)
+		gate, err = apihistory.PrepareMutationGate(options.directory)
 		if err != nil {
 			return err
 		}
 	}
-	proxyConfig := scope.config(recorder, gate)
-	if *worktree != "" && scope.Kind == "incident" {
+	proxyConfig := options.config(recorder, gate)
+	if worktree := options.worktree; worktree != "" && scope.Kind == "incident" {
 		proxyConfig.Checkout = func() (string, bool) {
-			return processio.HeadCommit(ctx, *worktree), processio.Dirty(ctx, *worktree)
+			return processio.HeadCommit(ctx, worktree), processio.Dirty(ctx, worktree)
 		}
 	}
 	return processio.ServeHTTP(ctx, address, kubeproxy.NewRecording(upstream, reads, writes, proxyConfig))
+}
+
+// apiProxyOptions are the api-proxy sidecar's flags.
+type apiProxyOptions struct {
+	scope               proxyScope
+	directory, worktree string
+	recording           bool
+	seal                kubeproxy.Seal
+}
+
+func parseAPIProxyFlags(args []string) (apiProxyOptions, error) {
+	flags := flag.NewFlagSet("api-proxy", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	scopeFlag := flags.String("scope", "", "incident:<id> for a responder, task:<key> for any other agent (read-only)")
+	directory := flags.String("directory", "", "runtime history directory")
+	worktree := flags.String("worktree", "", "the responder's checkout; each recorded write names its commit")
+	recording := flags.Bool("recording", false, "record every Kubernetes call in the history directory (agent.recording)")
+	sealNamespace := flags.String("seal-namespace", "", "refuse the agent's requests into this namespace, SDO's control namespace (kubeproxy.Seal)")
+	sealResult := flags.String("seal-result", "", "the worker's own result ConfigMap, which a sealed proxy still lets it create and read")
+	if err := flags.Parse(args); err != nil {
+		return apiProxyOptions{}, err
+	}
+	if *scopeFlag == "" || *directory == "" || flags.NArg() != 0 {
+		return apiProxyOptions{}, errors.New("api-proxy requires --scope and --directory")
+	}
+	if *sealResult != "" && *sealNamespace == "" {
+		return apiProxyOptions{}, errors.New("api-proxy --seal-result requires --seal-namespace")
+	}
+	scope, err := parseProxyScope(*scopeFlag)
+	if err != nil {
+		return apiProxyOptions{}, err
+	}
+	return apiProxyOptions{scope: scope, directory: *directory, worktree: *worktree, recording: *recording,
+		seal: kubeproxy.Seal{Namespace: *sealNamespace, Result: *sealResult}}, nil
+}
+
+func (o apiProxyOptions) config(recorder kubeproxy.Recorder, gate *apihistory.MutationGate) kubeproxy.Config {
+	config := o.scope.config(recorder, gate)
+	config.Seal = o.seal
+	return config
+}
+
+// APIProxyPolicy is the policy an api-proxy sidecar started with args (its flags, after "api-proxy") enforces:
+// the proxy configuration without a history store, mutation fence or checkout.
+func APIProxyPolicy(args []string) (kubeproxy.Config, error) {
+	options, err := parseAPIProxyFlags(args)
+	if err != nil {
+		return kubeproxy.Config{}, err
+	}
+	return options.config(nil, nil), nil
 }
 
 // proxyScope is whom the proxy fronts. An incident scope is a responder: it may write, every write is forced to

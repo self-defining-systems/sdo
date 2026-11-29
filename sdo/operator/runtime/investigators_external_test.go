@@ -5,19 +5,18 @@ import (
 	"testing"
 )
 
-// An external incident has the candidate view only with external clues.
+// A paged incident has the candidate view only with external clues; the loop's source decides, not its request.
 func TestExternalIncidentsHaveACandidateViewOnlyWithClues(t *testing.T) {
-	external := IncidentRequest{IncidentID: "page-1", ExternalMessage: "users report errors"}
-	if !(&ResponderLoop{ExternalClues: true}).hasCandidateView(external) {
+	if !(&ResponderLoop{Incidents: composeComponents(cluesComponents).Incidents}).hasCandidateView() {
 		t.Fatal("an external incident with clues has the candidate view")
 	}
-	if (&ResponderLoop{}).hasCandidateView(external) {
+	if (&ResponderLoop{Incidents: composeComponents(pagedComponents).Incidents}).hasCandidateView() {
 		t.Fatal("an external incident without clues has no candidate view")
 	}
-	if !(&ResponderLoop{}).hasCandidateView(IncidentRequest{IncidentID: "i"}) {
+	if !(&ResponderLoop{Incidents: DefaultComposition().Incidents}).hasCandidateView() {
 		t.Fatal("an alert-opened incident has the candidate view")
 	}
-	if (*ResponderLoop)(nil).hasCandidateView(external) {
+	if (*ResponderLoop)(nil).hasCandidateView() {
 		t.Fatal("no loop, no view")
 	}
 }
@@ -29,10 +28,13 @@ func TestExternalIncidentWithCluesAndNoWriteStartsInvestigatorsAndWithoutCluesNo
 		want  int
 	}{{"clues", true, 2}, {"no clues", false, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			loop := &ResponderLoop{ExternalClues: tc.clues}
+			loop := &ResponderLoop{Incidents: composeComponents(pagedComponents).Incidents}
+			if tc.clues {
+				loop.Incidents = composeComponents(cluesComponents).Incidents
+			}
 			record := &launchRecord{}
 			registry := &InvestigatorRegistry{Count: 2, Wait: immediate}
-			if loop.hasCandidateView(IncidentRequest{ExternalMessage: "page"}) {
+			if loop.hasCandidateView() {
 				registry.begin(context.Background(), investigatorPlan{
 					IncidentID: "page-1", Board: &InvestigationBoard{},
 					Progressed: func() bool { return false },

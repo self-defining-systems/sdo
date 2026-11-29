@@ -172,7 +172,7 @@ func (c *Controller) clearAlertsExtensionLocked(observedAt time.Time, report *co
 // start another automatic pass, so a further observation could change neither.
 func (c *Controller) handOffUnappliedStageLocked(now time.Time) {
 	report := c.awaitingAutomaticRecoveryLocked()
-	if report == nil || c.config.ExternalIncidentsOnly || report.GetStabilityDeadline() != nil ||
+	if report == nil || !c.incidents().stageHandoff() || report.GetStabilityDeadline() != nil ||
 		learnedPlanBound(report) && (playbookWrote(report) || stagePlanRefused(report)) {
 		return
 	}
@@ -655,7 +655,7 @@ func (c *Controller) uncoveredStageCauses(ctx context.Context, snapshot sdk.Dete
 	if !playbookWrote(report) || settled.IsZero() {
 		return nil
 	}
-	m, _ := acceptedVerificationMap(ctx, c.gitRead, request)
+	m, _ := acceptedVerificationMap(ctx, c.gitRead, c.acceptedRepository(request), request.SourceCommit)
 	states := c.tracker.Snapshot()
 	joinBy := request.DetectedAt.Add(AlertJoinWindow)
 	return causesBeyondStage(snapshot, m, request, report, settled, func(key string) bool {
@@ -683,7 +683,7 @@ func (c *Controller) untouchedStageJoiners(ctx context.Context, snapshot sdk.Det
 	if len(request.JoinedKeys) == 0 || !playbookWrote(report) {
 		return nil
 	}
-	m, _ := acceptedVerificationMap(ctx, c.gitRead, request)
+	m, _ := acceptedVerificationMap(ctx, c.gitRead, c.acceptedRepository(request), request.SourceCommit)
 	return untouchedJoiners(snapshot, m, request, report)
 }
 
@@ -745,7 +745,7 @@ func (c *Controller) beyondStageAlerts(ctx context.Context, now time.Time, snaps
 		now.Before(check.record.GetSince().AsTime().Add(c.config.ClosureStabilityWindow)) {
 		return nil
 	}
-	m, _ := acceptedVerificationMap(ctx, c.gitRead, request)
+	m, _ := acceptedVerificationMap(ctx, c.gitRead, c.acceptedRepository(request), request.SourceCommit)
 	c.mu.Lock()
 	settled := c.stageSettledAt
 	c.mu.Unlock()

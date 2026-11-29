@@ -28,7 +28,7 @@ The [generated runtime contract](references/runtime.md) defines decision fields,
 
 ## Incident verification
 
-The controller decides recovery and ends the incident work when Recovered holds.
+The controller decides Recovered for an alert-opened incident; the responder's first message says when to return.
 `sdo detect` runs the detectors on reads taken now, `sdo detect TEST` sends one
 user test's scheduled request now, and `sdo detect --wait SECONDS` waits up to
 SECONDS and returns early when the result of the agent's last change is in, a finding is new since the handoff, the incident's alert set changes or Recovered holds. If Recovered holds while a read is running, the wait can return the recovery notice without that read's output. The host is read-only; only the controller applies

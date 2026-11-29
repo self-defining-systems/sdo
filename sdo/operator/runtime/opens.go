@@ -313,7 +313,7 @@ func (c *Controller) openerView() (map[string]bool, appmap.Map) {
 	if c.openers.loaded && c.openers.commit == commit {
 		return c.openers.userTests, c.openers.acceptedMap
 	}
-	m, document := acceptedVerificationMap(context.Background(), c.gitRead, IncidentRequest{SourceCommit: commit, RepositoryWorktree: repository})
+	m, document := acceptedVerificationMap(context.Background(), c.gitRead, repository, commit)
 	var tests map[string]bool
 	if len(m.Components) > 0 {
 		tests = map[string]bool{}

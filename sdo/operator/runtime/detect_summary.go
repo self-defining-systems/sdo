@@ -66,6 +66,9 @@ type detectInput struct {
 	// HandoffKeys are the finding keys the agent was handed at dispatch; nil
 	// before a dispatch. Active findings outside them lead the summary.
 	HandoffKeys map[string]bool
+	// Terms are the incident's opening and return terms (responder_return.go); a summary of an incident whose
+	// return waits for the fix says so.
+	Terms agentTerms
 }
 
 // detectSummary is the compact text and the full text of each item a `more:`
@@ -903,7 +906,7 @@ func buildDetectSummary(in detectInput) detectSummary {
 		header = append(header, line)
 	}
 	if in.Request.Page != "" {
-		header = append(header, "page: no detector clears a page; Recovered is judged after you return, once the alert set stays clear for the stability window. Return when it is fixed.")
+		header = append(header, "page: "+in.Terms.returnSentence())
 	}
 	for _, note := range in.Request.PriorStages {
 		if _, dropped, found := strings.Cut(note.GetError(), droppedStateNote); found {
@@ -1071,7 +1074,7 @@ shrink:
 	alertSet := recoveredLine(state, active, in.RecoveryWaiting, in.Recovered)
 	paged := pageText(in.Request) != ""
 	if paged {
-		alertSet = "page: no detector clears a page; verify the reported operation and return"
+		alertSet = "page: " + in.Terms.returnClause()
 	}
 	failingTests := make([]string, 0, len(failing))
 	for _, test := range failing {

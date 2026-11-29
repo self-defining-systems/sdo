@@ -56,7 +56,7 @@ func sharedVolume(t *testing.T, helper, controllerCache bool) string {
 // accepted memory. Nothing is copied into the worker's private cache first.
 func TestApplySharedReadsTheControllersBuildCacheBeforeTheImageSeed(t *testing.T) {
 	pod := &corev1.PodSpec{Containers: []corev1.Container{{Name: "worker", Env: []corev1.EnvVar{{Name: "SDO_GO_CACHE_SEED", Value: "/stale"}}}}}
-	ApplyShared(pod, image, "apps/a", sharedVolume(t, true, true))
+	ApplyShared(pod, image, "apps/a", sharedVolume(t, true, true), true)
 	container := pod.Containers[0]
 	mount, ok := mountAt(container, controllerBuildCacheMount)
 	if !ok || !mount.ReadOnly || mount.Name != "repository" || mount.SubPath != filepath.Join("apps/a", ControllerBuildCacheSubPath) {
@@ -78,9 +78,22 @@ func TestApplySharedReadsTheControllersBuildCacheBeforeTheImageSeed(t *testing.T
 // mounts nothing more.
 func TestApplySharedWithoutAControllerCacheReadsTheImageSeed(t *testing.T) {
 	pod := &corev1.PodSpec{Containers: []corev1.Container{{Name: "worker"}}}
-	ApplyShared(pod, image, "", sharedVolume(t, true, false))
+	ApplyShared(pod, image, "", sharedVolume(t, true, false), true)
 	if _, ok := mountAt(pod.Containers[0], controllerBuildCacheMount); ok {
 		t.Fatal("mounted a controller cache that does not exist")
+	}
+	if seeds, _ := env(pod.Containers[0], "SDO_GO_CACHE_SEED"); seeds != imageBuildCache {
+		t.Fatalf("SDO_GO_CACHE_SEED = %q, want the image seed", seeds)
+	}
+}
+
+// An agent kept from learned memory never mounts the controller's cache, which holds the compiled accepted memory: it
+// reads the image seed only.
+func TestApplySharedWithoutTheControllerCacheForIsolatedMemory(t *testing.T) {
+	pod := &corev1.PodSpec{Containers: []corev1.Container{{Name: "worker"}}}
+	ApplyShared(pod, image, "apps/a", sharedVolume(t, true, true), false)
+	if _, ok := mountAt(pod.Containers[0], controllerBuildCacheMount); ok {
+		t.Fatal("an isolated agent mounted the controller's build cache")
 	}
 	if seeds, _ := env(pod.Containers[0], "SDO_GO_CACHE_SEED"); seeds != imageBuildCache {
 		t.Fatalf("SDO_GO_CACHE_SEED = %q, want the image seed", seeds)
@@ -92,7 +105,7 @@ func TestApplySharedWithoutAControllerCacheReadsTheImageSeed(t *testing.T) {
 func TestApplySharedWithoutTheHelperLeavesGoAsTheImageSetsIt(t *testing.T) {
 	for name, mount := range map[string]string{"older image": sharedVolume(t, false, true), "unknown volume": ""} {
 		pod := &corev1.PodSpec{Containers: []corev1.Container{{Name: "worker"}}}
-		ApplyShared(pod, image, "", mount)
+		ApplyShared(pod, image, "", mount, true)
 		if _, n := env(pod.Containers[0], "GOCACHEPROG"); n != 0 {
 			t.Fatalf("%s: GOCACHEPROG set without a helper", name)
 		}

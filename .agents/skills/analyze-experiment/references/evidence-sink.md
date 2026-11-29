@@ -35,7 +35,10 @@ Completeness:
   paths (keys only), `field_manager` `sdo-responder` for responder writes, `running_commit` (and `running_dirty` when the
   checkout differed from it) naming the responder checkout `HEAD` read when the write happened, and for exec/attach/port-forward the
   container, a redacted `command` (`<withheld>` marks an argument outside the safe-token grammar) and `session_end`.
-  A refusal is an `end` event with status 403 and omission `scope_read_only` (non-responder agents are read-only).
+  A refusal is an `end` event with status 403 and omission `scope_read_only` (non-responder agents are read-only) or,
+  with `response.findings: hidden`, `sealed_namespace` (a read of SDO's control namespace, a cluster-wide ConfigMap
+  read, a node proxy or a token request: the agent looked for SDO's findings). The worker's own result publication
+  through a sealed proxy is never recorded.
   A write the proxy could not record is answered 503 `recording_unavailable` and never reaches the API server, so it
   has no event at all.
 - Every agent Job with a session records its CLI session on the session mount (`incidents/<d>/codex/...` or

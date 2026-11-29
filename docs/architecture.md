@@ -64,15 +64,22 @@ Go uses independently verified closure to settle attribution. A successful closu
 ## External incident admission
 
 `Controller.OpenExternalIncident` accepts a stable alert ID, namespace and message
-through a transport-neutral API. External-only mode disables detector scheduling,
+through a transport-neutral API. External-only mode (the paged incident source, see
+Composable configurations) disables detector scheduling,
 source-drift admission, health/traffic startup gates, and automatic response stages.
 The Kubernetes edge reads a single-slot `sdo-external-incident` ConfigMap with typed
 `incident.json`; producers retain the same ID until durable acknowledgment. The
 controller uses its existing workspace/dispatch/closure state machine and preserves
 external completion identity across ACK/restart. Completion carries no independent
 health assertion and currently requires frozen memory: evidence stays private and
-never grants learned trust or changes accepted source. Worker snapshots omit the
-detector catalog and detector tools report awaiting responder completion.
+never grants learned trust or changes accepted source. Every such decision is the
+paged source's (`IncidentSource`), never a test of whether a request carries page text:
+the responder loop's source answers `sdo check`/`verify` (and `detect` without clues),
+bounds every tool answer to no detector health, states or verification, and keeps no
+detector unless clues do; dispatch skips diagnosis, program trust and earlier attempts
+because the source owns no findings (`admitsFindings`); the view withholds the detector
+catalog from the task, whichever findings it shows. The request's page text is data:
+the page the agent reads, and the provenance `admitsRequest` checks on restore.
 
 In detector mode the same inbox is a page (`runtime/page.go`): a person's or
 on-call system's report, the one opener that is not a detector alert. Detectors
@@ -295,8 +302,11 @@ declared object and value parameters, and registered raw plan actions as generic
 comes from program and action registries, so adding an action requires no menu-specific execution case.
 The menu adds no selection ledger, fences, quiescence, provenance, health-reader or credential-delta
 preconditions. Direct commands and recorded `act` remain available in the same responder session.
+Program options bind only to the evidence the responder view shows (`ResponderView.AgentEvidence`), and whether
+the menu adds the complete unranked playbook listing is the playbook catalog's choice (`PlaybookCatalog.Listing`,
+Composable configurations); the menu itself tests no setting or request shape.
 
-Current source-absent `drift.unexplained` findings also expose a `remove-unexplained` option bound to the exact UID/resourceVersion. At the API delete boundary Go rechecks the current accepted-source inventory, onboarding acknowledgements, SDO ownership and control namespace. The controller executes and audits the conditional delete; the installer assigns discovered non-secret get/delete grants to the non-workload user `sdo-unexplained-removal:<control-namespace>`. Only the checked callback uses a separate transport impersonating that identity; generic menu/program actions retain the controller identity and its original grants. Controller impersonation is restricted to that exact user; no removal ServiceAccount or token is created. Generic object, raw API and exec clients, including diagnosis read views and observations, reject control-namespace access so plans cannot create controller-identity workloads or acquire controller credentials. Added removal authority is disabled when application and control namespaces coincide. Worker RBAC is unchanged. Cluster bindings require exclusively application ServiceAccount subjects. Cluster roles require every referencing binding to be removable and exclude bootstrap, built-in, system and exported aggregate roles. A separate complete RBAC ownership graph includes foreign RoleBindings; live ownership reads repeat the check before conditional deletion. Shared authorization receives a `shared_ownership` removal blocker in the menu and is never offered for removal. Failed actions retain typed reasons. Source-absent inventory objects are drift information: they are listed in `drift[]` and recorded on the outcome, never held against verification or closure, so they cannot stop a response early. The menu lists typed `unexplained_removal_blockers` for current findings that cannot be offered. Typed launch initializes the ordinary exec/dynamic transports even after constructing its own Kubernetes client; only explicitly caller-injected clients skip ambient credential setup. Go persists its terminal findings; health windows and pending rollouts retain the verification grace. Raw DELETE resolves its named whole-object path through discovery, rejects conflicting references, and requires confirmed absence; pending or unavailable readback reports `delete_not_confirmed`. Tool output counts mitigation rounds inside the responder's single task. Supplied Kubernetes clients retain authenticated generic API transport and unsupported typed object kinds resolve through discovery. Unavailable API/exec actions are omitted from the menu.
+Current source-absent `drift.unexplained` findings also expose a `remove-unexplained` option bound to the exact UID/resourceVersion. At the API delete boundary Go rechecks the current accepted-source inventory, onboarding acknowledgements, SDO ownership and control namespace. The controller executes and audits the conditional delete; the installer assigns discovered non-secret get/delete grants to the non-workload user `sdo-unexplained-removal:<control-namespace>`. Only the checked callback uses a separate transport impersonating that identity; generic menu/program actions retain the controller identity and its original grants. Controller impersonation is restricted to that exact user; no removal ServiceAccount or token is created. Generic object, raw API and exec clients, including diagnosis read views and observations, reject control-namespace access so plans cannot create controller-identity workloads or acquire controller credentials. Added removal authority is disabled when application and control namespaces coincide. Worker RBAC is unchanged. Cluster bindings require exclusively application ServiceAccount subjects. Cluster roles require every referencing binding to be removable and exclude bootstrap, built-in, system and exported aggregate roles. A separate complete RBAC ownership graph includes foreign RoleBindings; live ownership reads repeat the check before conditional deletion. Shared authorization receives a `shared_ownership` removal blocker in the menu and is never offered for removal. Failed actions retain typed reasons. Source-absent inventory objects are drift information: they are listed in `drift[]` and recorded on the outcome, never held against verification or closure, so they cannot stop a response early. The menu lists typed `unexplained_removal_blockers`, from the controller's unexplained-object assessment, for current findings that cannot be offered; a loop without that assessment offers no removal and names no blocker. Typed launch initializes the ordinary exec/dynamic transports even after constructing its own Kubernetes client; only explicitly caller-injected clients skip ambient credential setup. Go persists its terminal findings; health windows and pending rollouts retain the verification grace. Raw DELETE resolves its named whole-object path through discovery, rejects conflicting references, and requires confirmed absence; pending or unavailable readback reports `delete_not_confirmed`. Tool output counts mitigation rounds inside the responder's single task. Supplied Kubernetes clients retain authenticated generic API transport and unsupported typed object kinds resolve through discovery. Unavailable API/exec actions are omitted from the menu.
 
 Versioned generated menu/report contracts carry session, attempt, round and action identities.
 The tool response includes parameter schemas, what ran, per-action results, each value's provenance,
@@ -684,7 +694,9 @@ on the next install or inspection. The grant is cluster-wide, so recreating the
 application namespace between stages does not remove it. `response.permissive`
 and `response.permissive_namespaces` keep their meaning for the runtime (which namespaces
 the responder may repair in, and creating the fault-backend namespaces) but add
-no separate grant. The read-only detector runner Pod keeps its own narrow Role.
+no separate grant. The read-only detector runner Pod keeps its own narrow Role. With
+`response.findings: hidden` the responder's reach into the control namespace is narrowed
+at its API proxy, not by RBAC (see [Agent Kubernetes API recording](#agent-kubernetes-api-recording)).
 Credential hygiene is separate from RBAC: Secret contents never reach logs,
 prompts or memory. No SDO process reads an application Secret value; probes sign in as probe users SDO provisions through the application's own `probe_identity` procedure with passwords derived from SDO's own seed.
 
@@ -845,10 +857,33 @@ delay Recovered by one settle horizon and never advance it. Objects the agent cr
 clearance window unless they are a cause resource. The fuzzops dashboard draws the
 mirrored recording as `act` and `read` lanes (`benchmarks/fuzzops/view.py`).
 
-Not yet enforced (deferred to a security pass): the agent container still holds the
-Pod's service-account token and the in-cluster service variables, so a client that
-ignores the kubeconfig can bypass the proxy, and the proxy still refuses no
-credential-bearing paths. Nothing here narrows the SDO service accounts.
+**Sealed Jobs (`response.findings: hidden`).** The composition root gives the Job a
+`ControlSeal` and its sidecar `--seal-namespace <control> --seal-result <job>-result`
+(`kubeproxy.Seal`). The proxy then refuses, with 403 and the recorded omission
+`sealed_namespace`, without forwarding: every request into the control namespace (the
+controller's state, every task's request, result and execution ConfigMap,
+`sdo-operability`, the paging inbox, Events, Secrets, Jobs, Services, and the logs, exec
+and attach of the controller and worker Pods), a cluster-wide ConfigMap read, a node
+proxy (the kubelet serves every container's logs), a service-account token request in
+any namespace, and a path with an empty or dot segment. It still forwards a Pod get by
+name in the control namespace (a worker confirms an earlier worker's Pod ended) and the
+worker's own result create (the body must name it) and get, which are SDO's worker
+answering: unrecorded, unfenced, without a field manager and allowed in a read-only scope.
+The Pod sets `automountServiceAccountToken: false` and only the sidecar mounts a projected
+token at the standard path, so no client in the agent container can go around the proxy;
+the worker's result publisher and writer observer use the token when the container holds
+one and the proxy otherwise. A standby proxy reads the bound result ConfigMap from the
+inbox's `environment.json`, which the binding writes before the task. Unsealed (findings
+shown), nothing here applies.
+
+Not enforced: without a seal the agent container still holds the Pod's service-account
+token and the in-cluster service variables, so a client that ignores the kubeconfig can
+bypass the proxy, and the proxy refuses no credential-bearing paths. Even sealed, the
+agent's identity behind the proxy is cluster-admin (see [Cluster
+permissions](#cluster-permissions)): an agent set on escaping could create a privileged
+or hostPath Pod, new RBAC, or a legacy token Secret in another namespace. The seal keeps
+an ordinary investigation (kubectl, raw API reads) out of SDO's stores; it is not a
+sandbox against an adversarial agent. Nothing here narrows the SDO service accounts.
 
 ## Responder Kubernetes API history
 
@@ -992,6 +1027,7 @@ and executor checks govern execution; the benchmark adapter owns strict experime
 |---|---|---|---|
 | Run evidence sink | `sdo/operator/evidencesink/`, `install/evidence_sink.go`, `operatorcli/evidence_sink.go` | Active, opt-in at install | A native sidecar mirrors allowlisted runtime evidence and broker ledgers into a runner-owned volume as structured files with an append-only index and per-unit seals; outlives the control namespace. Structured files only; no database sink yet. |
 | Operator configuration | `sdo/operator/contracts/settings/`, `install/settings.go`, `operatorcli/settings_flags.go`, `operatorcli/config_cmd.go`, `cmd/configdoc/` | Active | One typed `settings.Config` (`Default()`, `Validate()`, `Resolve()`) is resolved by `host` and `install-existing` from defaults, each `--config` file, then `SDO_<SECTION>_<KEY>` environment; the installer renders it as the `sdo-config` ConfigMap mounted at `/etc/sdo/config.yaml` in the operate and controller Jobs, which refuse to start without it, and its hash is part of the install fingerprint, so re-running `install-existing` with a changed configuration replaces the controller (no hot reload). No knob has a CLI flag: the parsers of `host`, `install-existing`, `operate` and `controller` take identity and wiring only, and no policy value crosses a Job's argv. The controller parent records the file as `.sdo-runtime/config.yaml`; its compiled child reads that record through `ControllerConfig.settings_path` (the launch config is wiring: namespaces, images, PVC, commits, paths), `--evaluate-once` reads it through `--settings`, and every `runtime.NewController` caller takes its timing and policy from `settings.Default()` or `settings.Read` (`ControllerConfig.WithSettings`). Worker Jobs always receive the agent section (`SDO_AGENT_PROVIDER`, the model variables, `SDO_AGENT_EFFORT`, `SDO_LIFECYCLE_TIMEOUT_SECONDS`, `SDO_MEMORY_CHECK_TIMEOUT_SECONDS`). Generated reference: `docs/config.md`; drift fails `check_errors.sh`. It carries timing and policy only; app memory still decides what counts as broken. |
+| Composition root | `contracts/settings/components.go`, `runtime/composition*.go`, `runtime/incident_sources.go`, `runtime/playbook_catalog.go`, `runtime/responder_findings.go` | Active | `Compose` builds the incident source, stage list, playbook catalog, responder view and every responder loop from validated settings; AST ratchets keep the selecting settings out of every other runtime file and every main-module package, and keep mode decisions off request shape; mode-matrix tests run every supported combination through the same wiring. |
 | External incident admission | `runtime/external_incident.go`, `runtime/page.go`, `internal/lifecycleio/external_incident.go` | Active; external mode, and pages in detector mode | Generic namespace alerts use durable dispatch; external-mode completion has no detector health assertion. In detector mode the inbox is a page: it opens or joins an incident that is Recovered only after the responder returned. The benchmark owns alert timing (including the eval's fallback page) and oracle grading. |
 | Public lifecycle | `sdo/operator/operatorcli/`, `lifecycle/`, `deployment/`, `artifacts/` | Active | Go host and in-cluster operate coordinate sequential role-owned proposals with trusted deployment and health evidence. |
 | Lifecycle decisions | `sdo/operator/lifecycle/`, `artifacts/`, `deployment/` | Active | Source receipt binds the candidate tree, observed immutable images, the `DeploymentSource`, and the render and environment digests of what it rendered; architecture cites the broker-accepted source commit. The deployment is the accepted tree's files; the optional override `.sdo/deployment/plan.yaml` (source and image declarations only) is committed by a human or the deployer, never written by Go. `Broker.AcceptedSourceEvidence` returns the newest deployment's evidence with the override read from the accepted HEAD tree, and broker source evidence (`<broker workspace>/source-evidence/`, not `.sdo/`) keeps digests only; records from before deployment sources, or that still carry a plan, fail with a reinstall message. Restart re-verification re-renders the source and reports a digest mismatch as a renderer change, not drift. The controller and the `--evaluate-once` probe read the deployment source from the override of the tree they are given, else derive it from its files (accepted checkout or candidate root); the install adapter passes the controller no source flag. |
@@ -1013,7 +1049,7 @@ and executor checks govern execution; the benchmark adapter owns strict experime
 | SDO-started investigators | `sdo/operator/runtime/investigators*.go`, `sdo/agents/responder/investigation.py` | Active, off by default (`response.investigators: 0`) | With `response.investigators` N > 0, when the responder has made no progress Go can see by `response.investigator_delay` after its first own tool call (60 s; fast fixes and an agent dispatched before it starts working pay nothing; the start is re-checked after the briefs render, so none starts after verification): no known write, no alert of the set cleared (the controller's own evaluations, so it holds with `agent.recording` off) and no verified recovery, Go renders one brief per top candidate node with non-routine evidence (candidate view; none when there is no view, i.e. an external incident without `response.external_clues`; with clues an external incident arms them like any other) and runs each as the responder's own task with `investigator_brief` set: own Job, session directory, proxy scope and tool allow-list (`sdo detect/changes/timeline/map/try/source`, answered on a private copy of the loop), same exec-capable scope, read-only by prompt only. The report is `IncidentResult.investigation_report` text; Go keeps it in memory (never under `.sdo/`), parses only its `Verdict:` first line for display, and shows it through `sdo investigations` plus one `investigators: ...` line on the first later `sdo detect`. It never feeds IncidentResult, closure or learning; the responder is never prompted about it. `StopResponder` ends them before the closing turn and seal, and the dispatcher ends them when the responder returns. They fail soft and wait at most 20 s for provider capacity. |
 | Standby responder transport | `sdo/operator/worker_registry/standby*.go`, `operatorcli/standby.go`, `sdo/agents/responder/standby.py` | Active | One incident-free preloaded worker; create-only single-use claim, atomic directory exchange onto the canonical paths, exact accepted revision; immediate cold fallback. |
 | Compiler distribution | `sdo/operator/toolchain/`, `sdo/operator/cmd/sdo-go-cache/`, `Dockerfile.runtime`, `scripts/sdo-images.hcl` | Active | Controller startup seeds image-bound read-only compiler mounts for every worker it dispatches; a worker without a completed seed falls back to a private init-container copy. Workers run Go through the read-through cache helper (`/go/bin/sdo-go-cache`, shipped in the toolchain's `/go`): it reads the controller's build cache (`.sdo-runtime/build/go-cache` on the repository volume, mounted read only) and then the image seed in place, and writes only new entries to private scratch, so a worker's first memory check reuses what the controller compiled and validated for the accepted memory; no validation or ownership bypass. |
-| Commit authority | `sdo/operator/broker/` | Active | The Go broker serializes sharing controllers, replays stale diffs, validates the merged tree, returns typed conflicts, and alone publishes role-owned changes; verified source publishing is bound to a trusted candidate-tree digest and the deployer receipt. `StageCandidate` commits a validated candidate in a private stage without moving the accepted head; `Accept` fast-forwards to it only when Go's evidence binds to its commit, tree and effective tree and the head has not moved (`Publish` is stage then accept). `AcceptDeployed` is `Accept` for a candidate the trusted Deployer applied and verified: it recomputes the evidence's tree and effective tree from the stage, records the deployment evidence for the accepted commit before the head moves, and so makes a responder source repair (actor `responder`, phase `proposal`) the newest deployment, the one image pins follow. The operability report of each verified deployment and health commit is bound and recorded by the broker (`broker/operability.go`) outside `.sdo/`. |
+| Commit authority | `sdo/operator/broker/` | Active | The Go broker serializes sharing controllers, replays stale diffs, validates the merged tree, returns typed conflicts, and alone publishes role-owned changes; verified source publishing is bound to a trusted candidate-tree digest and the deployer receipt. `StageCandidate` commits a validated candidate in a private stage without moving the accepted head; `Accept` fast-forwards to it only when Go's evidence binds to its commit, tree and effective tree and the head has not moved (`Publish` is stage then accept). A responder checkout with `ProposalCheckoutExclusions` is isolated (`isolated_checkout.go`: a new repository whose one parentless commit is the accepted tree without the excluded files); `Proposal.CheckoutBase` is that commit and every diff in the checkout uses it, while stages and replays use `BaseCommit`. `AcceptDeployed` is `Accept` for a candidate the trusted Deployer applied and verified: it recomputes the evidence's tree and effective tree from the stage, records the deployment evidence for the accepted commit before the head moves, and so makes a responder source repair (actor `responder`, phase `proposal`) the newest deployment, the one image pins follow. The operability report of each verified deployment and health commit is bound and recorded by the broker (`broker/operability.go`) outside `.sdo/`. |
 | Logical operational memory | `sdo/contracts/proto/.../outcome.proto`, `sdo/operator/memory/`, `outcome_derivation/` | Active | Go supplies immutable proposal-commit-bound logical catalogs across concurrent publications, validates direct reflection and judge edits, prepares generic health policy detectors, and stores typed outcomes as versioned per-incident JSON documents. |
 | Outcome reflection and reuse | `sdo/agents/responder/reflection_worker.py`, `sdo/operator/runtime/native_broker.go` | Active | Go persists one per-cause eligibility result before committing each successful outcome. Exact positive and fixed-negative cases use deterministic recording; questions and rejected cases use the in-session reflection worker. Both paths use the same proposal checkout, independent validator and broker publication; repeat recording adds no README note. Go also labels each case it records with the incident's opening keys and suspects (schema 8), derives an omitted learning decision from the diff, stamps playbook provenance front matter, and derives a playbook's credited (symptom, component) pairs from `success` outcomes (`runtime.ProgramCreditIndex`; read by the stage from R3). |
 | Namespace onboarding | `sdo/operator/onboarding/`, `operatorcli/onboarding.go`, `runtime/source_onboarding.go` | Active | Create-once acknowledgement of install-time identities after a confirmed full in-cluster detector sweep, including event-driven partial schedules, available rendered inventory and admissible health/render lineage; accepted-source dependencies and pre-existing identities are distinct from incident findings and learning evidence. |
@@ -1349,6 +1385,132 @@ The legacy controller checkpoint is recognized by its exact name,
 prevents restored controller state from resurrecting old onboarding authority. Fresh installs discard old maintenance generations and use the existing ACTIVE default when no maintenance record exists. Legacy maintenance records require the exact valid closed data shape; newly written records carry SDO ownership labels.
 
 The operator configuration's `response.standby: false` forces cold responder Jobs. The idle standby is labelled `sdo.dev/standby` and is never counted as work. Incident liveness and receipt export resolve durable execution identities, including bound standby Jobs. Initial startup clocks remain immutable; `startup/attempts/<job>/startup-controller.json` and `startup-workers/<job>/startup-worker.json` retain typed attempt evidence.
+
+### Composable configurations
+
+The parts an ablation swaps are chosen in one place. `settings.Config.Components()`
+(`contracts/settings/components.go`) is the only reading of `mode`,
+`response.external_clues`, `response.playbooks`, `response.findings` and
+`response.page_only`; `Validate`
+refuses combinations that cannot work (`response.playbooks: none` while the closing turn
+learns in `operate` mode; a `deterministic` stage override with paged incidents, in
+watch-only, or with no playbook to apply). `runtime.Compose` (`runtime/composition*.go`)
+is the composition root: it builds, from that selection (and `Composition.ResponderLoop`
+builds every responder loop with its parts; a concurrent read copies its parent's),
+
+- an `IncidentSource` (`incident_sources.go`): `detectedIncidents` (detector openers open,
+  pages join, the recovered alert set closes) or `pagedIncidents` (only a page opens, the
+  responder's return closes; with clues, detectors run but never open, join or close).
+  Detectors off means the detector source is not wired: no detectors, synthetic traffic,
+  state baseline or drift. Watch-only wraps the dispatcher;
+- the response stage list (`Composition.ResponseStages`): the code path's stages without
+  `deterministic` when it has no findings to diagnose or no playbook to apply;
+- a `PlaybookCatalog` (`playbook_catalog.go`): learned (today), none (built-in source
+  restore and the designer-owned health objective only; the program registry, the task's
+  memory snapshot and fields, sdo tool output and the responder checkout carry no learned
+  playbook, note or reference; see "Playbook-free isolation" below), or listed (learned, plus the
+  unranked, name-sorted, described, untruncated listing `sdo menu` shows for a paged
+  incident, which has no findings to rank by; its `sdo verify` re-runs the Diagnose of the
+  playbooks the agent applied);
+- a `ResponderView` (`composition.go`, `responder_findings.go`): the one boundary for what
+  the responder agent sees (task, every sdo tool answer at the session server, menu
+  bindings, investigator briefs, the closing turn), applying a `FindingsProvider` (shown,
+  or hidden: no finding, page rendered from findings, detector history, coverage or alert
+  key reaches the agent; an inbox page is kept; for paged incidents either one is wrapped
+  to withhold the detector catalog from the task) and the catalog. Detection, opening, the
+  automatic stage and closure always read the controller's own copies. The view also stamps
+  the task's typed terms (`responder_return.go`): `IncidentRequest.opening` (alerts, alerts
+  withheld under hidden findings, a page through the inbox, or an external alert) and
+  `responder_return` (`GIVE_UP`: SDO decides Recovered and moves the session to its closing
+  turn, the agent returns only to give up; `WHEN_FIXED`: a page or external alert no
+  detector clears, the agent returns once it verified the fix, or to give up). The incident
+  source chooses them (`IncidentSource.agentTerms`), given the findings provider's
+  `AlertOpening`. The worker renders the first message's one return line and opening from
+  them; every Go-rendered return sentence (paged tool summaries, `sdo detect`'s page line,
+  verification summaries, the recovered notice) comes from the same terms, and no skill or
+  prompt file says its own (a Go and a Python lint keep it so). Contract rule
+  `incident.opening` ties the terms to `external_message` and `page`; a task without them
+  (written before the fields) is read as Go would have chosen them;
+- the agent's reach into SDO's own stores (`composition_agent_access.go`). Findings shown:
+  today's access. Findings hidden or playbooks off: `Composition.AgentSeal` gives every responder-side Job
+  (responder, investigator, closing turn, standby) a `worker_registry.ControlSeal`, which
+  seals the control namespace at the agent's API proxy and keeps the Pod's token out of
+  the agent container (see [Agent Kubernetes API recording](#agent-kubernetes-api-recording)),
+  and masks the incident's controller captures (`/sdo/session/corpus`: the open snapshot
+  the findings chose, each join's alerts) in the responder Job; the closing turn keeps them,
+  since it replays its playbook against them with the broker's own check.
+  `ResponderView.CheckoutExclusions` adds `.sdo/outcomes/` and `.sdo/corpus/` (earlier
+  incidents' findings) to the catalog's checkout exclusions, and
+  `AgentStateEnvironment` drops `SDO_CONTROLLER_STATE`. A control namespace shared with the
+  application cannot be sealed, so hidden findings and playbooks off refuse to start without a
+  separate one.
+
+Playbook-free isolation (`response.playbooks: none`). Each channel through which the
+responder agent could reach learned memory, and how it is closed:
+
+- Checkout files and Git history: the catalog's `CheckoutExclusions` are `.sdo/playbooks/*`
+  except the health objective, `.sdo/lib/`, `.sdo/corpus/`, `.sdo/outcomes/` (outcome
+  documents record surfaced and applied playbooks, program runs and tool answers) and
+  `.sdo/diagnostics/detectors/learned/` (a learned detector is named for its playbook and its
+  manifest, Spec and findings name it). With exclusions the broker isolates the incident
+  checkout (`broker/isolated_checkout.go`): a fresh `git init` whose only, parentless commit
+  holds the accepted tree without the excluded files and without any kept detector package
+  that names an excluded playbook or imports an excluded library. Only those blobs are copied
+  in, as one self-contained pack, so no accepted commit, earlier version, pack, alternate,
+  remote or reflog entry exists to reveal them. `Proposal.BaseCommit` stays the accepted commit
+  (stages, replays, ledgers, the task's `repository_base_commit` and snapshot binding).
+  `Proposal.CheckoutBase` is the isolated commit. Every Git operation in the checkout
+  (`ChangedPaths`, `SourceChangeOf`, the partition, source rules, the reflection carry, and the
+  checkout's own memory-check context) diffs against it. Publication copies the agent's
+  changed paths onto a private stage of the accepted base, so excluded files are untouched,
+  never deleted, and a new file under an excluded directory is still the agent's change.
+- Accepted-state reads (the application map for recovery verification, data workloads,
+  program revisions, the working-program probe) go to the accepted repository
+  (`accepted_repository.go`) rather than the incident checkout, in every configuration. The
+  probe never asks about a program the response's registry does not hold, so `sdo diagnose`
+  cannot confirm that a learned ID exists.
+- Learned detectors keep running in the controller. The catalog's `AgentDetector` hides them
+  from the agent: the responder loop does not evaluate them, and their findings and evaluations
+  are dropped from the loop's request, current evidence and cached findings
+  (`agent_detectors.go`). The task drops them using the snapshot's detector classes, and the
+  snapshot drops learned detectors whole.
+- The task: earlier attempts, relevant outcomes (applied IDs or summaries naming a learned ID),
+  surfaced playbooks, coverage, initial runs, prior-stage diagnoses, mitigations and handoff
+  applied IDs are stripped. The closing turn's snapshot goes through the catalog too, although
+  the playbook-free modes never run a closing, cleanup or reflection turn (`Validate` and
+  frozen memory).
+- The agent's pod does not mount the controller's Go build cache, which holds every accepted
+  program compiled (`KubernetesExecutor.IsolatedMemory`).
+- Skills, worker environment and incident pages carry nothing generated from the
+  application's memory.
+
+- SDO's own stores in the cluster (the controller-state ConfigMap holds the unfiltered
+  request, evidence ledgers and captures name playbooks): sealed exactly as for hidden findings
+  (`Composition.AgentSeal`, above), so the agent's proxy refuses the control namespace and the
+  agent container holds no token to go around it.
+
+Limit shared with every configuration: behind its proxy the responder still acts with the
+cluster-admin service account, so an agent that deliberately escalated (a privileged or
+hostPath Pod, new RBAC, a legacy token Secret) is not contained; the seal keeps SDO's stores
+out of the agent's ordinary reach, it is not a sandbox against an adversarial agent.
+
+`Components` also carries `response.page_only` (`Composition.PlainResponder`: the worker
+environment and the broker's closing and cleanup turns). `composition_architecture_test.go`
+keeps reads of those settings inside `composition*.go` and, with an explicit allowlist of
+data reads (page text, persisted-record provenance), keeps every comparison of a request's
+page text against empty inside the composition root and `incident_sources.go`, so no mode
+is decided on request shape; `contracts/settings/components_readers_test.go` keeps the
+main module (`operatorcli`, `install`, the broker and the rest) on `Config.Components`.
+`mode_matrix_test.go` runs every supported combination (full, detectors off, detectors as
+clues, playbooks off, both off, findings hidden) through the same wiring against shared
+invariants, and each `mode_matrix_*_test.go` adds one invariant over the same table (for
+example the responder loop and dispatch following the source, not the request shape, and
+the task's terms; `mode_matrix_history_test.go` builds each entry's incident checkout
+with a real broker from the catalog's exclusions and checks the Git-object, loop, task,
+probe, build-cache and accepted-read invariants; `mode_matrix_scopes_test.go` builds each
+entry's responder Job through the dispatcher and serves the api-proxy policy its sidecar starts
+with: sealed entries are refused every SDO store, others keep today's access). A new configuration is a settings file; a new
+behaviour is a new implementation of one of these interfaces, selected in `Compose`.
 
 ### Composable code paths
 

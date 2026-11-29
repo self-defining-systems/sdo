@@ -10,10 +10,7 @@ import (
 )
 
 func externalCluesConfig() ControllerConfig {
-	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
-	cfg.ExternalClues = true
-	return cfg
+	return testControllerConfig().WithComposition(composeComponents(cluesComponents))
 }
 
 // External clues keep detectors observing, but their findings never open an
@@ -102,14 +99,14 @@ func TestExternalCluesRequireExternalMode(t *testing.T) {
 
 // Production defaults are unchanged: external mode alone observes nothing.
 func TestExternalModeDefaultsToNoClues(t *testing.T) {
-	cfg := ControllerConfig{}.WithSettings(settings.Default()).WithMode(settings.ModeExternal)
-	if !cfg.ExternalIncidentsOnly || cfg.ExternalClues {
-		t.Fatalf("external mode default changed: %+v", cfg)
+	external := settings.Default()
+	external.Mode = settings.ModeExternal
+	if incidents := (ControllerConfig{}.WithSettings(external)).Composition.Incidents; incidents != (pagedIncidents{}) {
+		t.Fatalf("external mode default changed: %#v", incidents)
 	}
-	on := settings.Default()
-	on.Response.ExternalClues = true
-	if !(ControllerConfig{}.WithSettings(on).WithMode(settings.ModeExternal)).ExternalClues {
-		t.Fatal("response.external_clues not carried")
+	external.Response.ExternalClues = true
+	if incidents := (ControllerConfig{}.WithSettings(external)).Composition.Incidents; incidents != (pagedIncidents{clues: true}) {
+		t.Fatalf("response.external_clues not carried: %#v", incidents)
 	}
 }
 
@@ -123,7 +120,7 @@ func TestExternalCluesDetectServesCandidateViewOnly(t *testing.T) {
 	probe := &switchedProbe{id: "traffic-health", scenario: "browse"}
 	probe.failing.Store(true)
 	loop := NewResponderLoop(request, nil, staticProvider{}, nil, PlanExecutor{}, 2)
-	loop.Detectors, loop.ExternalClues = []sdk.Detector{probe}, true
+	loop.Detectors, loop.Incidents = []sdk.Detector{probe}, composeComponents(cluesComponents).Incidents
 	detect := loop.Handle(context.Background(), ToolRequest{Command: "detect"})
 	if len(detect.Findings) != 1 || detect.Healthy || detect.IncidentVerified != nil {
 		t.Fatalf("detect under external clues: %+v", detect)
