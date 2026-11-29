@@ -20,6 +20,9 @@ import (
 // environment, labels and status. Nothing here is captured cluster data.
 func syntheticApp(n int) sdktest.Snapshot {
 	s := sdktest.Snapshot{NamespaceName: "app", ObjectSnapshotVersion: 1}
+	// A live capture always carries the cluster's Nodes.
+	s.NodeList = []corev1.Node{{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "Node"}, ObjectMeta: metav1.ObjectMeta{Name: "node-1"},
+		Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}}}
 	for i := range n {
 		name := fmt.Sprintf("svc-%02d", i)
 		labels := map[string]string{"app": name, "tier": "backend", "part-of": "synthetic"}
@@ -203,10 +206,117 @@ func TestCaptureOverBudgetObservationsDegradesWithRecordedGap(t *testing.T) {
 	if size := len(encoded(t, snapshot)); size > sdktest.MaxCapturedSnapshotBytes {
 		t.Fatalf("snapshot is %d bytes, over the %d budget", size, sdktest.MaxCapturedSnapshotBytes)
 	}
-	if got := snapshot.TrimmedObjects["TrafficWindow"]; got == 0 || got+len(snapshot.Traffic) != 6 {
+	if got := snapshot.TrimmedObjects[sdktest.ReadTrimPrefix+"TrafficWindow"]; got == 0 || got+len(snapshot.Traffic) != 6 {
 		t.Fatalf("trimmed %v with %d windows kept", snapshot.TrimmedObjects, len(snapshot.Traffic))
 	}
 	if len(snapshot.Pods()) != 1 || len(snapshot.Deployments()) != 1 {
 		t.Fatal("objects stay while observations alone are over budget")
+	}
+}
+
+// A snapshot with Nodes stores each namespaced object once: Nodes are
+// cluster-scoped, so they never forced the whole snapshot into the form that
+// writes every object twice (in Objects and in its typed list).
+func TestCaptureWithNodesStoresEachObjectOnce(t *testing.T) {
+	snapshot, err := sdktest.CaptureSnapshot(syntheticApp(5), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := encoded(t, snapshot)
+	var form map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &form); err != nil {
+		t.Fatal(err)
+	}
+	if _, typed := form["pods"]; typed {
+		t.Fatal("pods are written twice: in objects and in the typed list")
+	}
+	var loaded sdktest.Snapshot
+	if err := json.Unmarshal(raw, &loaded); err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Pods()) != 5 || len(loaded.Deployments()) != 5 || len(loaded.Nodes()) != 1 {
+		t.Fatalf("loaded pods=%d deployments=%d nodes=%d", len(loaded.Pods()), len(loaded.Deployments()), len(loaded.Nodes()))
+	}
+	again, err := json.Marshal(loaded)
+	if err != nil || string(again) != string(raw) {
+		t.Fatalf("the stored form must round-trip byte for byte (err %v)", err)
+	}
+}
+
+// Dropping every trimmable object is tried, and re-measured, before any
+// protected object goes; a pass never drops more than the excess needs.
+func TestCaptureTrimsProtectedKindsOnlyAfterTrimmableOnesProveInsufficient(t *testing.T) {
+	source := syntheticApp(1)
+	pod := strings.Repeat("p", 60<<10)
+	for i := range 70 {
+		source.PodList = append(source.PodList, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("big-%02d", i), Namespace: "app", Labels: map[string]string{"blob": pod}}})
+	}
+	config := strings.Repeat("c", 30<<10)
+	for i := range 40 {
+		source.ConfigMapList = append(source.ConfigMapList, corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("cfg-%02d", i), Namespace: "app", Labels: map[string]string{"blob": config}}})
+	}
+	snapshot, err := sdktest.CaptureSnapshot(source, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := len(encoded(t, snapshot))
+	if size > sdktest.MaxCapturedSnapshotBytes {
+		t.Fatalf("snapshot is %d bytes, over the budget", size)
+	}
+	if snapshot.TrimmedObjects["ConfigMap"] != 40 || snapshot.TrimmedObjects["Pod"] == 0 {
+		t.Fatalf("trimmed %v: every ConfigMap goes before any Pod, and this fixture needs both", snapshot.TrimmedObjects)
+	}
+	// About 61 KB per dropped Pod: the result stays within a few Pods of the budget.
+	if size < sdktest.MaxCapturedSnapshotBytes-4*(61<<10) {
+		t.Fatalf("snapshot is %d bytes after dropping %d Pods: far more than the budget needed", size, snapshot.TrimmedObjects["Pod"])
+	}
+}
+
+// A frozen observation stored under an empty key is dropped like any other.
+func TestCaptureTrimsObservationWithEmptyKey(t *testing.T) {
+	source := syntheticApp(1)
+	source.Traffic = map[string]traffic.Window{"": syntheticWindow("", 1000), "x": syntheticWindow("x", 600)}
+	snapshot, err := sdktest.CaptureSnapshot(source, "app")
+	if err != nil {
+		t.Fatalf("capture must degrade, not fail: %v", err)
+	}
+	if _, kept := snapshot.Traffic[""]; kept {
+		t.Fatalf("the largest window, under the empty key, must be the one dropped (trimmed %v)", snapshot.TrimmedObjects)
+	}
+}
+
+// The live path: a recording view keeps one reading per detector read of a
+// window. The capture freezes the window once and keeps none of the copies.
+func TestCaptureFromRecordingViewKeepsOneCopyOfEachWindow(t *testing.T) {
+	source := syntheticApp(50)
+	source.Traffic = map[string]traffic.Window{"probe-call": syntheticWindow("probe-call", 64)}
+	recorder := &sdktest.RecordingReadView{ReadView: &sdktest.ReplayReadView{Snapshot: source}}
+	for range 40 {
+		if _, ok := recorder.TrafficWindow("probe-call"); !ok {
+			t.Fatal("fixture window unavailable")
+		}
+	}
+	snapshot, err := sdktest.CaptureSnapshot(recorder, "app")
+	if err != nil {
+		t.Fatalf("a large app's capture must not fail: %v", err)
+	}
+	if size := len(encoded(t, snapshot)); size > sdktest.MaxCapturedSnapshotBytes || len(snapshot.TrimmedObjects) != 0 {
+		t.Fatalf("snapshot is %d bytes, trimmed %v", size, snapshot.TrimmedObjects)
+	}
+	if len(snapshot.Readings) != 0 || len(snapshot.Traffic["probe-call"].Links) != 64 {
+		t.Fatalf("readings = %d, window links = %d", len(snapshot.Readings), len(snapshot.Traffic["probe-call"].Links))
+	}
+}
+
+// Recapturing a captured snapshot (the healthy baseline does) keeps its gaps.
+func TestRecaptureKeepsRecordedGaps(t *testing.T) {
+	source := syntheticApp(1)
+	source.TrimmedObjects = map[string]int{"Pod": 2, sdktest.ReadTrimPrefix + "TrafficWindow": 1}
+	snapshot, err := sdktest.CaptureSnapshot(source, "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.TrimmedObjects["Pod"] != 2 || snapshot.TrimmedObjects[sdktest.ReadTrimPrefix+"TrafficWindow"] != 1 {
+		t.Fatalf("trimmed %v, want the original's gaps", snapshot.TrimmedObjects)
 	}
 }

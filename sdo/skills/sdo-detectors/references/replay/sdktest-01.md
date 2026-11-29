@@ -29,7 +29,12 @@ const MaxCapturedSnapshotBytes = 4 << 20
 
 const ObjectsOnlySnapshotVersion = 2
     ObjectsOnlySnapshotVersion stores every captured object once, in Objects.
-    Loading rebuilds the typed lists from the namespace-local objects.
+    Loading rebuilds the typed lists from the namespace-local objects; NodeList,
+    which no namespace-local object yields, is stored as written.
+
+const ReadTrimPrefix = "read:"
+    ReadTrimPrefix marks a TrimmedObjects key that counts dropped observations
+    or readings by read method ("read:TrafficWindow"), not objects by kind.
 
 
 FUNCTIONS

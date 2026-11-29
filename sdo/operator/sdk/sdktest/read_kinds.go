@@ -14,7 +14,8 @@ import (
 
 // The kinds a snapshot may withhold are the trimmable ones (capture_budget.go) and ConfigMaps, whose values it
 // redacts. A replay notes each read of them so DiagnoseOnIncident can tell a NoMatch the capture may explain from
-// one it cannot.
+// one it cannot. Last-resort drops (protected kinds and observations) are not noted; captureLimits counts them
+// whether or not the program read them.
 
 func (v *ReplayReadView) noteRead(kind string) {
 	v.mu.Lock()

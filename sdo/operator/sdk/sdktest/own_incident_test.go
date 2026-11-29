@@ -126,6 +126,10 @@ func TestDiagnoseOnIncidentDowngradesNoMatchOnlyWhenItReadWhatTheCaptureWithhold
 	redacted := corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "script", Namespace: "app", Annotations: map[string]string{"sdo.dev/configmap-values-redacted": "true"}}}
 	redactedSnapshot := Snapshot{NamespaceName: "app", ConfigMapList: []corev1.ConfigMap{redacted}}
 	trimmedSnapshot := Snapshot{NamespaceName: "app", TrimmedObjects: map[string]int{"Event": 3}}
+	// Last-resort drops: the open replay does not note reads of protected kinds
+	// or observations, so either downgrades a NoMatch whatever Diagnose read.
+	podsDropped := Snapshot{NamespaceName: "app", TrimmedObjects: map[string]int{"Pod": 2}}
+	windowDropped := Snapshot{NamespaceName: "app", TrimmedObjects: map[string]int{ReadTrimPrefix + "TrafficWindow": 1}}
 	for name, tc := range map[string]struct {
 		snapshot Snapshot
 		diagnose func(program.ReadView) (program.Verdict, error)
@@ -137,6 +141,8 @@ func TestDiagnoseOnIncidentDowngradesNoMatchOnlyWhenItReadWhatTheCaptureWithhold
 		"trimmed Events, never read":          {trimmedSnapshot, readNothingWithheld, OwnIncidentFailed},
 		"trimmed Events, read":                {trimmedSnapshot, readEvents, OwnIncidentUnverified},
 		"trimmed Events, only ConfigMap read": {trimmedSnapshot, readConfigMaps, OwnIncidentFailed},
+		"last-resort Pods dropped":            {podsDropped, readNothingWithheld, OwnIncidentUnverified},
+		"last-resort traffic window dropped":  {windowDropped, readNothingWithheld, OwnIncidentUnverified},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

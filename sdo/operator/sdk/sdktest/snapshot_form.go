@@ -14,11 +14,23 @@ import (
 )
 
 // ObjectsOnlySnapshotVersion stores every captured object once, in Objects.
-// Loading rebuilds the typed lists from the namespace-local objects.
+// Loading rebuilds the typed lists from the namespace-local objects; NodeList,
+// which no namespace-local object yields, is stored as written.
 const ObjectsOnlySnapshotVersion = 2
 
 // snapshotFields is Snapshot without its JSON methods.
 type snapshotFields Snapshot
+
+// derivedTypedFields are the typed lists the objects-only form rebuilds from
+// the namespace-local objects. Nodes are cluster-scoped, so no namespace-local
+// object yields one: NodeList is written as it is in either form, and a
+// snapshot with Nodes still stores each namespaced object once.
+func derivedTypedFields(target *snapshotFields) []reflect.Value {
+	nodes := reflect.ValueOf(&target.NodeList).Elem()
+	return slices.DeleteFunc(sdk.TypedObjectFields(target), func(field reflect.Value) bool {
+		return field.Addr().Pointer() == nodes.Addr().Pointer()
+	})
+}
 
 // MarshalJSON writes a captured snapshot (version 1 or later) in the
 // objects-only form whenever its typed lists are exactly the projection of its
@@ -31,7 +43,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 	}
 	if compact {
 		fields.ObjectSnapshotVersion = ObjectsOnlySnapshotVersion
-		for _, field := range sdk.TypedObjectFields(&fields) {
+		for _, field := range derivedTypedFields(&fields) {
 			field.SetZero()
 		}
 	} else if fields.ObjectSnapshotVersion >= ObjectsOnlySnapshotVersion {
@@ -65,7 +77,7 @@ func decodeSnapshotStrict(raw []byte) (Snapshot, error) {
 
 func (f *snapshotFields) into(s *Snapshot) error {
 	if f.ObjectSnapshotVersion >= ObjectsOnlySnapshotVersion {
-		for _, field := range sdk.TypedObjectFields(f) {
+		for _, field := range derivedTypedFields(f) {
 			if field.Len() > 0 {
 				return fmt.Errorf("objects-only snapshot (version %d) must not carry typed lists", f.ObjectSnapshotVersion)
 			}
@@ -98,7 +110,7 @@ func (f *snapshotFields) typedListsDerived() (bool, error) {
 	if err := sdk.DecodeTypedObjects(&derived, f.localObjects()); err != nil {
 		return false, err
 	}
-	have, want := sdk.TypedObjectFields(f), sdk.TypedObjectFields(&derived)
+	have, want := derivedTypedFields(f), derivedTypedFields(&derived)
 	for index := range have {
 		left, err := encodedItems(have[index])
 		if err != nil {

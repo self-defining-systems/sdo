@@ -266,14 +266,25 @@ their identity, including collection preimages whose items omit TypeMeta.
 
 Every captured snapshot (`open@*`, join captures and `fixed.json`) is capped at
 `MaxCapturedSnapshotBytes` (4 MiB, the fastloop checkpoint limit on corpus
-files). A capture never keeps readings the snapshot answers from its own
-frozen fields (a successful `TrafficWindow`, `MetricResult`, `QueryMetrics`,
-`AlertsResult` or `ServiceReachability` read whose answer it stores), because
-replay never consults them. Over budget, it drops trimmable kinds first, then as
-a last resort protected kinds (Pod, Deployment, StatefulSet, Service) and
-frozen observations or readings, largest first. `trimmed_objects` counts drops
-by kind and, for observations, by read method. Before this, a large app (about
-50 Pods/Deployments/Services, a large microservice namespace) failed
-the `fixed` capture with "the protected kinds ... alone are too large", and the
-incident never closed. Read a nonzero protected-kind or read-method count as an
-evidence gap in that capture, not a capture failure.
+files). Three rules keep a capture under it:
+
+- **No snapshot-answered readings.** A capture never keeps a reading the
+  snapshot answers from its own frozen fields: a successful `TrafficWindow`,
+  `MetricResult`, `QueryMetrics`, `AlertsResult` or `ServiceReachability` read
+  whose answer it stores. Replay never consults those readings.
+- **Objects stored once.** Each namespaced object is stored once, in
+  `objects`. `nodes` is written as it is, so a snapshot with Nodes no longer
+  falls back to the version-1 form, which also writes every typed list.
+- **Trim order when over budget.** A capture over budget drops trimmable kinds
+  first and re-measures. Only then, as a last resort, does it drop protected
+  kinds (Pod, Deployment, StatefulSet, Service) and frozen observations or
+  readings, largest first. `trimmed_objects` counts drops by kind, and counts
+  observations by read method as `read:<Method>`.
+
+Before these rules, a large app (about 50 Pods/Deployments/Services in a large
+microservice namespace) failed the `fixed` capture with "the protected kinds
+... alone are too large", and the incident never closed.
+
+Read a nonzero protected-kind or `read:` count as an evidence gap in that
+capture, not a capture failure. Own-incident replay reports such a NoMatch as
+unverified, not failed.
