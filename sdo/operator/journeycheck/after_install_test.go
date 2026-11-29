@@ -79,3 +79,19 @@ func TestSoakFollowUpIsBounded(t *testing.T) {
 		t.Fatalf("%d bytes:\n%s", len(message), message)
 	}
 }
+
+// The follow-up names every red scenario in one re-check command: each
+// journeys call pays the build, the memory check and the probe users' setup
+// again, while the scenarios of one call are judged at once.
+func TestSoakFollowUpRechecksEveryRedScenarioInOneRun(t *testing.T) {
+	record := SoakRecord{Duration: traffic.Duration(5 * time.Minute), Results: []Result{
+		{Item: ItemSoak, Subject: "probe-call/sign-in", Status: Red, Detail: "1 of 3 samples failed"},
+		{Item: ItemAltered, Subject: "issues", Status: Red, Detail: "checks nothing"},
+		{Item: ItemSoak, Subject: "probe-read/issues", Status: Red, Detail: "never qualified"},
+		{Item: ItemSoak, Subject: "probe-call/groups", Status: Green},
+	}}
+	message := SoakFollowUp(record)
+	if !strings.Contains(message, "`onboarding journeys --only issues,sign-in --alter`") || !strings.Contains(message, "one run") {
+		t.Fatalf("follow-up message:\n%s", message)
+	}
+}

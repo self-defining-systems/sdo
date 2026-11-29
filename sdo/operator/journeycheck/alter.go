@@ -27,6 +27,8 @@ type alterer struct {
 	marker   string
 	previous map[int][]byte
 	write    map[int]bool
+	// clean is every answer each distinct request got in the clean runs.
+	clean map[int][][]byte
 
 	mu      sync.Mutex
 	step    int
@@ -35,6 +37,10 @@ type alterer struct {
 	applied bool
 	line    string
 }
+
+// passThrough is the start step of an iteration that neither records nor
+// alters anything: a second prober finishing its setup.
+const passThrough = -2
 
 func (a *alterer) start(step int, kind string) {
 	a.mu.Lock()
@@ -69,11 +75,12 @@ func (a *alterer) Do(r *http.Request) (*http.Response, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if step < 0 {
+	if step == -1 {
 		a.write[at] = r.Method != http.MethodGet && r.Method != http.MethodHead
 		if _, ok := a.previous[at]; !ok {
 			a.previous[at] = body
 		}
+		a.clean[at] = append(a.clean[at], body)
 	}
 	if at == step {
 		altered := alter(kind, body, a.marker, a.previous[at])
@@ -85,6 +92,23 @@ func (a *alterer) Do(r *http.Request) (*http.Response, error) {
 	response.Body, response.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	response.Header.Del("Content-Length")
 	return response, nil
+}
+
+// changes reports whether the wrong answer kind differs from an answer the
+// distinct request at step got in a clean run: one that never does (no list
+// to shorten, no marker to change, the same answer every time) judges nothing.
+func (a *alterer) changes(step int, kind string) bool {
+	for _, body := range a.clean[step] {
+		if !bytes.Equal(alter(kind, body, a.marker, a.previous[step]), body) {
+			return true
+		}
+	}
+	return false
+}
+
+// twin is a second alterer for another prober, knowing the clean runs.
+func (a *alterer) twin(client traffic.Doer) *alterer {
+	return &alterer{client: client, marker: a.marker, previous: a.previous, write: a.write, clean: a.clean}
 }
 
 func alter(kind string, body []byte, marker string, previous []byte) []byte {

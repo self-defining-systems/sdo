@@ -71,7 +71,9 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
   refused: after the session SDO runs every probe's full checks with --alter beside the soak and sends
   one follow-up if one is red. Finish with --cadence, --plan and --quick --only ID; re-check a red it
   names with --only ID.
-  --only selects exact IDs or, for unmatched filters, ID substrings. --plan builds the probes and prints the
+  --only selects exact IDs or, for unmatched filters, ID substrings. The selected scenarios are judged at
+  once (eight at a time) and every run pays the build, memory check and probe-user setup, so re-check
+  several scenarios in one run, not one run each. --plan builds the probes and prints the
   checklist, schedule and budget without a cluster: nothing is sent.
   Probe cadence targets detection within 30s by default. Set a different target in the human
   goal with a line such as Detection target: 45s. SDO uses the target for an unset sampleInterval
@@ -80,7 +82,7 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
   cleanup included, printing each request, its status, time and the start of its answer, like a
   prober log. It skips memory check and the other checks: use it after every edit of one probe, and
   run the full journeys once the probe passes.
-  Every mode but --quick also runs memory check --replay off, so no separate memory check is needed: each
+  Every mode but --quick also runs memory check --replay off beside the probes, so no separate memory check is needed: each
   blocking error is a red memory-check line, notes are counted (--verbose lists them), and a rejection
   does not stop the probes. Without SDO_ACTOR, SDO_PHASE and SDO_BASE_COMMIT it prints one line saying it was skipped.
   Probe users get the installed controller's probe-identity seed once a controller is installed for NS
@@ -129,8 +131,18 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	var memoryCheck *journeycheck.MemoryCheck
 	// The cadence run is a live check of the schedule alone.
 	checks := !*quick && !*cadence
-	if checks {
-		memoryResults, memoryCheck = journeysMemoryCheck(ctx, *repo, *operatorRoot)
+	memoryDone := make(chan struct{})
+	// The memory check (tens of seconds) runs beside the probes, once their
+	// build has read the tree it normalizes; the report waits for both.
+	startMemoryCheck := func() {
+		if !checks {
+			close(memoryDone)
+			return
+		}
+		go func() {
+			defer close(memoryDone)
+			memoryResults, memoryCheck = journeysMemoryCheck(ctx, *repo, *operatorRoot)
+		}()
 	}
 	if *seed == "" && !*plan {
 		path, cleanup, err := journeysProbeIdentitySeed(ctx, *kubeconfig, *namespace, *repo)
@@ -179,7 +191,10 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 		return 0, err
 	}
 	var output bytes.Buffer
-	if err := hostio.RunProgram(ctx, binary, *kubeconfig, bytes.NewReader(options), &output, stderr); err != nil {
+	startMemoryCheck()
+	err = hostio.RunProgram(ctx, binary, *kubeconfig, bytes.NewReader(options), &output, stderr)
+	<-memoryDone
+	if err != nil {
 		return 0, fmt.Errorf("run the probes: %w", err)
 	}
 	var report journeycheck.Report
