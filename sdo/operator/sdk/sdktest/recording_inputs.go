@@ -7,6 +7,7 @@ import (
 	"sdo.dev/operator/sdk/program"
 	"sdo.dev/operator/sdk/servicehealth"
 	"sdo.dev/operator/sdk/traffic"
+	"slices"
 )
 
 type metricInput struct {
@@ -165,4 +166,52 @@ func (v *RecordingReadView) ObservedView() (sdk.DetectionContext, func() error) 
 }
 func (v *ReplayReadView) ObservedView() (sdk.DetectionContext, func() error) {
 	return program.CheckReads(v)
+}
+
+// dropSnapshotAnsweredReadings removes the readings replay never consults:
+// a successful read whose answer the snapshot's own frozen fields hold, which
+// ReplayReadView returns before looking at any recorded call. A live recorder
+// keeps one such reading per detector read, each a full copy of a window the
+// snapshot already stores once. Failed and transport-limited reads stay.
+func (s *Snapshot) dropSnapshotAnsweredReadings() {
+	s.Readings = slices.DeleteFunc(s.Readings, s.answersReading)
+	if len(s.Readings) == 0 {
+		s.Readings = nil
+	}
+}
+
+func (s *Snapshot) answersReading(c PrimitiveCall) bool {
+	if c.Error != "" {
+		return false
+	}
+	var args []json.RawMessage
+	if json.Unmarshal(c.Arguments, &args) != nil {
+		return false
+	}
+	name := func() (string, bool) {
+		var name string
+		return name, len(args) == 1 && json.Unmarshal(args[0], &name) == nil
+	}
+	switch c.Method {
+	case "TrafficWindow":
+		id, ok := name()
+		_, held := s.Traffic[id]
+		return ok && held
+	case "MetricResult":
+		id, ok := name()
+		_, held := s.Metrics[id]
+		return ok && held
+	case "QueryMetrics":
+		var q metrics.Query
+		if len(args) != 1 || json.Unmarshal(args[0], &q) != nil {
+			return false
+		}
+		r, held := s.Metrics[q.ID]
+		return held && r.Query == q
+	case "AlertsResult":
+		return len(args) == 0 && s.Alerts != nil
+	case "ServiceReachability":
+		return len(args) == 0 && s.Reachability != nil
+	}
+	return false
 }
