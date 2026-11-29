@@ -4,13 +4,14 @@ import (
 	"context"
 	"maps"
 
+	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/sdk/program"
 )
 
 // AgentInvestigatorRead is HandleInvestigatorRead as the agent's view shows it: the investigator's tool server answers with it.
 func (l *ResponderLoop) AgentInvestigatorRead(ctx context.Context, request ToolRequest) ToolResponse {
-	return l.view().AgentTool(l.HandleInvestigatorRead(ctx, request))
+	return l.agentAnswer(l.HandleInvestigatorRead(ctx, request))
 }
 
 // HandleInvestigatorRead answers one read of an investigator: the same Go read as the responder's, on a private
@@ -107,5 +108,5 @@ func (l *ResponderLoop) responderProgressed() bool {
 // detected incident can, and a paged one only when its source keeps detectors as clues (otherwise `sdo detect` is
 // disabled for it and no brief can be rendered).
 func (l *ResponderLoop) hasCandidateView() bool {
-	return l != nil && l.Incidents.candidateView()
+	return l != nil && l.Incidents.detectSignal() == contracts.DetectSignal_DETECT_SIGNAL_LIVE
 }

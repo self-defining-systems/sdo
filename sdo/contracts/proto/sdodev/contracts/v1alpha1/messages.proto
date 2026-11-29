@@ -342,6 +342,11 @@ message IncidentRequest {
     message: "opening and responder_return are set together; an external alert opens only an external incident, a page opening carries its page, and the return waits for the fix exactly when a page or an external alert is part of the incident"
     expression: "this.opening == 0 ? this.responder_return == 0 : (this.responder_return != 0 && (this.opening == 4) == (this.external_message != '') && (this.opening != 3 || this.page != '') && (this.responder_return == 2) == (this.external_message != '' || this.page != ''))"
   };
+  option (buf.validate.message).cel = {
+    id: "incident.detect_signal"
+    message: "detect_signal is set exactly with opening, and only an external incident can lack a detector signal"
+    expression: "(this.opening == 0) == (this.detect_signal == 0) && (this.detect_signal != 2 || this.opening == 4)"
+  };
   string schema_version = 1 [(buf.validate.field).string.const = "sdo.dev/v1alpha1"];
   string application = 2 [(buf.validate.field).string.min_len = 1];
   string namespace = 3 [(buf.validate.field).string.min_len = 1];
@@ -441,6 +446,22 @@ message IncidentRequest {
   // repository_checkout_commit is the commit the incident checkout's HEAD is at when the checkout is isolated (not at
   // repository_base_commit); empty when it is at repository_base_commit.
   string repository_checkout_commit = 50;
+  // Go-owned: whether `sdo detect` can show the responder a detector signal
+  // (a change's effect, recovery), chosen by the composition. Unspecified
+  // exactly when opening is.
+  DetectSignal detect_signal = 51 [(buf.validate.field).enum.defined_only = true];
+}
+
+// DetectSignal is whether any detector reading can reach the responder.
+enum DetectSignal {
+  DETECT_SIGNAL_UNSPECIFIED = 0;
+  // Detectors run: `sdo detect` reads them and `sdo detect --wait` returns
+  // on a change's effect or recovery.
+  DETECT_SIGNAL_LIVE = 1;
+  // No detector runs (mode external without external_clues): no detector
+  // reading or recovery signal will come; the responder verifies its fix with
+  // live reads and returns.
+  DETECT_SIGNAL_NONE = 2;
 }
 
 // IncidentOpening is how an incident opened, in the terms the responder is told.

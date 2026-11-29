@@ -85,7 +85,7 @@ func TestAgentTermsFollowTheIncidentSourceAndFindings(t *testing.T) {
 			}
 			// The loop renders tool text from the same terms the task carries.
 			loop := &ResponderLoop{View: composition.View, Incidents: composition.Incidents}
-			if got := loop.agentTerms(shapedIncident(t, tc.shape)); got != (agentTerms{Opening: tc.opening, Return: tc.ret}) {
+			if got := loop.agentTerms(shapedIncident(t, tc.shape)); got.Opening != tc.opening || got.Return != tc.ret || got.Signal != typed.GetDetectSignal() {
 				t.Fatalf("the loop's terms %+v differ from the task's", got)
 			}
 		})
@@ -122,6 +122,12 @@ func TestContractRefusesContradictoryTerms(t *testing.T) {
 		},
 		"a page told to return only to give up": func(r *contracts.IncidentRequest) {
 			r.Page, r.Opening, r.ResponderReturn = "synthetic report", openingAlerts, returnGiveUpTo
+		},
+		"terms without a detect signal": func(r *contracts.IncidentRequest) {
+			r.Opening, r.ResponderReturn = openingAlerts, returnGiveUpTo
+		},
+		"a detected incident without a detector signal": func(r *contracts.IncidentRequest) {
+			r.Opening, r.ResponderReturn, r.DetectSignal = openingAlerts, returnGiveUpTo, contracts.DetectSignal_DETECT_SIGNAL_NONE
 		},
 		"withheld findings without terms": func(r *contracts.IncidentRequest) {
 			r.Findings, r.DetectorHistory = nil, nil

@@ -131,6 +131,9 @@ type ToolResponse struct {
 	MemoryCheckTimedOut bool                `json:"memory_check_timed_out,omitempty"`
 	// Finish is SDO's answer to a `finish` request.
 	Finish *FinishAnswer `json:"finish,omitempty"`
+	// NextCommands are the commands the agent-facing answer suggests next, from the incident's terms
+	// (ResponderLoop.agentAnswer); the worker prints them and adds none of its own.
+	NextCommands []string `json:"next_commands,omitempty"`
 
 	VerificationBlockers []VerificationBlocker `json:"verification_blockers,omitempty"`
 	DataEffects          []string              `json:"data_effects,omitempty"`
@@ -663,7 +666,17 @@ type toolTiming struct{ capture, refresh, persist time.Duration }
 // AgentHandle answers one of the agent's own tool requests: Handle's answer as the agent's view shows it. Handle
 // itself also serves the automatic stage and records each call for program trust, so it keeps every finding.
 func (l *ResponderLoop) AgentHandle(ctx context.Context, request ToolRequest) ToolResponse {
-	return l.view().AgentTool(l.Handle(ctx, request))
+	return l.agentAnswer(l.Handle(ctx, request))
+}
+
+// agentAnswer is a tool answer as the agent reads it: the view's edits, then the next commands the incident's
+// terms allow (agentTerms.nextCommands), so no answer points the agent at a signal the composition cannot produce.
+func (l *ResponderLoop) agentAnswer(response ToolResponse) ToolResponse {
+	response = l.view().AgentTool(response)
+	if response.Finish == nil {
+		response.NextCommands = l.agentTerms(l.Request).nextCommands(response)
+	}
+	return response
 }
 
 func (l *ResponderLoop) view() ResponderView { return l.View.resolved() }

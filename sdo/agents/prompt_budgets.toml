@@ -404,6 +404,10 @@ reason = "The symptom block is bounded to 5200 code points by the renderer (ever
 max_chars = 256
 reason = "Explicit template-placeholder cap; preserve small identities inline and spill large values through the common renderer."
 
+[template_data.responder-incident_shell-detect_instruction]
+max_chars = 256
+reason = "Where the shell guidance starts: `sdo detect` when a detector runs, else the no-detector notice (about 230 code points), rendered from the task's typed detect_signal."
+
 [template_data.responder-incident_shell-return_instruction]
 max_chars = 256
 reason = "The one sentence on when to return, rendered from the task's typed responder_return (about 200 code points at most)."

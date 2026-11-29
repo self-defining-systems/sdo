@@ -17,6 +17,12 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class DetectSignal(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    DETECT_SIGNAL_UNSPECIFIED: _ClassVar[DetectSignal]
+    DETECT_SIGNAL_LIVE: _ClassVar[DetectSignal]
+    DETECT_SIGNAL_NONE: _ClassVar[DetectSignal]
+
 class IncidentOpening(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     INCIDENT_OPENING_UNSPECIFIED: _ClassVar[IncidentOpening]
@@ -38,6 +44,9 @@ class ClosureUnconfirmedReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper
     CLOSURE_UNCONFIRMED_REASON_OBSERVER_UNAVAILABLE: _ClassVar[ClosureUnconfirmedReason]
     CLOSURE_UNCONFIRMED_REASON_EXTERNAL_COMPLETION: _ClassVar[ClosureUnconfirmedReason]
     CLOSURE_UNCONFIRMED_REASON_DATA_MAY_BE_LOST: _ClassVar[ClosureUnconfirmedReason]
+DETECT_SIGNAL_UNSPECIFIED: DetectSignal
+DETECT_SIGNAL_LIVE: DetectSignal
+DETECT_SIGNAL_NONE: DetectSignal
 INCIDENT_OPENING_UNSPECIFIED: IncidentOpening
 INCIDENT_OPENING_ALERTS: IncidentOpening
 INCIDENT_OPENING_ALERTS_WITHHELD: IncidentOpening
@@ -501,7 +510,7 @@ class ExternalIncident(_message.Message):
     def __init__(self, id: _Optional[str] = ..., namespace: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
 
 class IncidentRequest(_message.Message):
-    __slots__ = ("schema_version", "application", "namespace", "incident_id", "findings", "detector_history", "surfaced_playbooks", "relevant_outcomes", "source_commit", "deployed_commit", "repository_worktree", "repository_base_commit", "response_deadline", "cancellation_token", "repair_policy", "state_changes", "memory_snapshot", "initial_program_runs", "max_response_loops", "drift_events", "prepared_agent_task", "observation_generation", "playbook_coverage", "namespace_onboarding", "prior_stages", "compaction", "prior_response_progress", "external_message", "detected_at", "telemetry", "opening_keys", "standing_keys", "deployment_in_flight", "passing_tests", "recent_changes", "joined_keys", "investigator_brief", "page", "late_pages", "session_generation", "prior_session", "opening", "responder_return", "repository_checkout_commit")
+    __slots__ = ("schema_version", "application", "namespace", "incident_id", "findings", "detector_history", "surfaced_playbooks", "relevant_outcomes", "source_commit", "deployed_commit", "repository_worktree", "repository_base_commit", "response_deadline", "cancellation_token", "repair_policy", "state_changes", "memory_snapshot", "initial_program_runs", "max_response_loops", "drift_events", "prepared_agent_task", "observation_generation", "playbook_coverage", "namespace_onboarding", "prior_stages", "compaction", "prior_response_progress", "external_message", "detected_at", "telemetry", "opening_keys", "standing_keys", "deployment_in_flight", "passing_tests", "recent_changes", "joined_keys", "investigator_brief", "page", "late_pages", "session_generation", "prior_session", "opening", "responder_return", "repository_checkout_commit", "detect_signal")
     SCHEMA_VERSION_FIELD_NUMBER: _ClassVar[int]
     APPLICATION_FIELD_NUMBER: _ClassVar[int]
     NAMESPACE_FIELD_NUMBER: _ClassVar[int]
@@ -546,6 +555,7 @@ class IncidentRequest(_message.Message):
     OPENING_FIELD_NUMBER: _ClassVar[int]
     RESPONDER_RETURN_FIELD_NUMBER: _ClassVar[int]
     REPOSITORY_CHECKOUT_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    DETECT_SIGNAL_FIELD_NUMBER: _ClassVar[int]
     schema_version: str
     application: str
     namespace: str
@@ -590,7 +600,8 @@ class IncidentRequest(_message.Message):
     opening: IncidentOpening
     responder_return: ResponderReturn
     repository_checkout_commit: str
-    def __init__(self, schema_version: _Optional[str] = ..., application: _Optional[str] = ..., namespace: _Optional[str] = ..., incident_id: _Optional[str] = ..., findings: _Optional[_Iterable[_Union[Finding, _Mapping]]] = ..., detector_history: _Optional[_Iterable[_Union[DetectorEvaluation, _Mapping]]] = ..., surfaced_playbooks: _Optional[_Iterable[_Union[SurfacedPlaybook, _Mapping]]] = ..., relevant_outcomes: _Optional[_Iterable[_Union[PriorOutcomeEvidence, _Mapping]]] = ..., source_commit: _Optional[str] = ..., deployed_commit: _Optional[str] = ..., repository_worktree: _Optional[str] = ..., repository_base_commit: _Optional[str] = ..., response_deadline: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., cancellation_token: _Optional[str] = ..., repair_policy: _Optional[str] = ..., state_changes: _Optional[_Union[StateChanges, _Mapping]] = ..., memory_snapshot: _Optional[_Union[OperationalMemorySnapshot, _Mapping]] = ..., initial_program_runs: _Optional[_Iterable[_Union[_program_pb2.ProgramRun, _Mapping]]] = ..., max_response_loops: _Optional[int] = ..., drift_events: _Optional[_Iterable[_Union[DriftEvent, _Mapping]]] = ..., prepared_agent_task: _Optional[str] = ..., observation_generation: _Optional[str] = ..., playbook_coverage: _Optional[_Union[_program_pb2.PlaybookCoverage, _Mapping]] = ..., namespace_onboarding: _Optional[_Union[NamespaceOnboarding, _Mapping]] = ..., prior_stages: _Optional[_Iterable[_Union[StageReport, _Mapping]]] = ..., compaction: _Optional[_Iterable[str]] = ..., prior_response_progress: _Optional[_Iterable[_Union[ResponseProgress, _Mapping]]] = ..., external_message: _Optional[str] = ..., detected_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryContext, _Mapping]] = ..., opening_keys: _Optional[_Iterable[str]] = ..., standing_keys: _Optional[_Iterable[str]] = ..., deployment_in_flight: _Optional[bool] = ..., passing_tests: _Optional[_Iterable[str]] = ..., recent_changes: _Optional[_Iterable[str]] = ..., joined_keys: _Optional[_Iterable[str]] = ..., investigator_brief: _Optional[str] = ..., page: _Optional[str] = ..., late_pages: _Optional[_Iterable[_Union[LatePage, _Mapping]]] = ..., session_generation: _Optional[int] = ..., prior_session: _Optional[str] = ..., opening: _Optional[_Union[IncidentOpening, str]] = ..., responder_return: _Optional[_Union[ResponderReturn, str]] = ..., repository_checkout_commit: _Optional[str] = ...) -> None: ...
+    detect_signal: DetectSignal
+    def __init__(self, schema_version: _Optional[str] = ..., application: _Optional[str] = ..., namespace: _Optional[str] = ..., incident_id: _Optional[str] = ..., findings: _Optional[_Iterable[_Union[Finding, _Mapping]]] = ..., detector_history: _Optional[_Iterable[_Union[DetectorEvaluation, _Mapping]]] = ..., surfaced_playbooks: _Optional[_Iterable[_Union[SurfacedPlaybook, _Mapping]]] = ..., relevant_outcomes: _Optional[_Iterable[_Union[PriorOutcomeEvidence, _Mapping]]] = ..., source_commit: _Optional[str] = ..., deployed_commit: _Optional[str] = ..., repository_worktree: _Optional[str] = ..., repository_base_commit: _Optional[str] = ..., response_deadline: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., cancellation_token: _Optional[str] = ..., repair_policy: _Optional[str] = ..., state_changes: _Optional[_Union[StateChanges, _Mapping]] = ..., memory_snapshot: _Optional[_Union[OperationalMemorySnapshot, _Mapping]] = ..., initial_program_runs: _Optional[_Iterable[_Union[_program_pb2.ProgramRun, _Mapping]]] = ..., max_response_loops: _Optional[int] = ..., drift_events: _Optional[_Iterable[_Union[DriftEvent, _Mapping]]] = ..., prepared_agent_task: _Optional[str] = ..., observation_generation: _Optional[str] = ..., playbook_coverage: _Optional[_Union[_program_pb2.PlaybookCoverage, _Mapping]] = ..., namespace_onboarding: _Optional[_Union[NamespaceOnboarding, _Mapping]] = ..., prior_stages: _Optional[_Iterable[_Union[StageReport, _Mapping]]] = ..., compaction: _Optional[_Iterable[str]] = ..., prior_response_progress: _Optional[_Iterable[_Union[ResponseProgress, _Mapping]]] = ..., external_message: _Optional[str] = ..., detected_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryContext, _Mapping]] = ..., opening_keys: _Optional[_Iterable[str]] = ..., standing_keys: _Optional[_Iterable[str]] = ..., deployment_in_flight: _Optional[bool] = ..., passing_tests: _Optional[_Iterable[str]] = ..., recent_changes: _Optional[_Iterable[str]] = ..., joined_keys: _Optional[_Iterable[str]] = ..., investigator_brief: _Optional[str] = ..., page: _Optional[str] = ..., late_pages: _Optional[_Iterable[_Union[LatePage, _Mapping]]] = ..., session_generation: _Optional[int] = ..., prior_session: _Optional[str] = ..., opening: _Optional[_Union[IncidentOpening, str]] = ..., responder_return: _Optional[_Union[ResponderReturn, str]] = ..., repository_checkout_commit: _Optional[str] = ..., detect_signal: _Optional[_Union[DetectSignal, str]] = ...) -> None: ...
 
 class LatePage(_message.Message):
     __slots__ = ("key", "paged_at")

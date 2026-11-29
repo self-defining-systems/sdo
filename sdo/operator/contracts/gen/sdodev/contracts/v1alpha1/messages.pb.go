@@ -40,6 +40,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// DetectSignal is whether any detector reading can reach the responder.
+type DetectSignal int32
+
+const (
+	DetectSignal_DETECT_SIGNAL_UNSPECIFIED DetectSignal = 0
+	// Detectors run: `sdo detect` reads them and `sdo detect --wait` returns
+	// on a change's effect or recovery.
+	DetectSignal_DETECT_SIGNAL_LIVE DetectSignal = 1
+	// No detector runs (mode external without external_clues): no detector
+	// reading or recovery signal will come; the responder verifies its fix with
+	// live reads and returns.
+	DetectSignal_DETECT_SIGNAL_NONE DetectSignal = 2
+)
+
+// Enum value maps for DetectSignal.
+var (
+	DetectSignal_name = map[int32]string{
+		0: "DETECT_SIGNAL_UNSPECIFIED",
+		1: "DETECT_SIGNAL_LIVE",
+		2: "DETECT_SIGNAL_NONE",
+	}
+	DetectSignal_value = map[string]int32{
+		"DETECT_SIGNAL_UNSPECIFIED": 0,
+		"DETECT_SIGNAL_LIVE":        1,
+		"DETECT_SIGNAL_NONE":        2,
+	}
+)
+
+func (x DetectSignal) Enum() *DetectSignal {
+	p := new(DetectSignal)
+	*p = x
+	return p
+}
+
+func (x DetectSignal) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DetectSignal) Descriptor() protoreflect.EnumDescriptor {
+	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[0].Descriptor()
+}
+
+func (DetectSignal) Type() protoreflect.EnumType {
+	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[0]
+}
+
+func (x DetectSignal) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DetectSignal.Descriptor instead.
+func (DetectSignal) EnumDescriptor() ([]byte, []int) {
+	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP(), []int{0}
+}
+
 // IncidentOpening is how an incident opened, in the terms the responder is told.
 type IncidentOpening int32
 
@@ -87,11 +142,11 @@ func (x IncidentOpening) String() string {
 }
 
 func (IncidentOpening) Descriptor() protoreflect.EnumDescriptor {
-	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[0].Descriptor()
+	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[1].Descriptor()
 }
 
 func (IncidentOpening) Type() protoreflect.EnumType {
-	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[0]
+	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[1]
 }
 
 func (x IncidentOpening) Number() protoreflect.EnumNumber {
@@ -100,7 +155,7 @@ func (x IncidentOpening) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IncidentOpening.Descriptor instead.
 func (IncidentOpening) EnumDescriptor() ([]byte, []int) {
-	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP(), []int{0}
+	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP(), []int{1}
 }
 
 // ResponderReturn is when the responder's return matters.
@@ -142,11 +197,11 @@ func (x ResponderReturn) String() string {
 }
 
 func (ResponderReturn) Descriptor() protoreflect.EnumDescriptor {
-	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[1].Descriptor()
+	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[2].Descriptor()
 }
 
 func (ResponderReturn) Type() protoreflect.EnumType {
-	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[1]
+	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[2]
 }
 
 func (x ResponderReturn) Number() protoreflect.EnumNumber {
@@ -155,7 +210,7 @@ func (x ResponderReturn) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ResponderReturn.Descriptor instead.
 func (ResponderReturn) EnumDescriptor() ([]byte, []int) {
-	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP(), []int{1}
+	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP(), []int{2}
 }
 
 // ClosureUnconfirmedReason explains why a verified closure was committed
@@ -204,11 +259,11 @@ func (x ClosureUnconfirmedReason) String() string {
 }
 
 func (ClosureUnconfirmedReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[2].Descriptor()
+	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[3].Descriptor()
 }
 
 func (ClosureUnconfirmedReason) Type() protoreflect.EnumType {
-	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[2]
+	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[3]
 }
 
 func (x ClosureUnconfirmedReason) Number() protoreflect.EnumNumber {
@@ -217,7 +272,7 @@ func (x ClosureUnconfirmedReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ClosureUnconfirmedReason.Descriptor instead.
 func (ClosureUnconfirmedReason) EnumDescriptor() ([]byte, []int) {
-	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP(), []int{2}
+	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP(), []int{3}
 }
 
 type HandoffState_RepairState int32
@@ -251,11 +306,11 @@ func (x HandoffState_RepairState) String() string {
 }
 
 func (HandoffState_RepairState) Descriptor() protoreflect.EnumDescriptor {
-	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[3].Descriptor()
+	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[4].Descriptor()
 }
 
 func (HandoffState_RepairState) Type() protoreflect.EnumType {
-	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[3]
+	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[4]
 }
 
 func (x HandoffState_RepairState) Number() protoreflect.EnumNumber {
@@ -305,11 +360,11 @@ func (x HandoffState_PostApplyDiagnose) String() string {
 }
 
 func (HandoffState_PostApplyDiagnose) Descriptor() protoreflect.EnumDescriptor {
-	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[4].Descriptor()
+	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[5].Descriptor()
 }
 
 func (HandoffState_PostApplyDiagnose) Type() protoreflect.EnumType {
-	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[4]
+	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[5]
 }
 
 func (x HandoffState_PostApplyDiagnose) Number() protoreflect.EnumNumber {
@@ -367,11 +422,11 @@ func (x HandoffState_ResidualClass) String() string {
 }
 
 func (HandoffState_ResidualClass) Descriptor() protoreflect.EnumDescriptor {
-	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[5].Descriptor()
+	return file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[6].Descriptor()
 }
 
 func (HandoffState_ResidualClass) Type() protoreflect.EnumType {
-	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[5]
+	return &file_sdodev_contracts_v1alpha1_messages_proto_enumTypes[6]
 }
 
 func (x HandoffState_ResidualClass) Number() protoreflect.EnumNumber {
@@ -2842,8 +2897,12 @@ type IncidentRequest struct {
 	// repository_checkout_commit is the commit the incident checkout's HEAD is at when the checkout is isolated (not at
 	// repository_base_commit); empty when it is at repository_base_commit.
 	RepositoryCheckoutCommit string `protobuf:"bytes,50,opt,name=repository_checkout_commit,json=repositoryCheckoutCommit,proto3" json:"repository_checkout_commit,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Go-owned: whether `sdo detect` can show the responder a detector signal
+	// (a change's effect, recovery), chosen by the composition. Unspecified
+	// exactly when opening is.
+	DetectSignal  DetectSignal `protobuf:"varint,51,opt,name=detect_signal,json=detectSignal,proto3,enum=sdodev.contracts.v1alpha1.DetectSignal" json:"detect_signal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IncidentRequest) Reset() {
@@ -3182,6 +3241,13 @@ func (x *IncidentRequest) GetRepositoryCheckoutCommit() string {
 		return x.RepositoryCheckoutCommit
 	}
 	return ""
+}
+
+func (x *IncidentRequest) GetDetectSignal() DetectSignal {
+	if x != nil {
+		return x.DetectSignal
+	}
+	return DetectSignal_DETECT_SIGNAL_UNSPECIFIED
 }
 
 // LatePage is one late user-facing failure paged on an open incident.
@@ -5963,7 +6029,7 @@ const file_sdodev_contracts_v1alpha1_messages_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x02id\x12%\n" +
 	"\tnamespace\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12$\n" +
 	"\amessage\x18\x03 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80 R\amessage\"\xbc\x1e\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80 R\amessage\"\xf8 \n" +
 	"\x0fIncidentRequest\x12>\n" +
 	"\x0eschema_version\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\n" +
 	"\x10sdo.dev/v1alpha1R\rschemaVersion\x12)\n" +
@@ -6017,9 +6083,11 @@ const file_sdodev_contracts_v1alpha1_messages_proto_rawDesc = "" +
 	"\rprior_session\x18/ \x01(\tB\b\xbaH\x05r\x03\x18\x80 R\fpriorSession\x12N\n" +
 	"\aopening\x180 \x01(\x0e2*.sdodev.contracts.v1alpha1.IncidentOpeningB\b\xbaH\x05\x82\x01\x02\x10\x01R\aopening\x12_\n" +
 	"\x10responder_return\x181 \x01(\x0e2*.sdodev.contracts.v1alpha1.ResponderReturnB\b\xbaH\x05\x82\x01\x02\x10\x01R\x0fresponderReturn\x12<\n" +
-	"\x1arepository_checkout_commit\x182 \x01(\tR\x18repositoryCheckoutCommit:\xcb\a\xbaH\xc7\a\x1a\xc2\x03\n" +
+	"\x1arepository_checkout_commit\x182 \x01(\tR\x18repositoryCheckoutCommit\x12V\n" +
+	"\rdetect_signal\x183 \x01(\x0e2'.sdodev.contracts.v1alpha1.DetectSignalB\b\xbaH\x05\x82\x01\x02\x10\x01R\fdetectSignal:\xaf\t\xbaH\xab\t\x1a\xc2\x03\n" +
 	"\x10incident.trigger\x12\x96\x01detected incidents require findings and history unless a page opened them or SDO withholds its findings; external incidents carry no detector evidence\x1a\x94\x02this.external_message == '' ? ((size(this.findings) > 0 && size(this.detector_history) > 0) || this.page != '' || this.opening == 2) : (this.page == '' && size(this.findings) == 0 && size(this.detector_history) == 0 && size(this.drift_events) == 0 && !has(this.state_changes))\x1a\xff\x03\n" +
-	"\x10incident.opening\x12\xe4\x01opening and responder_return are set together; an external alert opens only an external incident, a page opening carries its page, and the return waits for the fix exactly when a page or an external alert is part of the incident\x1a\x83\x02this.opening == 0 ? this.responder_return == 0 : (this.responder_return != 0 && (this.opening == 4) == (this.external_message != '') && (this.opening != 3 || this.page != '') && (this.responder_return == 2) == (this.external_message != '' || this.page != ''))J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x13\x10\x14J\x04\b\x18\x10\x19J\x04\b \x10!J\x04\b!\x10\"R\x19architecture_summary_pathR\x15health_objective_pathR\tfollow_upR\x18disabled_setup_detectorsR\x0emetrics_source\"d\n" +
+	"\x10incident.opening\x12\xe4\x01opening and responder_return are set together; an external alert opens only an external incident, a page opening carries its page, and the return waits for the fix exactly when a page or an external alert is part of the incident\x1a\x83\x02this.opening == 0 ? this.responder_return == 0 : (this.responder_return != 0 && (this.opening == 4) == (this.external_message != '') && (this.opening != 3 || this.page != '') && (this.responder_return == 2) == (this.external_message != '' || this.page != ''))\x1a\xe1\x01\n" +
+	"\x16incident.detect_signal\x12cdetect_signal is set exactly with opening, and only an external incident can lack a detector signal\x1ab(this.opening == 0) == (this.detect_signal == 0) && (this.detect_signal != 2 || this.opening == 4)J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x13\x10\x14J\x04\b\x18\x10\x19J\x04\b \x10!J\x04\b!\x10\"R\x19architecture_summary_pathR\x15health_objective_pathR\tfollow_upR\x18disabled_setup_detectorsR\x0emetrics_source\"d\n" +
 	"\bLatePage\x12\x19\n" +
 	"\x03key\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03key\x12=\n" +
 	"\bpaged_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampB\x06\xbaH\x03\xc8\x01\x01R\apagedAt\"\xb8\x02\n" +
@@ -6327,7 +6395,11 @@ const file_sdodev_contracts_v1alpha1_messages_proto_rawDesc = "" +
 	"\x17StatePersistenceFailure\x128\n" +
 	"\x06reason\x18\x01 \x01(\tB \xbaH\x1dr\x1b\n" +
 	"\x19state_persistence_invalidR\x06reason\x12\x1f\n" +
-	"\x06detail\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06detail*\xb0\x01\n" +
+	"\x06detail\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06detail*]\n" +
+	"\fDetectSignal\x12\x1d\n" +
+	"\x19DETECT_SIGNAL_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12DETECT_SIGNAL_LIVE\x10\x01\x12\x16\n" +
+	"\x12DETECT_SIGNAL_NONE\x10\x02*\xb0\x01\n" +
 	"\x0fIncidentOpening\x12 \n" +
 	"\x1cINCIDENT_OPENING_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17INCIDENT_OPENING_ALERTS\x10\x01\x12$\n" +
@@ -6358,238 +6430,240 @@ func file_sdodev_contracts_v1alpha1_messages_proto_rawDescGZIP() []byte {
 	return file_sdodev_contracts_v1alpha1_messages_proto_rawDescData
 }
 
-var file_sdodev_contracts_v1alpha1_messages_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_sdodev_contracts_v1alpha1_messages_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
 var file_sdodev_contracts_v1alpha1_messages_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
 var file_sdodev_contracts_v1alpha1_messages_proto_goTypes = []any{
-	(IncidentOpening)(0),                 // 0: sdodev.contracts.v1alpha1.IncidentOpening
-	(ResponderReturn)(0),                 // 1: sdodev.contracts.v1alpha1.ResponderReturn
-	(ClosureUnconfirmedReason)(0),        // 2: sdodev.contracts.v1alpha1.ClosureUnconfirmedReason
-	(HandoffState_RepairState)(0),        // 3: sdodev.contracts.v1alpha1.HandoffState.RepairState
-	(HandoffState_PostApplyDiagnose)(0),  // 4: sdodev.contracts.v1alpha1.HandoffState.PostApplyDiagnose
-	(HandoffState_ResidualClass)(0),      // 5: sdodev.contracts.v1alpha1.HandoffState.ResidualClass
-	(*Finding)(nil),                      // 6: sdodev.contracts.v1alpha1.Finding
-	(*DriftField)(nil),                   // 7: sdodev.contracts.v1alpha1.DriftField
-	(*DriftEvent)(nil),                   // 8: sdodev.contracts.v1alpha1.DriftEvent
-	(*DriftEvidence)(nil),                // 9: sdodev.contracts.v1alpha1.DriftEvidence
-	(*DetectorEvaluation)(nil),           // 10: sdodev.contracts.v1alpha1.DetectorEvaluation
-	(*SurfacedPlaybook)(nil),             // 11: sdodev.contracts.v1alpha1.SurfacedPlaybook
-	(*PriorOutcomeEvidence)(nil),         // 12: sdodev.contracts.v1alpha1.PriorOutcomeEvidence
-	(*StateFieldChange)(nil),             // 13: sdodev.contracts.v1alpha1.StateFieldChange
-	(*StateChange)(nil),                  // 14: sdodev.contracts.v1alpha1.StateChange
-	(*StateChanges)(nil),                 // 15: sdodev.contracts.v1alpha1.StateChanges
-	(*MemoryWatch)(nil),                  // 16: sdodev.contracts.v1alpha1.MemoryWatch
-	(*MemoryDetector)(nil),               // 17: sdodev.contracts.v1alpha1.MemoryDetector
-	(*MemoryScript)(nil),                 // 18: sdodev.contracts.v1alpha1.MemoryScript
-	(*MemoryPlaybook)(nil),               // 19: sdodev.contracts.v1alpha1.MemoryPlaybook
-	(*OperationalMemorySnapshot)(nil),    // 20: sdodev.contracts.v1alpha1.OperationalMemorySnapshot
-	(*EarlierAttempt)(nil),               // 21: sdodev.contracts.v1alpha1.EarlierAttempt
-	(*ProposedGoSource)(nil),             // 22: sdodev.contracts.v1alpha1.ProposedGoSource
-	(*ProposedDetector)(nil),             // 23: sdodev.contracts.v1alpha1.ProposedDetector
-	(*ProposedPlaybook)(nil),             // 24: sdodev.contracts.v1alpha1.ProposedPlaybook
-	(*ProposedTrafficGenerator)(nil),     // 25: sdodev.contracts.v1alpha1.ProposedTrafficGenerator
-	(*OperationalArtifactProposal)(nil),  // 26: sdodev.contracts.v1alpha1.OperationalArtifactProposal
-	(*TelemetryContext)(nil),             // 27: sdodev.contracts.v1alpha1.TelemetryContext
-	(*TelemetryRecipe)(nil),              // 28: sdodev.contracts.v1alpha1.TelemetryRecipe
-	(*TelemetrySource)(nil),              // 29: sdodev.contracts.v1alpha1.TelemetrySource
-	(*TelemetryPublish)(nil),             // 30: sdodev.contracts.v1alpha1.TelemetryPublish
-	(*SetupNoisyDetector)(nil),           // 31: sdodev.contracts.v1alpha1.SetupNoisyDetector
-	(*NamespaceOnboarding)(nil),          // 32: sdodev.contracts.v1alpha1.NamespaceOnboarding
-	(*InstallEnvironmentObject)(nil),     // 33: sdodev.contracts.v1alpha1.InstallEnvironmentObject
-	(*ExternalIncident)(nil),             // 34: sdodev.contracts.v1alpha1.ExternalIncident
-	(*IncidentRequest)(nil),              // 35: sdodev.contracts.v1alpha1.IncidentRequest
-	(*LatePage)(nil),                     // 36: sdodev.contracts.v1alpha1.LatePage
-	(*ResponseProgress)(nil),             // 37: sdodev.contracts.v1alpha1.ResponseProgress
-	(*RootCauseEvidence)(nil),            // 38: sdodev.contracts.v1alpha1.RootCauseEvidence
-	(*ConfirmedRootCause)(nil),           // 39: sdodev.contracts.v1alpha1.ConfirmedRootCause
-	(*AppliedPlaybook)(nil),              // 40: sdodev.contracts.v1alpha1.AppliedPlaybook
-	(*VerificationEvidence)(nil),         // 41: sdodev.contracts.v1alpha1.VerificationEvidence
-	(*UsageMetrics)(nil),                 // 42: sdodev.contracts.v1alpha1.UsageMetrics
-	(*TimingMetrics)(nil),                // 43: sdodev.contracts.v1alpha1.TimingMetrics
-	(*RepairActionReceipt)(nil),          // 44: sdodev.contracts.v1alpha1.RepairActionReceipt
-	(*ResourceOwners)(nil),               // 45: sdodev.contracts.v1alpha1.ResourceOwners
-	(*IncidentResult)(nil),               // 46: sdodev.contracts.v1alpha1.IncidentResult
-	(*AgentChange)(nil),                  // 47: sdodev.contracts.v1alpha1.AgentChange
-	(*IncidentFinding)(nil),              // 48: sdodev.contracts.v1alpha1.IncidentFinding
-	(*IncidentView)(nil),                 // 49: sdodev.contracts.v1alpha1.IncidentView
-	(*DetectorTimelineEntry)(nil),        // 50: sdodev.contracts.v1alpha1.DetectorTimelineEntry
-	(*IncidentClosure)(nil),              // 51: sdodev.contracts.v1alpha1.IncidentClosure
-	(*RecoveryVerification)(nil),         // 52: sdodev.contracts.v1alpha1.RecoveryVerification
-	(*WriteSettlement)(nil),              // 53: sdodev.contracts.v1alpha1.WriteSettlement
-	(*StageReport)(nil),                  // 54: sdodev.contracts.v1alpha1.StageReport
-	(*HandoffState)(nil),                 // 55: sdodev.contracts.v1alpha1.HandoffState
-	(*StageMitigation)(nil),              // 56: sdodev.contracts.v1alpha1.StageMitigation
-	(*DriftReprompt)(nil),                // 57: sdodev.contracts.v1alpha1.DriftReprompt
-	(*StatePersistenceFailure)(nil),      // 58: sdodev.contracts.v1alpha1.StatePersistenceFailure
-	nil,                                  // 59: sdodev.contracts.v1alpha1.Finding.ParameterBindingsEntry
-	nil,                                  // 60: sdodev.contracts.v1alpha1.SurfacedPlaybook.ParameterBindingsEntry
-	nil,                                  // 61: sdodev.contracts.v1alpha1.AppliedPlaybook.ParameterBindingsEntry
-	nil,                                  // 62: sdodev.contracts.v1alpha1.DetectorTimelineEntry.ParameterBindingsEntry
-	(*HandoffState_ResidualFinding)(nil), // 63: sdodev.contracts.v1alpha1.HandoffState.ResidualFinding
-	(*ObjectRef)(nil),                    // 64: sdodev.contracts.v1alpha1.ObjectRef
-	(*structpb.Struct)(nil),              // 65: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),        // 66: google.protobuf.Timestamp
-	(*CodePathConfig)(nil),               // 67: sdodev.contracts.v1alpha1.CodePathConfig
-	(*TrafficWorkload)(nil),              // 68: sdodev.contracts.v1alpha1.TrafficWorkload
-	(*ProgramRun)(nil),                   // 69: sdodev.contracts.v1alpha1.ProgramRun
-	(*PlaybookCoverage)(nil),             // 70: sdodev.contracts.v1alpha1.PlaybookCoverage
-	(*RolloutPending)(nil),               // 71: sdodev.contracts.v1alpha1.RolloutPending
-	(*ProgramToolCall)(nil),              // 72: sdodev.contracts.v1alpha1.ProgramToolCall
-	(*PlanApplication)(nil),              // 73: sdodev.contracts.v1alpha1.PlanApplication
-	(*durationpb.Duration)(nil),          // 74: google.protobuf.Duration
-	(*RecoveryWait)(nil),                 // 75: sdodev.contracts.v1alpha1.RecoveryWait
-	(*PlaybookVerdict)(nil),              // 76: sdodev.contracts.v1alpha1.PlaybookVerdict
-	(*Binding)(nil),                      // 77: sdodev.contracts.v1alpha1.Binding
+	(DetectSignal)(0),                    // 0: sdodev.contracts.v1alpha1.DetectSignal
+	(IncidentOpening)(0),                 // 1: sdodev.contracts.v1alpha1.IncidentOpening
+	(ResponderReturn)(0),                 // 2: sdodev.contracts.v1alpha1.ResponderReturn
+	(ClosureUnconfirmedReason)(0),        // 3: sdodev.contracts.v1alpha1.ClosureUnconfirmedReason
+	(HandoffState_RepairState)(0),        // 4: sdodev.contracts.v1alpha1.HandoffState.RepairState
+	(HandoffState_PostApplyDiagnose)(0),  // 5: sdodev.contracts.v1alpha1.HandoffState.PostApplyDiagnose
+	(HandoffState_ResidualClass)(0),      // 6: sdodev.contracts.v1alpha1.HandoffState.ResidualClass
+	(*Finding)(nil),                      // 7: sdodev.contracts.v1alpha1.Finding
+	(*DriftField)(nil),                   // 8: sdodev.contracts.v1alpha1.DriftField
+	(*DriftEvent)(nil),                   // 9: sdodev.contracts.v1alpha1.DriftEvent
+	(*DriftEvidence)(nil),                // 10: sdodev.contracts.v1alpha1.DriftEvidence
+	(*DetectorEvaluation)(nil),           // 11: sdodev.contracts.v1alpha1.DetectorEvaluation
+	(*SurfacedPlaybook)(nil),             // 12: sdodev.contracts.v1alpha1.SurfacedPlaybook
+	(*PriorOutcomeEvidence)(nil),         // 13: sdodev.contracts.v1alpha1.PriorOutcomeEvidence
+	(*StateFieldChange)(nil),             // 14: sdodev.contracts.v1alpha1.StateFieldChange
+	(*StateChange)(nil),                  // 15: sdodev.contracts.v1alpha1.StateChange
+	(*StateChanges)(nil),                 // 16: sdodev.contracts.v1alpha1.StateChanges
+	(*MemoryWatch)(nil),                  // 17: sdodev.contracts.v1alpha1.MemoryWatch
+	(*MemoryDetector)(nil),               // 18: sdodev.contracts.v1alpha1.MemoryDetector
+	(*MemoryScript)(nil),                 // 19: sdodev.contracts.v1alpha1.MemoryScript
+	(*MemoryPlaybook)(nil),               // 20: sdodev.contracts.v1alpha1.MemoryPlaybook
+	(*OperationalMemorySnapshot)(nil),    // 21: sdodev.contracts.v1alpha1.OperationalMemorySnapshot
+	(*EarlierAttempt)(nil),               // 22: sdodev.contracts.v1alpha1.EarlierAttempt
+	(*ProposedGoSource)(nil),             // 23: sdodev.contracts.v1alpha1.ProposedGoSource
+	(*ProposedDetector)(nil),             // 24: sdodev.contracts.v1alpha1.ProposedDetector
+	(*ProposedPlaybook)(nil),             // 25: sdodev.contracts.v1alpha1.ProposedPlaybook
+	(*ProposedTrafficGenerator)(nil),     // 26: sdodev.contracts.v1alpha1.ProposedTrafficGenerator
+	(*OperationalArtifactProposal)(nil),  // 27: sdodev.contracts.v1alpha1.OperationalArtifactProposal
+	(*TelemetryContext)(nil),             // 28: sdodev.contracts.v1alpha1.TelemetryContext
+	(*TelemetryRecipe)(nil),              // 29: sdodev.contracts.v1alpha1.TelemetryRecipe
+	(*TelemetrySource)(nil),              // 30: sdodev.contracts.v1alpha1.TelemetrySource
+	(*TelemetryPublish)(nil),             // 31: sdodev.contracts.v1alpha1.TelemetryPublish
+	(*SetupNoisyDetector)(nil),           // 32: sdodev.contracts.v1alpha1.SetupNoisyDetector
+	(*NamespaceOnboarding)(nil),          // 33: sdodev.contracts.v1alpha1.NamespaceOnboarding
+	(*InstallEnvironmentObject)(nil),     // 34: sdodev.contracts.v1alpha1.InstallEnvironmentObject
+	(*ExternalIncident)(nil),             // 35: sdodev.contracts.v1alpha1.ExternalIncident
+	(*IncidentRequest)(nil),              // 36: sdodev.contracts.v1alpha1.IncidentRequest
+	(*LatePage)(nil),                     // 37: sdodev.contracts.v1alpha1.LatePage
+	(*ResponseProgress)(nil),             // 38: sdodev.contracts.v1alpha1.ResponseProgress
+	(*RootCauseEvidence)(nil),            // 39: sdodev.contracts.v1alpha1.RootCauseEvidence
+	(*ConfirmedRootCause)(nil),           // 40: sdodev.contracts.v1alpha1.ConfirmedRootCause
+	(*AppliedPlaybook)(nil),              // 41: sdodev.contracts.v1alpha1.AppliedPlaybook
+	(*VerificationEvidence)(nil),         // 42: sdodev.contracts.v1alpha1.VerificationEvidence
+	(*UsageMetrics)(nil),                 // 43: sdodev.contracts.v1alpha1.UsageMetrics
+	(*TimingMetrics)(nil),                // 44: sdodev.contracts.v1alpha1.TimingMetrics
+	(*RepairActionReceipt)(nil),          // 45: sdodev.contracts.v1alpha1.RepairActionReceipt
+	(*ResourceOwners)(nil),               // 46: sdodev.contracts.v1alpha1.ResourceOwners
+	(*IncidentResult)(nil),               // 47: sdodev.contracts.v1alpha1.IncidentResult
+	(*AgentChange)(nil),                  // 48: sdodev.contracts.v1alpha1.AgentChange
+	(*IncidentFinding)(nil),              // 49: sdodev.contracts.v1alpha1.IncidentFinding
+	(*IncidentView)(nil),                 // 50: sdodev.contracts.v1alpha1.IncidentView
+	(*DetectorTimelineEntry)(nil),        // 51: sdodev.contracts.v1alpha1.DetectorTimelineEntry
+	(*IncidentClosure)(nil),              // 52: sdodev.contracts.v1alpha1.IncidentClosure
+	(*RecoveryVerification)(nil),         // 53: sdodev.contracts.v1alpha1.RecoveryVerification
+	(*WriteSettlement)(nil),              // 54: sdodev.contracts.v1alpha1.WriteSettlement
+	(*StageReport)(nil),                  // 55: sdodev.contracts.v1alpha1.StageReport
+	(*HandoffState)(nil),                 // 56: sdodev.contracts.v1alpha1.HandoffState
+	(*StageMitigation)(nil),              // 57: sdodev.contracts.v1alpha1.StageMitigation
+	(*DriftReprompt)(nil),                // 58: sdodev.contracts.v1alpha1.DriftReprompt
+	(*StatePersistenceFailure)(nil),      // 59: sdodev.contracts.v1alpha1.StatePersistenceFailure
+	nil,                                  // 60: sdodev.contracts.v1alpha1.Finding.ParameterBindingsEntry
+	nil,                                  // 61: sdodev.contracts.v1alpha1.SurfacedPlaybook.ParameterBindingsEntry
+	nil,                                  // 62: sdodev.contracts.v1alpha1.AppliedPlaybook.ParameterBindingsEntry
+	nil,                                  // 63: sdodev.contracts.v1alpha1.DetectorTimelineEntry.ParameterBindingsEntry
+	(*HandoffState_ResidualFinding)(nil), // 64: sdodev.contracts.v1alpha1.HandoffState.ResidualFinding
+	(*ObjectRef)(nil),                    // 65: sdodev.contracts.v1alpha1.ObjectRef
+	(*structpb.Struct)(nil),              // 66: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),        // 67: google.protobuf.Timestamp
+	(*CodePathConfig)(nil),               // 68: sdodev.contracts.v1alpha1.CodePathConfig
+	(*TrafficWorkload)(nil),              // 69: sdodev.contracts.v1alpha1.TrafficWorkload
+	(*ProgramRun)(nil),                   // 70: sdodev.contracts.v1alpha1.ProgramRun
+	(*PlaybookCoverage)(nil),             // 71: sdodev.contracts.v1alpha1.PlaybookCoverage
+	(*RolloutPending)(nil),               // 72: sdodev.contracts.v1alpha1.RolloutPending
+	(*ProgramToolCall)(nil),              // 73: sdodev.contracts.v1alpha1.ProgramToolCall
+	(*PlanApplication)(nil),              // 74: sdodev.contracts.v1alpha1.PlanApplication
+	(*durationpb.Duration)(nil),          // 75: google.protobuf.Duration
+	(*RecoveryWait)(nil),                 // 76: sdodev.contracts.v1alpha1.RecoveryWait
+	(*PlaybookVerdict)(nil),              // 77: sdodev.contracts.v1alpha1.PlaybookVerdict
+	(*Binding)(nil),                      // 78: sdodev.contracts.v1alpha1.Binding
 }
 var file_sdodev_contracts_v1alpha1_messages_proto_depIdxs = []int32{
-	64,  // 0: sdodev.contracts.v1alpha1.Finding.primary_resource:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	64,  // 1: sdodev.contracts.v1alpha1.Finding.related_resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	59,  // 2: sdodev.contracts.v1alpha1.Finding.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.Finding.ParameterBindingsEntry
-	65,  // 3: sdodev.contracts.v1alpha1.Finding.metadata:type_name -> google.protobuf.Struct
-	64,  // 4: sdodev.contracts.v1alpha1.DriftEvent.ref:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	7,   // 5: sdodev.contracts.v1alpha1.DriftEvent.fields:type_name -> sdodev.contracts.v1alpha1.DriftField
-	66,  // 6: sdodev.contracts.v1alpha1.DriftEvent.observed_at:type_name -> google.protobuf.Timestamp
-	66,  // 7: sdodev.contracts.v1alpha1.DriftEvent.manager_at:type_name -> google.protobuf.Timestamp
-	9,   // 8: sdodev.contracts.v1alpha1.DriftEvent.investigation_evidence:type_name -> sdodev.contracts.v1alpha1.DriftEvidence
-	66,  // 9: sdodev.contracts.v1alpha1.DriftEvent.healthy_content_since:type_name -> google.protobuf.Timestamp
-	66,  // 10: sdodev.contracts.v1alpha1.DetectorEvaluation.evaluated_at:type_name -> google.protobuf.Timestamp
-	60,  // 11: sdodev.contracts.v1alpha1.SurfacedPlaybook.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.SurfacedPlaybook.ParameterBindingsEntry
-	13,  // 12: sdodev.contracts.v1alpha1.StateChange.fields:type_name -> sdodev.contracts.v1alpha1.StateFieldChange
-	66,  // 13: sdodev.contracts.v1alpha1.StateChanges.baseline_at:type_name -> google.protobuf.Timestamp
-	66,  // 14: sdodev.contracts.v1alpha1.StateChanges.observed_at:type_name -> google.protobuf.Timestamp
-	14,  // 15: sdodev.contracts.v1alpha1.StateChanges.changes:type_name -> sdodev.contracts.v1alpha1.StateChange
-	16,  // 16: sdodev.contracts.v1alpha1.MemoryDetector.watches:type_name -> sdodev.contracts.v1alpha1.MemoryWatch
-	18,  // 17: sdodev.contracts.v1alpha1.MemoryPlaybook.scripts:type_name -> sdodev.contracts.v1alpha1.MemoryScript
-	67,  // 18: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.code_path:type_name -> sdodev.contracts.v1alpha1.CodePathConfig
-	17,  // 19: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.detectors:type_name -> sdodev.contracts.v1alpha1.MemoryDetector
-	19,  // 20: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.playbooks:type_name -> sdodev.contracts.v1alpha1.MemoryPlaybook
-	21,  // 21: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.earlier_attempts:type_name -> sdodev.contracts.v1alpha1.EarlierAttempt
-	66,  // 22: sdodev.contracts.v1alpha1.EarlierAttempt.completed_at:type_name -> google.protobuf.Timestamp
-	48,  // 23: sdodev.contracts.v1alpha1.EarlierAttempt.findings:type_name -> sdodev.contracts.v1alpha1.IncidentFinding
-	16,  // 24: sdodev.contracts.v1alpha1.ProposedDetector.watches:type_name -> sdodev.contracts.v1alpha1.MemoryWatch
-	22,  // 25: sdodev.contracts.v1alpha1.ProposedDetector.sources:type_name -> sdodev.contracts.v1alpha1.ProposedGoSource
-	18,  // 26: sdodev.contracts.v1alpha1.ProposedPlaybook.scripts:type_name -> sdodev.contracts.v1alpha1.MemoryScript
-	22,  // 27: sdodev.contracts.v1alpha1.ProposedTrafficGenerator.sources:type_name -> sdodev.contracts.v1alpha1.ProposedGoSource
-	23,  // 28: sdodev.contracts.v1alpha1.OperationalArtifactProposal.detectors:type_name -> sdodev.contracts.v1alpha1.ProposedDetector
-	24,  // 29: sdodev.contracts.v1alpha1.OperationalArtifactProposal.playbooks:type_name -> sdodev.contracts.v1alpha1.ProposedPlaybook
-	25,  // 30: sdodev.contracts.v1alpha1.OperationalArtifactProposal.traffic_generators:type_name -> sdodev.contracts.v1alpha1.ProposedTrafficGenerator
-	68,  // 31: sdodev.contracts.v1alpha1.OperationalArtifactProposal.traffic_workloads:type_name -> sdodev.contracts.v1alpha1.TrafficWorkload
-	29,  // 32: sdodev.contracts.v1alpha1.TelemetryContext.sources:type_name -> sdodev.contracts.v1alpha1.TelemetrySource
-	28,  // 33: sdodev.contracts.v1alpha1.TelemetryContext.recipes:type_name -> sdodev.contracts.v1alpha1.TelemetryRecipe
-	30,  // 34: sdodev.contracts.v1alpha1.TelemetrySource.publish:type_name -> sdodev.contracts.v1alpha1.TelemetryPublish
-	66,  // 35: sdodev.contracts.v1alpha1.NamespaceOnboarding.established_at:type_name -> google.protobuf.Timestamp
-	64,  // 36: sdodev.contracts.v1alpha1.NamespaceOnboarding.objects:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	33,  // 37: sdodev.contracts.v1alpha1.NamespaceOnboarding.environment_objects:type_name -> sdodev.contracts.v1alpha1.InstallEnvironmentObject
-	31,  // 38: sdodev.contracts.v1alpha1.NamespaceOnboarding.setup_noisy:type_name -> sdodev.contracts.v1alpha1.SetupNoisyDetector
-	64,  // 39: sdodev.contracts.v1alpha1.InstallEnvironmentObject.ref:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	6,   // 40: sdodev.contracts.v1alpha1.IncidentRequest.findings:type_name -> sdodev.contracts.v1alpha1.Finding
-	10,  // 41: sdodev.contracts.v1alpha1.IncidentRequest.detector_history:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
-	11,  // 42: sdodev.contracts.v1alpha1.IncidentRequest.surfaced_playbooks:type_name -> sdodev.contracts.v1alpha1.SurfacedPlaybook
-	12,  // 43: sdodev.contracts.v1alpha1.IncidentRequest.relevant_outcomes:type_name -> sdodev.contracts.v1alpha1.PriorOutcomeEvidence
-	66,  // 44: sdodev.contracts.v1alpha1.IncidentRequest.response_deadline:type_name -> google.protobuf.Timestamp
-	15,  // 45: sdodev.contracts.v1alpha1.IncidentRequest.state_changes:type_name -> sdodev.contracts.v1alpha1.StateChanges
-	20,  // 46: sdodev.contracts.v1alpha1.IncidentRequest.memory_snapshot:type_name -> sdodev.contracts.v1alpha1.OperationalMemorySnapshot
-	69,  // 47: sdodev.contracts.v1alpha1.IncidentRequest.initial_program_runs:type_name -> sdodev.contracts.v1alpha1.ProgramRun
-	8,   // 48: sdodev.contracts.v1alpha1.IncidentRequest.drift_events:type_name -> sdodev.contracts.v1alpha1.DriftEvent
-	70,  // 49: sdodev.contracts.v1alpha1.IncidentRequest.playbook_coverage:type_name -> sdodev.contracts.v1alpha1.PlaybookCoverage
-	32,  // 50: sdodev.contracts.v1alpha1.IncidentRequest.namespace_onboarding:type_name -> sdodev.contracts.v1alpha1.NamespaceOnboarding
-	54,  // 51: sdodev.contracts.v1alpha1.IncidentRequest.prior_stages:type_name -> sdodev.contracts.v1alpha1.StageReport
-	37,  // 52: sdodev.contracts.v1alpha1.IncidentRequest.prior_response_progress:type_name -> sdodev.contracts.v1alpha1.ResponseProgress
-	66,  // 53: sdodev.contracts.v1alpha1.IncidentRequest.detected_at:type_name -> google.protobuf.Timestamp
-	27,  // 54: sdodev.contracts.v1alpha1.IncidentRequest.telemetry:type_name -> sdodev.contracts.v1alpha1.TelemetryContext
-	36,  // 55: sdodev.contracts.v1alpha1.IncidentRequest.late_pages:type_name -> sdodev.contracts.v1alpha1.LatePage
-	0,   // 56: sdodev.contracts.v1alpha1.IncidentRequest.opening:type_name -> sdodev.contracts.v1alpha1.IncidentOpening
-	1,   // 57: sdodev.contracts.v1alpha1.IncidentRequest.responder_return:type_name -> sdodev.contracts.v1alpha1.ResponderReturn
-	66,  // 58: sdodev.contracts.v1alpha1.LatePage.paged_at:type_name -> google.protobuf.Timestamp
-	44,  // 59: sdodev.contracts.v1alpha1.ResponseProgress.successful_actions:type_name -> sdodev.contracts.v1alpha1.RepairActionReceipt
-	71,  // 60: sdodev.contracts.v1alpha1.ResponseProgress.blockers:type_name -> sdodev.contracts.v1alpha1.RolloutPending
-	64,  // 61: sdodev.contracts.v1alpha1.ConfirmedRootCause.resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	38,  // 62: sdodev.contracts.v1alpha1.ConfirmedRootCause.evidence:type_name -> sdodev.contracts.v1alpha1.RootCauseEvidence
-	61,  // 63: sdodev.contracts.v1alpha1.AppliedPlaybook.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.AppliedPlaybook.ParameterBindingsEntry
-	66,  // 64: sdodev.contracts.v1alpha1.VerificationEvidence.observed_at:type_name -> google.protobuf.Timestamp
-	66,  // 65: sdodev.contracts.v1alpha1.TimingMetrics.started_at:type_name -> google.protobuf.Timestamp
-	66,  // 66: sdodev.contracts.v1alpha1.TimingMetrics.completed_at:type_name -> google.protobuf.Timestamp
-	64,  // 67: sdodev.contracts.v1alpha1.RepairActionReceipt.resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	66,  // 68: sdodev.contracts.v1alpha1.RepairActionReceipt.started_at:type_name -> google.protobuf.Timestamp
-	66,  // 69: sdodev.contracts.v1alpha1.RepairActionReceipt.completed_at:type_name -> google.protobuf.Timestamp
-	45,  // 70: sdodev.contracts.v1alpha1.RepairActionReceipt.owners:type_name -> sdodev.contracts.v1alpha1.ResourceOwners
-	64,  // 71: sdodev.contracts.v1alpha1.ResourceOwners.resource:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	64,  // 72: sdodev.contracts.v1alpha1.ResourceOwners.owner_chain:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	39,  // 73: sdodev.contracts.v1alpha1.IncidentResult.confirmed_root_causes:type_name -> sdodev.contracts.v1alpha1.ConfirmedRootCause
-	40,  // 74: sdodev.contracts.v1alpha1.IncidentResult.applied_playbooks:type_name -> sdodev.contracts.v1alpha1.AppliedPlaybook
-	44,  // 75: sdodev.contracts.v1alpha1.IncidentResult.repair_actions:type_name -> sdodev.contracts.v1alpha1.RepairActionReceipt
-	10,  // 76: sdodev.contracts.v1alpha1.IncidentResult.final_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
-	41,  // 77: sdodev.contracts.v1alpha1.IncidentResult.verification_evidence:type_name -> sdodev.contracts.v1alpha1.VerificationEvidence
-	42,  // 78: sdodev.contracts.v1alpha1.IncidentResult.usage:type_name -> sdodev.contracts.v1alpha1.UsageMetrics
-	43,  // 79: sdodev.contracts.v1alpha1.IncidentResult.timing:type_name -> sdodev.contracts.v1alpha1.TimingMetrics
-	72,  // 80: sdodev.contracts.v1alpha1.IncidentResult.program_tool_calls:type_name -> sdodev.contracts.v1alpha1.ProgramToolCall
-	69,  // 81: sdodev.contracts.v1alpha1.IncidentResult.program_runs:type_name -> sdodev.contracts.v1alpha1.ProgramRun
-	73,  // 82: sdodev.contracts.v1alpha1.IncidentResult.plan_applications:type_name -> sdodev.contracts.v1alpha1.PlanApplication
-	8,   // 83: sdodev.contracts.v1alpha1.IncidentResult.drift_events:type_name -> sdodev.contracts.v1alpha1.DriftEvent
-	6,   // 84: sdodev.contracts.v1alpha1.IncidentResult.unresolved_findings:type_name -> sdodev.contracts.v1alpha1.Finding
-	57,  // 85: sdodev.contracts.v1alpha1.IncidentResult.drift_reprompt:type_name -> sdodev.contracts.v1alpha1.DriftReprompt
-	48,  // 86: sdodev.contracts.v1alpha1.IncidentResult.findings:type_name -> sdodev.contracts.v1alpha1.IncidentFinding
-	47,  // 87: sdodev.contracts.v1alpha1.IncidentResult.agent_changes:type_name -> sdodev.contracts.v1alpha1.AgentChange
-	66,  // 88: sdodev.contracts.v1alpha1.AgentChange.at:type_name -> google.protobuf.Timestamp
-	66,  // 89: sdodev.contracts.v1alpha1.IncidentView.observed_at:type_name -> google.protobuf.Timestamp
-	6,   // 90: sdodev.contracts.v1alpha1.IncidentView.blocking_findings:type_name -> sdodev.contracts.v1alpha1.Finding
-	6,   // 91: sdodev.contracts.v1alpha1.IncidentView.clearing_findings:type_name -> sdodev.contracts.v1alpha1.Finding
-	15,  // 92: sdodev.contracts.v1alpha1.IncidentView.state_changes:type_name -> sdodev.contracts.v1alpha1.StateChanges
-	8,   // 93: sdodev.contracts.v1alpha1.IncidentView.drift_events:type_name -> sdodev.contracts.v1alpha1.DriftEvent
-	62,  // 94: sdodev.contracts.v1alpha1.DetectorTimelineEntry.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.DetectorTimelineEntry.ParameterBindingsEntry
-	66,  // 95: sdodev.contracts.v1alpha1.DetectorTimelineEntry.first_activated_at:type_name -> google.protobuf.Timestamp
-	66,  // 96: sdodev.contracts.v1alpha1.DetectorTimelineEntry.last_seen_at:type_name -> google.protobuf.Timestamp
-	66,  // 97: sdodev.contracts.v1alpha1.DetectorTimelineEntry.cleared_at:type_name -> google.protobuf.Timestamp
-	35,  // 98: sdodev.contracts.v1alpha1.IncidentClosure.request:type_name -> sdodev.contracts.v1alpha1.IncidentRequest
-	46,  // 99: sdodev.contracts.v1alpha1.IncidentClosure.result:type_name -> sdodev.contracts.v1alpha1.IncidentResult
-	10,  // 100: sdodev.contracts.v1alpha1.IncidentClosure.final_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
-	10,  // 101: sdodev.contracts.v1alpha1.IncidentClosure.learned_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
-	50,  // 102: sdodev.contracts.v1alpha1.IncidentClosure.detector_timeline:type_name -> sdodev.contracts.v1alpha1.DetectorTimelineEntry
-	15,  // 103: sdodev.contracts.v1alpha1.IncidentClosure.final_state_changes:type_name -> sdodev.contracts.v1alpha1.StateChanges
-	66,  // 104: sdodev.contracts.v1alpha1.IncidentClosure.detected_at:type_name -> google.protobuf.Timestamp
-	66,  // 105: sdodev.contracts.v1alpha1.IncidentClosure.dispatched_at:type_name -> google.protobuf.Timestamp
-	66,  // 106: sdodev.contracts.v1alpha1.IncidentClosure.responder_completed_at:type_name -> google.protobuf.Timestamp
-	66,  // 107: sdodev.contracts.v1alpha1.IncidentClosure.verified_at:type_name -> google.protobuf.Timestamp
-	66,  // 108: sdodev.contracts.v1alpha1.IncidentClosure.health_cleared_at:type_name -> google.protobuf.Timestamp
-	10,  // 109: sdodev.contracts.v1alpha1.IncidentClosure.partial_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
-	74,  // 110: sdodev.contracts.v1alpha1.IncidentClosure.closure_stability_window:type_name -> google.protobuf.Duration
-	2,   // 111: sdodev.contracts.v1alpha1.IncidentClosure.unconfirmed_reason:type_name -> sdodev.contracts.v1alpha1.ClosureUnconfirmedReason
-	58,  // 112: sdodev.contracts.v1alpha1.IncidentClosure.state_persistence_failure:type_name -> sdodev.contracts.v1alpha1.StatePersistenceFailure
-	52,  // 113: sdodev.contracts.v1alpha1.IncidentClosure.recovery_verification:type_name -> sdodev.contracts.v1alpha1.RecoveryVerification
-	66,  // 114: sdodev.contracts.v1alpha1.RecoveryVerification.since:type_name -> google.protobuf.Timestamp
-	53,  // 115: sdodev.contracts.v1alpha1.RecoveryVerification.writes:type_name -> sdodev.contracts.v1alpha1.WriteSettlement
-	66,  // 116: sdodev.contracts.v1alpha1.RecoveryVerification.stable_since:type_name -> google.protobuf.Timestamp
-	66,  // 117: sdodev.contracts.v1alpha1.WriteSettlement.settled_at:type_name -> google.protobuf.Timestamp
-	56,  // 118: sdodev.contracts.v1alpha1.StageReport.mitigations:type_name -> sdodev.contracts.v1alpha1.StageMitigation
-	75,  // 119: sdodev.contracts.v1alpha1.StageReport.recovery_wait:type_name -> sdodev.contracts.v1alpha1.RecoveryWait
-	66,  // 120: sdodev.contracts.v1alpha1.StageReport.started_at:type_name -> google.protobuf.Timestamp
-	55,  // 121: sdodev.contracts.v1alpha1.StageReport.handoff_state:type_name -> sdodev.contracts.v1alpha1.HandoffState
-	76,  // 122: sdodev.contracts.v1alpha1.StageReport.diagnoses:type_name -> sdodev.contracts.v1alpha1.PlaybookVerdict
-	66,  // 123: sdodev.contracts.v1alpha1.StageReport.apply_completed_at:type_name -> google.protobuf.Timestamp
-	66,  // 124: sdodev.contracts.v1alpha1.StageReport.recovery_deadline:type_name -> google.protobuf.Timestamp
-	66,  // 125: sdodev.contracts.v1alpha1.StageReport.stability_deadline:type_name -> google.protobuf.Timestamp
-	3,   // 126: sdodev.contracts.v1alpha1.HandoffState.repair_state:type_name -> sdodev.contracts.v1alpha1.HandoffState.RepairState
-	66,  // 127: sdodev.contracts.v1alpha1.HandoffState.applied_at:type_name -> google.protobuf.Timestamp
-	4,   // 128: sdodev.contracts.v1alpha1.HandoffState.post_apply_diagnose:type_name -> sdodev.contracts.v1alpha1.HandoffState.PostApplyDiagnose
-	63,  // 129: sdodev.contracts.v1alpha1.HandoffState.residual_findings:type_name -> sdodev.contracts.v1alpha1.HandoffState.ResidualFinding
-	66,  // 130: sdodev.contracts.v1alpha1.HandoffState.observe_until:type_name -> google.protobuf.Timestamp
-	74,  // 131: sdodev.contracts.v1alpha1.HandoffState.settlement_extension:type_name -> google.protobuf.Duration
-	77,  // 132: sdodev.contracts.v1alpha1.StageMitigation.bindings:type_name -> sdodev.contracts.v1alpha1.Binding
-	73,  // 133: sdodev.contracts.v1alpha1.StageMitigation.apply_receipt:type_name -> sdodev.contracts.v1alpha1.PlanApplication
-	69,  // 134: sdodev.contracts.v1alpha1.StageMitigation.post_apply_diagnose:type_name -> sdodev.contracts.v1alpha1.ProgramRun
-	64,  // 135: sdodev.contracts.v1alpha1.StageMitigation.touched_objects:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	69,  // 136: sdodev.contracts.v1alpha1.StageMitigation.escalation:type_name -> sdodev.contracts.v1alpha1.ProgramRun
-	64,  // 137: sdodev.contracts.v1alpha1.StageMitigation.escalated_resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	64,  // 138: sdodev.contracts.v1alpha1.Finding.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	64,  // 139: sdodev.contracts.v1alpha1.SurfacedPlaybook.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	64,  // 140: sdodev.contracts.v1alpha1.AppliedPlaybook.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	64,  // 141: sdodev.contracts.v1alpha1.DetectorTimelineEntry.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
-	5,   // 142: sdodev.contracts.v1alpha1.HandoffState.ResidualFinding.residual_class:type_name -> sdodev.contracts.v1alpha1.HandoffState.ResidualClass
-	66,  // 143: sdodev.contracts.v1alpha1.HandoffState.ResidualFinding.first_seen:type_name -> google.protobuf.Timestamp
-	144, // [144:144] is the sub-list for method output_type
-	144, // [144:144] is the sub-list for method input_type
-	144, // [144:144] is the sub-list for extension type_name
-	144, // [144:144] is the sub-list for extension extendee
-	0,   // [0:144] is the sub-list for field type_name
+	65,  // 0: sdodev.contracts.v1alpha1.Finding.primary_resource:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	65,  // 1: sdodev.contracts.v1alpha1.Finding.related_resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	60,  // 2: sdodev.contracts.v1alpha1.Finding.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.Finding.ParameterBindingsEntry
+	66,  // 3: sdodev.contracts.v1alpha1.Finding.metadata:type_name -> google.protobuf.Struct
+	65,  // 4: sdodev.contracts.v1alpha1.DriftEvent.ref:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	8,   // 5: sdodev.contracts.v1alpha1.DriftEvent.fields:type_name -> sdodev.contracts.v1alpha1.DriftField
+	67,  // 6: sdodev.contracts.v1alpha1.DriftEvent.observed_at:type_name -> google.protobuf.Timestamp
+	67,  // 7: sdodev.contracts.v1alpha1.DriftEvent.manager_at:type_name -> google.protobuf.Timestamp
+	10,  // 8: sdodev.contracts.v1alpha1.DriftEvent.investigation_evidence:type_name -> sdodev.contracts.v1alpha1.DriftEvidence
+	67,  // 9: sdodev.contracts.v1alpha1.DriftEvent.healthy_content_since:type_name -> google.protobuf.Timestamp
+	67,  // 10: sdodev.contracts.v1alpha1.DetectorEvaluation.evaluated_at:type_name -> google.protobuf.Timestamp
+	61,  // 11: sdodev.contracts.v1alpha1.SurfacedPlaybook.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.SurfacedPlaybook.ParameterBindingsEntry
+	14,  // 12: sdodev.contracts.v1alpha1.StateChange.fields:type_name -> sdodev.contracts.v1alpha1.StateFieldChange
+	67,  // 13: sdodev.contracts.v1alpha1.StateChanges.baseline_at:type_name -> google.protobuf.Timestamp
+	67,  // 14: sdodev.contracts.v1alpha1.StateChanges.observed_at:type_name -> google.protobuf.Timestamp
+	15,  // 15: sdodev.contracts.v1alpha1.StateChanges.changes:type_name -> sdodev.contracts.v1alpha1.StateChange
+	17,  // 16: sdodev.contracts.v1alpha1.MemoryDetector.watches:type_name -> sdodev.contracts.v1alpha1.MemoryWatch
+	19,  // 17: sdodev.contracts.v1alpha1.MemoryPlaybook.scripts:type_name -> sdodev.contracts.v1alpha1.MemoryScript
+	68,  // 18: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.code_path:type_name -> sdodev.contracts.v1alpha1.CodePathConfig
+	18,  // 19: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.detectors:type_name -> sdodev.contracts.v1alpha1.MemoryDetector
+	20,  // 20: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.playbooks:type_name -> sdodev.contracts.v1alpha1.MemoryPlaybook
+	22,  // 21: sdodev.contracts.v1alpha1.OperationalMemorySnapshot.earlier_attempts:type_name -> sdodev.contracts.v1alpha1.EarlierAttempt
+	67,  // 22: sdodev.contracts.v1alpha1.EarlierAttempt.completed_at:type_name -> google.protobuf.Timestamp
+	49,  // 23: sdodev.contracts.v1alpha1.EarlierAttempt.findings:type_name -> sdodev.contracts.v1alpha1.IncidentFinding
+	17,  // 24: sdodev.contracts.v1alpha1.ProposedDetector.watches:type_name -> sdodev.contracts.v1alpha1.MemoryWatch
+	23,  // 25: sdodev.contracts.v1alpha1.ProposedDetector.sources:type_name -> sdodev.contracts.v1alpha1.ProposedGoSource
+	19,  // 26: sdodev.contracts.v1alpha1.ProposedPlaybook.scripts:type_name -> sdodev.contracts.v1alpha1.MemoryScript
+	23,  // 27: sdodev.contracts.v1alpha1.ProposedTrafficGenerator.sources:type_name -> sdodev.contracts.v1alpha1.ProposedGoSource
+	24,  // 28: sdodev.contracts.v1alpha1.OperationalArtifactProposal.detectors:type_name -> sdodev.contracts.v1alpha1.ProposedDetector
+	25,  // 29: sdodev.contracts.v1alpha1.OperationalArtifactProposal.playbooks:type_name -> sdodev.contracts.v1alpha1.ProposedPlaybook
+	26,  // 30: sdodev.contracts.v1alpha1.OperationalArtifactProposal.traffic_generators:type_name -> sdodev.contracts.v1alpha1.ProposedTrafficGenerator
+	69,  // 31: sdodev.contracts.v1alpha1.OperationalArtifactProposal.traffic_workloads:type_name -> sdodev.contracts.v1alpha1.TrafficWorkload
+	30,  // 32: sdodev.contracts.v1alpha1.TelemetryContext.sources:type_name -> sdodev.contracts.v1alpha1.TelemetrySource
+	29,  // 33: sdodev.contracts.v1alpha1.TelemetryContext.recipes:type_name -> sdodev.contracts.v1alpha1.TelemetryRecipe
+	31,  // 34: sdodev.contracts.v1alpha1.TelemetrySource.publish:type_name -> sdodev.contracts.v1alpha1.TelemetryPublish
+	67,  // 35: sdodev.contracts.v1alpha1.NamespaceOnboarding.established_at:type_name -> google.protobuf.Timestamp
+	65,  // 36: sdodev.contracts.v1alpha1.NamespaceOnboarding.objects:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	34,  // 37: sdodev.contracts.v1alpha1.NamespaceOnboarding.environment_objects:type_name -> sdodev.contracts.v1alpha1.InstallEnvironmentObject
+	32,  // 38: sdodev.contracts.v1alpha1.NamespaceOnboarding.setup_noisy:type_name -> sdodev.contracts.v1alpha1.SetupNoisyDetector
+	65,  // 39: sdodev.contracts.v1alpha1.InstallEnvironmentObject.ref:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	7,   // 40: sdodev.contracts.v1alpha1.IncidentRequest.findings:type_name -> sdodev.contracts.v1alpha1.Finding
+	11,  // 41: sdodev.contracts.v1alpha1.IncidentRequest.detector_history:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
+	12,  // 42: sdodev.contracts.v1alpha1.IncidentRequest.surfaced_playbooks:type_name -> sdodev.contracts.v1alpha1.SurfacedPlaybook
+	13,  // 43: sdodev.contracts.v1alpha1.IncidentRequest.relevant_outcomes:type_name -> sdodev.contracts.v1alpha1.PriorOutcomeEvidence
+	67,  // 44: sdodev.contracts.v1alpha1.IncidentRequest.response_deadline:type_name -> google.protobuf.Timestamp
+	16,  // 45: sdodev.contracts.v1alpha1.IncidentRequest.state_changes:type_name -> sdodev.contracts.v1alpha1.StateChanges
+	21,  // 46: sdodev.contracts.v1alpha1.IncidentRequest.memory_snapshot:type_name -> sdodev.contracts.v1alpha1.OperationalMemorySnapshot
+	70,  // 47: sdodev.contracts.v1alpha1.IncidentRequest.initial_program_runs:type_name -> sdodev.contracts.v1alpha1.ProgramRun
+	9,   // 48: sdodev.contracts.v1alpha1.IncidentRequest.drift_events:type_name -> sdodev.contracts.v1alpha1.DriftEvent
+	71,  // 49: sdodev.contracts.v1alpha1.IncidentRequest.playbook_coverage:type_name -> sdodev.contracts.v1alpha1.PlaybookCoverage
+	33,  // 50: sdodev.contracts.v1alpha1.IncidentRequest.namespace_onboarding:type_name -> sdodev.contracts.v1alpha1.NamespaceOnboarding
+	55,  // 51: sdodev.contracts.v1alpha1.IncidentRequest.prior_stages:type_name -> sdodev.contracts.v1alpha1.StageReport
+	38,  // 52: sdodev.contracts.v1alpha1.IncidentRequest.prior_response_progress:type_name -> sdodev.contracts.v1alpha1.ResponseProgress
+	67,  // 53: sdodev.contracts.v1alpha1.IncidentRequest.detected_at:type_name -> google.protobuf.Timestamp
+	28,  // 54: sdodev.contracts.v1alpha1.IncidentRequest.telemetry:type_name -> sdodev.contracts.v1alpha1.TelemetryContext
+	37,  // 55: sdodev.contracts.v1alpha1.IncidentRequest.late_pages:type_name -> sdodev.contracts.v1alpha1.LatePage
+	1,   // 56: sdodev.contracts.v1alpha1.IncidentRequest.opening:type_name -> sdodev.contracts.v1alpha1.IncidentOpening
+	2,   // 57: sdodev.contracts.v1alpha1.IncidentRequest.responder_return:type_name -> sdodev.contracts.v1alpha1.ResponderReturn
+	0,   // 58: sdodev.contracts.v1alpha1.IncidentRequest.detect_signal:type_name -> sdodev.contracts.v1alpha1.DetectSignal
+	67,  // 59: sdodev.contracts.v1alpha1.LatePage.paged_at:type_name -> google.protobuf.Timestamp
+	45,  // 60: sdodev.contracts.v1alpha1.ResponseProgress.successful_actions:type_name -> sdodev.contracts.v1alpha1.RepairActionReceipt
+	72,  // 61: sdodev.contracts.v1alpha1.ResponseProgress.blockers:type_name -> sdodev.contracts.v1alpha1.RolloutPending
+	65,  // 62: sdodev.contracts.v1alpha1.ConfirmedRootCause.resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	39,  // 63: sdodev.contracts.v1alpha1.ConfirmedRootCause.evidence:type_name -> sdodev.contracts.v1alpha1.RootCauseEvidence
+	62,  // 64: sdodev.contracts.v1alpha1.AppliedPlaybook.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.AppliedPlaybook.ParameterBindingsEntry
+	67,  // 65: sdodev.contracts.v1alpha1.VerificationEvidence.observed_at:type_name -> google.protobuf.Timestamp
+	67,  // 66: sdodev.contracts.v1alpha1.TimingMetrics.started_at:type_name -> google.protobuf.Timestamp
+	67,  // 67: sdodev.contracts.v1alpha1.TimingMetrics.completed_at:type_name -> google.protobuf.Timestamp
+	65,  // 68: sdodev.contracts.v1alpha1.RepairActionReceipt.resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	67,  // 69: sdodev.contracts.v1alpha1.RepairActionReceipt.started_at:type_name -> google.protobuf.Timestamp
+	67,  // 70: sdodev.contracts.v1alpha1.RepairActionReceipt.completed_at:type_name -> google.protobuf.Timestamp
+	46,  // 71: sdodev.contracts.v1alpha1.RepairActionReceipt.owners:type_name -> sdodev.contracts.v1alpha1.ResourceOwners
+	65,  // 72: sdodev.contracts.v1alpha1.ResourceOwners.resource:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	65,  // 73: sdodev.contracts.v1alpha1.ResourceOwners.owner_chain:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	40,  // 74: sdodev.contracts.v1alpha1.IncidentResult.confirmed_root_causes:type_name -> sdodev.contracts.v1alpha1.ConfirmedRootCause
+	41,  // 75: sdodev.contracts.v1alpha1.IncidentResult.applied_playbooks:type_name -> sdodev.contracts.v1alpha1.AppliedPlaybook
+	45,  // 76: sdodev.contracts.v1alpha1.IncidentResult.repair_actions:type_name -> sdodev.contracts.v1alpha1.RepairActionReceipt
+	11,  // 77: sdodev.contracts.v1alpha1.IncidentResult.final_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
+	42,  // 78: sdodev.contracts.v1alpha1.IncidentResult.verification_evidence:type_name -> sdodev.contracts.v1alpha1.VerificationEvidence
+	43,  // 79: sdodev.contracts.v1alpha1.IncidentResult.usage:type_name -> sdodev.contracts.v1alpha1.UsageMetrics
+	44,  // 80: sdodev.contracts.v1alpha1.IncidentResult.timing:type_name -> sdodev.contracts.v1alpha1.TimingMetrics
+	73,  // 81: sdodev.contracts.v1alpha1.IncidentResult.program_tool_calls:type_name -> sdodev.contracts.v1alpha1.ProgramToolCall
+	70,  // 82: sdodev.contracts.v1alpha1.IncidentResult.program_runs:type_name -> sdodev.contracts.v1alpha1.ProgramRun
+	74,  // 83: sdodev.contracts.v1alpha1.IncidentResult.plan_applications:type_name -> sdodev.contracts.v1alpha1.PlanApplication
+	9,   // 84: sdodev.contracts.v1alpha1.IncidentResult.drift_events:type_name -> sdodev.contracts.v1alpha1.DriftEvent
+	7,   // 85: sdodev.contracts.v1alpha1.IncidentResult.unresolved_findings:type_name -> sdodev.contracts.v1alpha1.Finding
+	58,  // 86: sdodev.contracts.v1alpha1.IncidentResult.drift_reprompt:type_name -> sdodev.contracts.v1alpha1.DriftReprompt
+	49,  // 87: sdodev.contracts.v1alpha1.IncidentResult.findings:type_name -> sdodev.contracts.v1alpha1.IncidentFinding
+	48,  // 88: sdodev.contracts.v1alpha1.IncidentResult.agent_changes:type_name -> sdodev.contracts.v1alpha1.AgentChange
+	67,  // 89: sdodev.contracts.v1alpha1.AgentChange.at:type_name -> google.protobuf.Timestamp
+	67,  // 90: sdodev.contracts.v1alpha1.IncidentView.observed_at:type_name -> google.protobuf.Timestamp
+	7,   // 91: sdodev.contracts.v1alpha1.IncidentView.blocking_findings:type_name -> sdodev.contracts.v1alpha1.Finding
+	7,   // 92: sdodev.contracts.v1alpha1.IncidentView.clearing_findings:type_name -> sdodev.contracts.v1alpha1.Finding
+	16,  // 93: sdodev.contracts.v1alpha1.IncidentView.state_changes:type_name -> sdodev.contracts.v1alpha1.StateChanges
+	9,   // 94: sdodev.contracts.v1alpha1.IncidentView.drift_events:type_name -> sdodev.contracts.v1alpha1.DriftEvent
+	63,  // 95: sdodev.contracts.v1alpha1.DetectorTimelineEntry.parameter_bindings:type_name -> sdodev.contracts.v1alpha1.DetectorTimelineEntry.ParameterBindingsEntry
+	67,  // 96: sdodev.contracts.v1alpha1.DetectorTimelineEntry.first_activated_at:type_name -> google.protobuf.Timestamp
+	67,  // 97: sdodev.contracts.v1alpha1.DetectorTimelineEntry.last_seen_at:type_name -> google.protobuf.Timestamp
+	67,  // 98: sdodev.contracts.v1alpha1.DetectorTimelineEntry.cleared_at:type_name -> google.protobuf.Timestamp
+	36,  // 99: sdodev.contracts.v1alpha1.IncidentClosure.request:type_name -> sdodev.contracts.v1alpha1.IncidentRequest
+	47,  // 100: sdodev.contracts.v1alpha1.IncidentClosure.result:type_name -> sdodev.contracts.v1alpha1.IncidentResult
+	11,  // 101: sdodev.contracts.v1alpha1.IncidentClosure.final_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
+	11,  // 102: sdodev.contracts.v1alpha1.IncidentClosure.learned_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
+	51,  // 103: sdodev.contracts.v1alpha1.IncidentClosure.detector_timeline:type_name -> sdodev.contracts.v1alpha1.DetectorTimelineEntry
+	16,  // 104: sdodev.contracts.v1alpha1.IncidentClosure.final_state_changes:type_name -> sdodev.contracts.v1alpha1.StateChanges
+	67,  // 105: sdodev.contracts.v1alpha1.IncidentClosure.detected_at:type_name -> google.protobuf.Timestamp
+	67,  // 106: sdodev.contracts.v1alpha1.IncidentClosure.dispatched_at:type_name -> google.protobuf.Timestamp
+	67,  // 107: sdodev.contracts.v1alpha1.IncidentClosure.responder_completed_at:type_name -> google.protobuf.Timestamp
+	67,  // 108: sdodev.contracts.v1alpha1.IncidentClosure.verified_at:type_name -> google.protobuf.Timestamp
+	67,  // 109: sdodev.contracts.v1alpha1.IncidentClosure.health_cleared_at:type_name -> google.protobuf.Timestamp
+	11,  // 110: sdodev.contracts.v1alpha1.IncidentClosure.partial_detector_states:type_name -> sdodev.contracts.v1alpha1.DetectorEvaluation
+	75,  // 111: sdodev.contracts.v1alpha1.IncidentClosure.closure_stability_window:type_name -> google.protobuf.Duration
+	3,   // 112: sdodev.contracts.v1alpha1.IncidentClosure.unconfirmed_reason:type_name -> sdodev.contracts.v1alpha1.ClosureUnconfirmedReason
+	59,  // 113: sdodev.contracts.v1alpha1.IncidentClosure.state_persistence_failure:type_name -> sdodev.contracts.v1alpha1.StatePersistenceFailure
+	53,  // 114: sdodev.contracts.v1alpha1.IncidentClosure.recovery_verification:type_name -> sdodev.contracts.v1alpha1.RecoveryVerification
+	67,  // 115: sdodev.contracts.v1alpha1.RecoveryVerification.since:type_name -> google.protobuf.Timestamp
+	54,  // 116: sdodev.contracts.v1alpha1.RecoveryVerification.writes:type_name -> sdodev.contracts.v1alpha1.WriteSettlement
+	67,  // 117: sdodev.contracts.v1alpha1.RecoveryVerification.stable_since:type_name -> google.protobuf.Timestamp
+	67,  // 118: sdodev.contracts.v1alpha1.WriteSettlement.settled_at:type_name -> google.protobuf.Timestamp
+	57,  // 119: sdodev.contracts.v1alpha1.StageReport.mitigations:type_name -> sdodev.contracts.v1alpha1.StageMitigation
+	76,  // 120: sdodev.contracts.v1alpha1.StageReport.recovery_wait:type_name -> sdodev.contracts.v1alpha1.RecoveryWait
+	67,  // 121: sdodev.contracts.v1alpha1.StageReport.started_at:type_name -> google.protobuf.Timestamp
+	56,  // 122: sdodev.contracts.v1alpha1.StageReport.handoff_state:type_name -> sdodev.contracts.v1alpha1.HandoffState
+	77,  // 123: sdodev.contracts.v1alpha1.StageReport.diagnoses:type_name -> sdodev.contracts.v1alpha1.PlaybookVerdict
+	67,  // 124: sdodev.contracts.v1alpha1.StageReport.apply_completed_at:type_name -> google.protobuf.Timestamp
+	67,  // 125: sdodev.contracts.v1alpha1.StageReport.recovery_deadline:type_name -> google.protobuf.Timestamp
+	67,  // 126: sdodev.contracts.v1alpha1.StageReport.stability_deadline:type_name -> google.protobuf.Timestamp
+	4,   // 127: sdodev.contracts.v1alpha1.HandoffState.repair_state:type_name -> sdodev.contracts.v1alpha1.HandoffState.RepairState
+	67,  // 128: sdodev.contracts.v1alpha1.HandoffState.applied_at:type_name -> google.protobuf.Timestamp
+	5,   // 129: sdodev.contracts.v1alpha1.HandoffState.post_apply_diagnose:type_name -> sdodev.contracts.v1alpha1.HandoffState.PostApplyDiagnose
+	64,  // 130: sdodev.contracts.v1alpha1.HandoffState.residual_findings:type_name -> sdodev.contracts.v1alpha1.HandoffState.ResidualFinding
+	67,  // 131: sdodev.contracts.v1alpha1.HandoffState.observe_until:type_name -> google.protobuf.Timestamp
+	75,  // 132: sdodev.contracts.v1alpha1.HandoffState.settlement_extension:type_name -> google.protobuf.Duration
+	78,  // 133: sdodev.contracts.v1alpha1.StageMitigation.bindings:type_name -> sdodev.contracts.v1alpha1.Binding
+	74,  // 134: sdodev.contracts.v1alpha1.StageMitigation.apply_receipt:type_name -> sdodev.contracts.v1alpha1.PlanApplication
+	70,  // 135: sdodev.contracts.v1alpha1.StageMitigation.post_apply_diagnose:type_name -> sdodev.contracts.v1alpha1.ProgramRun
+	65,  // 136: sdodev.contracts.v1alpha1.StageMitigation.touched_objects:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	70,  // 137: sdodev.contracts.v1alpha1.StageMitigation.escalation:type_name -> sdodev.contracts.v1alpha1.ProgramRun
+	65,  // 138: sdodev.contracts.v1alpha1.StageMitigation.escalated_resources:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	65,  // 139: sdodev.contracts.v1alpha1.Finding.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	65,  // 140: sdodev.contracts.v1alpha1.SurfacedPlaybook.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	65,  // 141: sdodev.contracts.v1alpha1.AppliedPlaybook.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	65,  // 142: sdodev.contracts.v1alpha1.DetectorTimelineEntry.ParameterBindingsEntry.value:type_name -> sdodev.contracts.v1alpha1.ObjectRef
+	6,   // 143: sdodev.contracts.v1alpha1.HandoffState.ResidualFinding.residual_class:type_name -> sdodev.contracts.v1alpha1.HandoffState.ResidualClass
+	67,  // 144: sdodev.contracts.v1alpha1.HandoffState.ResidualFinding.first_seen:type_name -> google.protobuf.Timestamp
+	145, // [145:145] is the sub-list for method output_type
+	145, // [145:145] is the sub-list for method input_type
+	145, // [145:145] is the sub-list for extension type_name
+	145, // [145:145] is the sub-list for extension extendee
+	0,   // [0:145] is the sub-list for field type_name
 }
 
 func init() { file_sdodev_contracts_v1alpha1_messages_proto_init() }
@@ -6615,7 +6689,7 @@ func file_sdodev_contracts_v1alpha1_messages_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sdodev_contracts_v1alpha1_messages_proto_rawDesc), len(file_sdodev_contracts_v1alpha1_messages_proto_rawDesc)),
-			NumEnums:      6,
+			NumEnums:      7,
 			NumMessages:   58,
 			NumExtensions: 0,
 			NumServices:   0,

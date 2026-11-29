@@ -1,5 +1,5 @@
-Resolve incident ${incident_id}. Start with `sdo detect`.
+Resolve incident ${incident_id}. ${detect_instruction}
 ${symptom}
 ${recent_changes}
-Read ${skills_root}/sdo-shell-authoring/SKILL.md. Inspect the application, use normal repair tools, and check recovery with `sdo detect`. ${return_instruction} Preserve useful notes and scripts and respect artifact ownership.
+Read ${skills_root}/sdo-shell-authoring/SKILL.md. Inspect the application and use normal repair tools. ${return_instruction} Preserve useful notes and scripts and respect artifact ownership.
 ${branch_instruction}

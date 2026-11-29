@@ -14,8 +14,9 @@ import pytest
 
 from sdo.agents.responder import page_only
 from sdo.agents.responder.codex import _responder_prompt
-from sdo.agents.responder.incident_opening import page_opened, return_instruction, terms
-from sdo.contracts import IncidentOpening, IncidentRequest, ResponderReturn
+from sdo.agents.responder.incident_opening import NO_DETECTOR_NOTICE, page_opened, return_instruction, terms
+from sdo.agents.responder.tool_output import render_summary, summarize_response
+from sdo.contracts import DetectSignal, IncidentOpening, IncidentRequest, ResponderReturn
 from tests.unit.sdo.agents.prompts.cases import incident
 
 # Scans every skill and prompt file for a hard-coded return instruction.
@@ -28,6 +29,7 @@ PAGE = IncidentOpening.INCIDENT_OPENING_PAGE
 EXTERNAL = IncidentOpening.INCIDENT_OPENING_EXTERNAL
 GIVE_UP = ResponderReturn.RESPONDER_RETURN_GIVE_UP
 WHEN_FIXED = ResponderReturn.RESPONDER_RETURN_WHEN_FIXED
+NO_SIGNAL = DetectSignal.DETECT_SIGNAL_NONE
 
 #: What a detected incident's responder must never be told: that a page opened it, or to return on a fix.
 WHEN_FIXED_WORDS = ("once you verify the reported problem is fixed", "your return closes it", "return when it is fixed")
@@ -37,12 +39,13 @@ GIVE_UP_WORDS = ("return only to give up",)
 def _shaped(shape: str, *, legacy: bool = False) -> IncidentRequest:
     """A task of the shape as Go's responder view encodes it; ``legacy`` drops the terms (a task from before them)."""
     request = incident(1)
-    if shape == "external":
+    if shape in ("external", "external with clues"):
         del request.findings[:]
         del request.detector_history[:]
         del request.opening_keys[:]
         request.external_message = "synthetic external alert: checkout fails"
         request.opening, request.responder_return = EXTERNAL, WHEN_FIXED
+        request.detect_signal = DetectSignal.DETECT_SIGNAL_LIVE if shape == "external with clues" else NO_SIGNAL
     elif shape == "page opened":
         del request.opening_keys[:]
         request.page = "synthetic report: checkout fails"
@@ -59,7 +62,10 @@ def _shaped(shape: str, *, legacy: bool = False) -> IncidentRequest:
         request.opening, request.responder_return = WITHHELD, GIVE_UP
     else:
         request.opening, request.responder_return = ALERTS, GIVE_UP
+    if not request.detect_signal:
+        request.detect_signal = DetectSignal.DETECT_SIGNAL_LIVE
     if legacy:
+        request.ClearField("detect_signal")
         request.ClearField("opening")
         request.ClearField("responder_return")
     return request
@@ -164,3 +170,30 @@ def test_no_skill_prompt_or_tool_text_hard_codes_when_to_return() -> None:
     assert not offenders, (
         "render the return from the task's terms (incident_opening.return_instruction):\n" + "\n".join(offenders)
     )
+
+
+#: What sends the responder to wait on a detector reading.
+DETECT_PROMISES = ("Start with `sdo detect`", "Candidates: `sdo detect`", "check recovery with")
+
+
+@pytest.mark.parametrize("shape", [*SHAPES, "external with clues"])
+def test_no_first_message_promises_a_detector_signal_the_task_lacks(
+    shape: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no detector running (detect_signal none) the first message says so and never points at `sdo detect`."""
+    request = _shaped(shape)
+    live = request.detect_signal != NO_SIGNAL
+    messages = _first_messages(request, monkeypatch)
+    messages.pop("page only")  # the plain responder has no sdo command
+    for guidance, message in messages.items():
+        assert (NO_DETECTOR_NOTICE in message) is not live, (guidance, message)
+        if not live:
+            assert not any(promise in message for promise in DETECT_PROMISES), (guidance, message)
+
+
+def test_tool_output_prints_only_the_next_commands_go_chose() -> None:
+    """The worker invents no next command: a composition without detectors gets none from Go and prints none."""
+    for response in ({"command": "mitigate"}, {"command": "detect"}, {"command": "apply", "error": "refused"}):
+        assert "Next:" not in render_summary(summarize_response(response, "/tmp/details.json"))
+    chosen = {"command": "mitigate", "next_commands": ["sdo detect --wait 60"]}
+    assert "Next: sdo detect --wait 60" in render_summary(summarize_response(chosen, "/tmp/details.json"))

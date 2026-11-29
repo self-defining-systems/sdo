@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from google.protobuf import json_format
 
-from sdo.contracts import IncidentOpening, ResponderReturn, Verdict
+from sdo.contracts import DetectSignal, IncidentOpening, ResponderReturn, Verdict
 
 if TYPE_CHECKING:
     from sdo.contracts import Finding, IncidentRequest, ProgramRun
@@ -56,6 +56,7 @@ _WITHHELD = IncidentOpening.INCIDENT_OPENING_ALERTS_WITHHELD
 _PAGE = IncidentOpening.INCIDENT_OPENING_PAGE
 _EXTERNAL = IncidentOpening.INCIDENT_OPENING_EXTERNAL
 _GIVE_UP = ResponderReturn.RESPONDER_RETURN_GIVE_UP
+_NO_SIGNAL = DetectSignal.DETECT_SIGNAL_NONE
 _WHEN_FIXED = ResponderReturn.RESPONDER_RETURN_WHEN_FIXED
 
 #: The one sentence that tells the responder when to return, by the task's return policy (and, for a return that
@@ -88,6 +89,26 @@ def terms(request: IncidentRequest) -> tuple[int, int]:
     if request.page and not request.opening_keys:
         return _PAGE, _WHEN_FIXED
     return _ALERTS, _WHEN_FIXED if request.page else _GIVE_UP
+
+
+#: What the responder is told when no detector runs (``detect_signal`` none): no prompt points it at `sdo detect`.
+NO_DETECTOR_NOTICE = (
+    "No detector runs for this incident: `sdo detect` shows no reading and no recovery signal will come, so do not "
+    "wait on it; check each change's effect with live reads (kubectl, sdo metrics, sdo logs, sdo traces)."
+)
+
+
+def detect_live(request: IncidentRequest) -> bool:
+    """Whether a detector reading reaches the responder, as Go's composition chose it (``detect_signal``); a task
+    from before the field keeps the detector default."""
+    return request.detect_signal != _NO_SIGNAL
+
+
+def detect_instruction(request: IncidentRequest) -> str:
+    """Where the shell guidance starts and checks recovery: `sdo detect` when a detector runs, live reads otherwise."""
+    if detect_live(request):
+        return "Start with `sdo detect`; check recovery with it."
+    return NO_DETECTOR_NOTICE
 
 
 def page_opened(request: IncidentRequest) -> bool:
