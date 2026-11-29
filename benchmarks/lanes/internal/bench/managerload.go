@@ -1,35 +1,27 @@
 package bench
 
 import (
-	"fmt"
-	"runtime"
 	"strings"
 	"time"
 )
 
 // A provider-eks host runs every step on the manager's machine: the harness, `go run`, kubectl and aws all wait their
-// turn there, while the clusters they work on are in AWS. A machine whose load is many times its cores makes those
-// calls time out, so rows fail for reasons that have nothing to do with the application and the timings of whole rows
-// are not real. The host's load gate (eks.max_load5_per_core, default DefaultEksMaxLoad5PerCore) is therefore on the
-// manager's machine: no build or run starts while it is over, and a step that timed out while it was over is not
-// counted as a failure of its item or of its lane.
+// turn there, while the clusters they work on are in AWS. A machine whose CPU is saturated makes those calls time out,
+// so rows fail for reasons that have nothing to do with the application and the timings of whole rows are not real.
+// The host's load gate (ManagerGate: eks.max_cpu_pressure, default DefaultEksMaxCPUPressure, and on a machine without
+// PSI eks.max_load5_per_core, default DefaultEksMaxLoad5PerCore) is therefore on the manager's machine: no build or run
+// starts while it is over, and a step that timed out while it was over is not counted as a failure of its item or of
+// its lane. The load average is no measure of this where PSI exists: it counts tasks in uninterruptible I/O wait (NFS
+// kworkers of other tenants), which can put it at hundreds per core on a machine whose CPU is idle.
 
 // machineLoad is why host h's manager machine is over its load gate ("" when it is not, or the host has none): the
-// load per core the last probe read, against eks.max_load5_per_core.
+// reading of the last probe against ManagerGate.
 func (m *Manager) machineLoad(h string) string {
-	limit := m.inv.Hosts[h].ManagerLoadLimit()
 	st, ok := m.hosts[h]
-	if limit <= 0 || !ok || st.Error != "" {
+	if !ok || st.Error != "" {
 		return ""
 	}
-	cores := st.Cores
-	if cores <= 0 {
-		cores = runtime.NumCPU()
-	}
-	if per := st.Load5 / float64(cores); per > limit {
-		return fmt.Sprintf("the manager's machine has load5 %.1f/core over max_load5_per_core %g (load5 %.0f on %d cores)", per, limit, st.Load5, cores)
-	}
-	return ""
+	return m.inv.Hosts[h].ManagerGate().Over(st)
 }
 
 // observeMachineLoad remembers when host h's manager machine was last seen over its gate: a step that started before
@@ -62,7 +54,7 @@ func timedOut(reason string) bool {
 // it is a timeout, and the machine was over its gate at some probe since the step started. It counts the write-off
 // against key (the item), and refuses it after maxLoadRetries.
 func (m *Manager) lostToLoad(l *LaneFile, ref *StepRef, res Result, key string) bool {
-	if res.LaneDown != "" || !timedOut(res.Reason) || m.inv.Hosts[l.Host].ManagerLoadLimit() <= 0 {
+	if res.LaneDown != "" || !timedOut(res.Reason) || m.inv.Hosts[l.Host].ManagerGate().Off() {
 		return false
 	}
 	if seen := m.overSeen[l.Host]; seen.IsZero() || seen.Before(ref.Started) {
@@ -75,7 +67,7 @@ func (m *Manager) lostToLoad(l *LaneFile, ref *StepRef, res Result, key string) 
 		return false
 	}
 	m.loadRetried[key]++
-	m.logf("lane %s: step %s timed out while the manager's machine was over max_load5_per_core (%s): not counted as a failure of its item (write-off %d of %d)",
+	m.logf("lane %s: step %s timed out while the manager's machine was over its load gate (%s): not counted as a failure of its item (write-off %d of %d)",
 		l.Lane, ref.ID, clip(res.Reason, 120), m.loadRetried[key], maxLoadRetries)
 	return true
 }

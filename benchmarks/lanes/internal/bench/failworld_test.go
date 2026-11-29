@@ -45,6 +45,7 @@ type fakeWorld struct {
 	salvaged []string
 	free     map[string]int64
 	load     map[string]float64 // the 5-minute load each host's probe reports (0: idle)
+	cpuPSI   map[string]float64 // the CPU pressure each host's probe reports (absent: the host has no PSI)
 	release  chan struct{}
 	// ledgerReqs is every ledger reconciliation asked of a host; ledgerReleased is what the fake host reports released.
 	ledgerReqs     []LedgerReq
@@ -52,7 +53,7 @@ type fakeWorld struct {
 }
 
 func newWorld(t *testing.T) *fakeWorld {
-	w := &fakeWorld{mode: map[string]string{}, steps: map[string]*fakeStep{}, free: map[string]int64{}, load: map[string]float64{}, release: make(chan struct{})}
+	w := &fakeWorld{mode: map[string]string{}, steps: map[string]*fakeStep{}, free: map[string]int64{}, load: map[string]float64{}, cpuPSI: map[string]float64{}, release: make(chan struct{})}
 	t.Cleanup(func() { close(w.release) })
 	return w
 }
@@ -103,6 +104,9 @@ func (o fakeOps) Probe(_ context.Context, steps map[string]string, _ []string) (
 	o.w.mu.Lock()
 	defer o.w.mu.Unlock()
 	p := Probe{Steps: map[string]string{}, Free: o.w.free[o.host], Load5: o.w.load[o.host]}
+	if v, ok := o.w.cpuPSI[o.host]; ok {
+		p.CPUPressure = &v
+	}
 	for lane, id := range steps {
 		if fs := o.w.steps[id]; fs != nil && fs.host == o.host {
 			p.Steps[lane] = fs.state
