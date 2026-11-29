@@ -6,9 +6,10 @@ import (
 	"time"
 )
 
-// The two behavioral properties of the controller we check now, each a plain
-// function over the Log: the controller is reliable (EveryIncidentEnds) and it
-// manages detectors well (DetectionKeepsRunning). Agents, agent-written programs and the cluster are untrusted inputs:
+// The behavioral properties of the controller we check now, each a plain
+// function over the Log: the controller is reliable (EveryIncidentEnds), it
+// manages detectors well (DetectionKeepsRunning) and it tells the people on
+// call about the incidents it opens (IncidentsNotified). Agents, agent-written programs and the cluster are untrusted inputs:
 // every property must hold whatever they do, so the checks never consult what
 // an agent claimed, only what the controller did and observed.
 //
@@ -39,6 +40,7 @@ func violate(property string, entry int, format string, args ...any) error {
 const (
 	PropEveryIncidentEnds = "every-incident-ends"
 	PropDetectionRuns     = "detection-keeps-running"
+	PropIncidentsNotified = "incidents-notified"
 )
 
 // Config holds the run-specific bounds the checks need.
@@ -65,15 +67,66 @@ func (c Config) bound(interval time.Duration) time.Duration {
 	return time.Duration(c.GapFactor)*interval + c.Slack
 }
 
-// Check runs both checks and returns every violation.
+// Check runs every check and returns every violation.
 func Check(log Log, cfg Config) []error {
 	var out []error
-	for _, err := range []error{EveryIncidentEnds(log, cfg), DetectionKeepsRunning(log, cfg)} {
+	for _, err := range []error{EveryIncidentEnds(log, cfg), DetectionKeepsRunning(log, cfg), IncidentsNotified(log)} {
 		if err != nil {
 			out = append(out, err)
 		}
 	}
 	return out
+}
+
+// IncidentsNotified is the on-call check: the people on call hear of every
+// incident the controller opened, and of nothing else.
+//
+// Every Opened incident has an incident_opened notification by the end of the
+// log (a restart repeats it with the same ID, so a crash between the durable
+// save and the send loses none); every notification names an incident the log
+// opened, and a notification ID other than incident_opened's is sent once.
+// A log that holds no notification at all checks nothing (a harness that
+// attached no notifier).
+func IncidentsNotified(log Log) error {
+	opened := map[string]int{}
+	notifiedOpen := map[string]bool{}
+	sent := map[string]bool{}
+	notified := false
+	for i, entry := range log {
+		switch e := entry.(type) {
+		case Opened:
+			if _, ok := opened[e.Incident]; !ok {
+				opened[e.Incident] = i
+			}
+		case Notified:
+			notified = true
+			if _, ok := opened[e.Incident]; !ok {
+				return violate(PropIncidentsNotified, i, "notification %s (%s) names incident %s, which the log never opened", e.ID, e.Kind, e.Incident)
+			}
+			if e.Kind == "incident_opened" {
+				notifiedOpen[e.Incident] = true
+				continue
+			}
+			if sent[e.ID] {
+				return violate(PropIncidentsNotified, i, "notification %s (%s) of incident %s was sent twice", e.ID, e.Kind, e.Incident)
+			}
+			sent[e.ID] = true
+		}
+	}
+	if !notified {
+		return nil
+	}
+	incidents := make([]string, 0, len(opened))
+	for incident := range opened {
+		incidents = append(incidents, incident)
+	}
+	sort.Strings(incidents)
+	for _, incident := range incidents {
+		if !notifiedOpen[incident] {
+			return violate(PropIncidentsNotified, opened[incident], "incident %s opened but its incident_opened notification never left", incident)
+		}
+	}
+	return nil
 }
 
 // EveryIncidentEnds is the reliability check.

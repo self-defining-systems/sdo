@@ -9,6 +9,7 @@ import (
 	"time"
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/sdk"
 )
 
@@ -23,6 +24,8 @@ import (
 //   - *Recorder implements runtime.LifecycleSink structurally (it cannot import
 //     runtime), so it receives incident opens, agent dispatches and terminal
 //     outcomes;
+//   - *Recorder implements notify.Sink, so it receives the incident
+//     notifications the controller sends the people on call;
 //   - Recorder.Detector wraps any sdk.Detector to record each evaluation;
 //   - the remaining entries (memory activation, crashes, run bounds) are
 //     recorded by explicit calls from the harness.
@@ -171,6 +174,25 @@ func (e ControllerUp) Time() time.Time     { return e.At }
 func (e ControllerExited) Time() time.Time { return e.At }
 func (e FaultsQuiesced) Time() time.Time   { return e.At }
 func (e RunEnded) Time() time.Time         { return e.At }
+func (e Notified) Time() time.Time         { return e.At }
+
+// Notified is an incident notification the controller sent (notify.Event).
+type Notified struct {
+	At       time.Time
+	ID       string
+	Incident string
+	Kind     string
+	Keys     []string
+}
+
+// Notify implements notify.Sink.
+func (r *Recorder) Notify(event notify.Event) {
+	keys := make([]string, 0, len(event.Alerts))
+	for _, alert := range event.Alerts {
+		keys = append(keys, alert.Key)
+	}
+	r.Add(Notified{At: event.At, ID: event.ID, Incident: event.IncidentID, Kind: string(event.Kind), Keys: keys})
+}
 
 type attributionKey struct{}
 

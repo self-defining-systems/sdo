@@ -13,6 +13,7 @@ import (
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/contracts/settings"
 	"sdo.dev/operator/memory"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/runtime/internal/lifecycleio"
 	"sdo.dev/operator/runtime/lifecyclecore"
 	"slices"
@@ -335,7 +336,11 @@ type Controller struct {
 	lifecycleSink LifecycleSink
 	// pendingLifecycle holds incident_opened events until the state that
 	// contains their incident is saved.
-	pendingLifecycle []*contracts.LifecycleEvent
+	pendingLifecycle []pendingLifecycleEvent
+	// notifier receives incident notifications for the people on call; nil
+	// sends none. incidentPage is the incident view every one points at.
+	notifier     notify.Sink
+	incidentPage string
 	// evaluationIteration counts evaluation passes that took a snapshot. It is
 	// durable so telemetry iterations keep increasing across restarts.
 	evaluationIteration int
@@ -1275,10 +1280,11 @@ func (c *Controller) beginIncident(now time.Time, request IncidentRequest, batch
 	c.lateJoinedKeys = nil
 	c.noteBatchedLocked(request.IncidentID, batch)
 	c.pruneTimelineLocked(batch)
-	c.emitLifecycleLocked(&contracts.LifecycleEvent{
+	opened := c.openedNotificationLocked(c.currentIncidentRequest, c.incidentDetectedAt)
+	c.emitLifecycleNotifyingLocked(&contracts.LifecycleEvent{
 		Event: PhaseOpened, RecordedAt: contractTimestamp(c.incidentDetectedAt), IncidentId: request.IncidentID,
 		FindingKeys: append([]string(nil), c.incidentFindingKeys...), SurfacedPlaybooks: playbookIDs(request.SurfacedPlaybooks),
-	})
+	}, &opened)
 	c.mu.Unlock()
 }
 
@@ -2460,6 +2466,11 @@ func (c *Controller) closeRecoveredIncident(ctx, observationCtx context.Context,
 		ClosureStabilityWindowSeconds: windowUsed.Seconds(),
 		AfterDispatchFindingKeys:      afterDispatchKeys(closure.DetectorTimeline),
 	})
+	outcome := notify.OutcomeUnverified
+	if verified {
+		outcome = notify.OutcomeRecovered
+	}
+	c.notifyLocked(c.closedNotificationLocked(&closure.Request, verifiedAt, outcome))
 	c.timeline = nil
 	if verified {
 		logIncidentVerified(closure.Request.IncidentID, healthClearedAt, c.responderCompletedAt, verifiedAt)

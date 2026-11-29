@@ -22,6 +22,10 @@ takes `detection.self_heal_hold: 60s` from `sdo-bench.yaml`; the hold is bound i
   `--deployer` drops the provided plan so SDO's deployer agent deploys from the repository; it requires
   `--registry-host H[:P]` (the registry its image builds push to and the nodes pull from; `--registry-insecure` for a
   plain-HTTP lane registry), and `host` refuses a launch with neither a plan nor a registry host.
+- Incident notifications: an experiment points SDO's notifications (opened, alert joined, late page, closed;
+  [architecture](../../docs/architecture.md#incident-notifications)) at a grader inbox with its operator block's
+  `settings.config`, e.g. `{"notify": {"webhook_url": "http://alert-inbox.alerts.svc.cluster.local/"}}`; the hooks
+  pass it as the experiment overlay like any key. Closed notifications carry `status: resolved`.
 - `sdo-bench.yaml`: the benchmark profile, the only operator configuration file every benchmark harness passes
   (fuzzops hooks and install, the SREGym adapter and fastloop). It holds only the fields that differ from production
   defaults ([`docs/config.md`](../../docs/config.md)): `response.repair_policy: recorded-actions`. `config.py` builds

@@ -152,6 +152,16 @@ the onboarding agent discovers them (production requires them; a harness that ha
 | `onboarding.journeys_required` | `SDO_ONBOARDING_JOURNEYS_REQUIRED` | bool | `true` | whether onboarding requires the user journeys SDO must support, given by the people running the application as free text (host --journeys or --journeys-file, or a journeys: list in the goal file's front matter). On, a host or operate launch without them stops before any agent runs; off, the onboarding agent discovers the journeys itself |
 | `onboarding.soak` | `SDO_ONBOARDING_SOAK` | duration | `5m0s` | how long a new install's controller runs the committed probes on their schedule, once every opener detector has been evaluated, before its start-up period can end: the onboarding healthy run, judged like onboarding journeys --soak, with every probe's full checks run once beside it like onboarding journeys --alter; it calibrates the maxLatency of each scenario whose workload sets none (3x its slowest healthy sample, at least 1s), and is recorded once per install in the sdo-onboarding-soak ConfigMap. Its reds never open an incident; sdo-operator onboarding soak reads the record and, when red, prints the one follow-up turn for the onboarding session. 0s soaks nothing |
 
+### `notify`
+
+| Key | Env | Type | Default | Description |
+|---|---|---|---|---|
+| `notify.events` | `SDO_NOTIFY_EVENTS` | bool | `true` | whether each incident notification is also written as a Kubernetes Event (reason SDOIncidentOpened, SDOAlertJoined, SDOAlertPaged or SDOIncidentClosed) on the sdo-controller-state ConfigMap in the control namespace, so kubectl get events shows it |
+| `notify.webhook_url` | `SDO_NOTIFY_WEBHOOK_URL` | string | `""` | absolute http or https URL each incident notification is POSTed to as one small JSON document (docs/architecture.md, Incident notifications); empty sends none. The URL must not carry credentials: use webhook_token_file |
+| `notify.webhook_token_file` | `SDO_NOTIFY_WEBHOOK_TOKEN_FILE` | string | `""` | absolute path, inside the controller, of a file whose trimmed content is sent as Authorization: Bearer with every webhook POST, read at each delivery; empty sends no Authorization header. The installer requires a key of the credentials Secret, which the controller mounts at /sdo/credentials (for example /sdo/credentials/NOTIFY_WEBHOOK_TOKEN) |
+| `notify.webhook_timeout` | `SDO_NOTIFY_WEBHOOK_TIMEOUT` | duration | `5s` | limit of one webhook POST |
+| `notify.webhook_attempts` | `SDO_NOTIFY_WEBHOOK_ATTEMPTS` | int | `5` | how many times one notification is POSTed before it is dropped and counted as failed (1-20); retries back off from 1s, doubling to 30s. A 4xx answer other than 408 and 429 is not retried |
+
 ## App-memory defaults
 
 These are not operator configuration. Each is authored per detector or probe in app memory; the SDK constant is the

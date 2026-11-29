@@ -745,6 +745,28 @@ def test_install_existing_launch_passes_profile_baseline_and_experiment_config_a
     assert not any(arg.startswith(("--model", "--agent-", "--evidence-", "--response-")) for arg in args)
 
 
+def test_an_experiment_points_sdo_incident_notifications_at_a_grader_inbox(tmp_path: Path) -> None:
+    """``settings.config.notify`` reaches the installed configuration as is: SDO POSTs every incident
+    notification (opened, alert joined, late page, closed) to the inbox a grader reads, like an agent's alert."""
+    root = _baseline_dir(tmp_path)
+    inbox = {"notify": {"webhook_url": "http://alert-inbox.alerts.svc.cluster.local/"}}
+    for extra in ({}, {"harness_page": True}):
+        block = OperatorBlock.load(_operator_file(tmp_path, root, model="gpt-x", config=inbox, **extra))
+        args, env = install_existing_launch(
+            tmp_path / "sdo-operator",
+            tmp_path / "app",
+            Baseline.load(root),
+            block,
+            tmp_path / "kubeconfig",
+            SINK_ENV,
+            tmp_path / "config",
+        )
+        files = [Path(args[i + 1]) for i, arg in enumerate(args) if arg == "--config"]
+        assert yaml.safe_load(files[-1].read_text())["notify"] == inbox["notify"]
+        assert not any("notify" in arg for arg in args if not arg.endswith(".yaml"))
+        assert not any(name.startswith("SDO_NOTIFY") for name in env)
+
+
 def test_a_source_branch_setting_becomes_the_remote_sdo_deploys_from(tmp_path: Path) -> None:
     root = _baseline_dir(tmp_path)
     branch = {

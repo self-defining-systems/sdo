@@ -7,6 +7,7 @@ import (
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/contracts/wire"
+	"sdo.dev/operator/notify"
 )
 
 // The incident lifecycle event stream makes SDO's internal lifecycle coherently
@@ -152,15 +153,30 @@ func (c *Controller) SetLifecycleSink(sink LifecycleSink) {
 // and stays open forever. Every other phase names an incident that is already
 // durable, and a replay re-derives its identical id, so it is recorded at once.
 func (c *Controller) emitLifecycleLocked(event *contracts.LifecycleEvent) {
-	if c.lifecycleSink == nil {
+	c.emitLifecycleNotifyingLocked(event, nil)
+}
+
+// pendingLifecycleEvent is a lifecycle event with the incident notification
+// that leaves with it (incident_opened's), if any.
+type pendingLifecycleEvent struct {
+	event        *contracts.LifecycleEvent
+	notification *notify.Event
+}
+
+// emitLifecycleNotifyingLocked records a lifecycle transition and sends its
+// notification at the same moment: incident_opened's after the durable save
+// that holds the incident.
+func (c *Controller) emitLifecycleNotifyingLocked(event *contracts.LifecycleEvent, notification *notify.Event) {
+	if c.lifecycleSink == nil && (notification == nil || c.notifier == nil) {
 		return
 	}
 	c.stampLifecycleLocked(event)
+	pending := pendingLifecycleEvent{event: event, notification: notification}
 	if event.Event == PhaseOpened && c.stateStore != nil {
-		c.pendingLifecycle = append(c.pendingLifecycle, event)
+		c.pendingLifecycle = append(c.pendingLifecycle, pending)
 		return
 	}
-	c.recordLifecycleLocked(event)
+	c.recordLifecycleLocked(pending)
 }
 
 func (c *Controller) stampLifecycleLocked(event *contracts.LifecycleEvent) {
@@ -173,9 +189,14 @@ func (c *Controller) stampLifecycleLocked(event *contracts.LifecycleEvent) {
 	}
 }
 
-func (c *Controller) recordLifecycleLocked(event *contracts.LifecycleEvent) {
-	if err := c.lifecycleSink.RecordLifecycle(event); err != nil && c.OnError != nil {
-		c.OnError(fmt.Errorf("record incident lifecycle event: %w", err))
+func (c *Controller) recordLifecycleLocked(pending pendingLifecycleEvent) {
+	if c.lifecycleSink != nil {
+		if err := c.lifecycleSink.RecordLifecycle(pending.event); err != nil && c.OnError != nil {
+			c.OnError(fmt.Errorf("record incident lifecycle event: %w", err))
+		}
+	}
+	if pending.notification != nil {
+		c.notifyLocked(*pending.notification)
 	}
 }
 
@@ -193,10 +214,10 @@ func (c *Controller) releaseLifecycle(n int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	n = min(n, len(c.pendingLifecycle))
-	for _, event := range c.pendingLifecycle[:n] {
-		c.recordLifecycleLocked(event)
+	for _, pending := range c.pendingLifecycle[:n] {
+		c.recordLifecycleLocked(pending)
 	}
-	c.pendingLifecycle = append([]*contracts.LifecycleEvent(nil), c.pendingLifecycle[n:]...)
+	c.pendingLifecycle = append([]pendingLifecycleEvent(nil), c.pendingLifecycle[n:]...)
 }
 
 // reemitOpenedLocked records incident_opened for a restored open incident. The
@@ -212,7 +233,7 @@ func (c *Controller) reemitOpenedLocked() {
 		FindingKeys: append([]string(nil), c.incidentFindingKeys...), SurfacedPlaybooks: playbookIDs(request.SurfacedPlaybooks),
 	}
 	c.stampLifecycleLocked(event)
-	c.recordLifecycleLocked(event)
+	c.recordLifecycleLocked(pendingLifecycleEvent{event: event})
 }
 
 // TimelineEntry is one event in a reconstructed incident timeline, from either

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/sdk"
 )
 
@@ -45,6 +46,8 @@ func TestWatchOnlyIncidentClosesOnHealthWithoutResponding(t *testing.T) {
 		defer lifecycleMu.Unlock()
 		events = append(events, event.GetEvent())
 	}))
+	sent := &notifications{}
+	controller.SetNotifier(sent, "app-sdo/sdo-controller-state")
 	broker := &watchOnlyTestBroker{}
 	controller.broker = broker
 	healedAt := opened.Add(90 * time.Second)
@@ -120,6 +123,17 @@ func TestWatchOnlyIncidentClosesOnHealthWithoutResponding(t *testing.T) {
 	}
 	if !slices.Contains(events, PhaseClosed) {
 		t.Fatalf("watch-only controller recorded no closure: %v", events)
+	}
+	// A watch-only install still tells the people on call: the first incident
+	// opened and recovered, and the second opened.
+	openedNotes, closedNotes := sent.of(notify.Opened), sent.of(notify.Closed)
+	if len(openedNotes) != 2 || openedNotes[0].IncidentID != closure.Request.IncidentID || openedNotes[1].IncidentID != controller.currentIncidentRequest.IncidentID ||
+		len(openedNotes[0].Alerts) == 0 {
+		t.Fatalf("opened notifications = %+v", openedNotes)
+	}
+	if len(closedNotes) != 1 || closedNotes[0].IncidentID != closure.Request.IncidentID || closedNotes[0].Outcome != notify.OutcomeRecovered ||
+		len(closedNotes[0].Alerts) != len(openedNotes[0].Alerts) {
+		t.Fatalf("closed notifications = %+v", closedNotes)
 	}
 }
 

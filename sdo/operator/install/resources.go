@@ -108,6 +108,12 @@ type Plan struct {
 var namespaceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 var pinnedImage = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 var environmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var secretKey = regexp.MustCompile(`^[-._a-zA-Z0-9]+$`)
+
+// CredentialsDir is where the controller mounts the credentials Secret; the
+// webhook token file (notify.webhook_token_file) is one of its keys.
+const CredentialsDir = "/sdo/credentials"
+
 var registryDNSLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 var registryPathComponent = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
 
@@ -162,6 +168,11 @@ func (c Config) validate() error {
 	}
 	if err := c.Settings.Validate(); err != nil {
 		return fmt.Errorf("resolved config: %w", err)
+	}
+	if token := c.Settings.Notify.WebhookTokenFile; token != "" {
+		if key, ok := strings.CutPrefix(token, CredentialsDir+"/"); !ok || !secretKey.MatchString(key) {
+			return fmt.Errorf("resolved config: notify.webhook_token_file %q must name a key of the credentials Secret, which the controller mounts at %s (for example %s/NOTIFY_WEBHOOK_TOKEN)", token, CredentialsDir, CredentialsDir)
+		}
 	}
 	if err := c.ObservationCeiling.Validate(); err != nil {
 		return err
@@ -435,7 +446,7 @@ func controllerJob(c Config) *batchv1.Job {
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "repository", MountPath: "/workspace"},
 			{Name: "scratch", MountPath: "/tmp"},
-			{Name: "credentials", MountPath: "/sdo/credentials", ReadOnly: true},
+			{Name: "credentials", MountPath: CredentialsDir, ReadOnly: true},
 		},
 	}}
 	pod.Containers[0].VolumeMounts = append(pod.Containers[0].VolumeMounts, corev1.VolumeMount{Name: "telemetry-environment", MountPath: TelemetryEnvironmentDir, ReadOnly: true})

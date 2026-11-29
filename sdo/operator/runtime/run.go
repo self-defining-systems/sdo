@@ -45,6 +45,7 @@ import (
 	"sdo.dev/operator/memory/observation"
 	"sdo.dev/operator/memoryhost"
 	"sdo.dev/operator/memoryhost/hostio"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/onboarding"
 	"sdo.dev/operator/render"
 	"sdo.dev/operator/rendered"
@@ -123,6 +124,10 @@ type RuntimeOptions struct {
 	// LeaseDuration shortens leader election in embedded runs that restart the
 	// controller; zero is the production lease.
 	LeaseDuration time.Duration
+	// Notifiers builds the incident notification routes (webhook, Kubernetes
+	// Events) from the notify section. The composition root supplies it so
+	// the runtime links no transport; nil sends no notification.
+	Notifiers notify.Factory
 }
 
 // Controller-internal constants: none is operator configuration.
@@ -139,11 +144,12 @@ const defaultStateBaselineStartTimeout = 30 * time.Second
 // Run launches the stable controller; accepted code executes in the memory host.
 // renderers is the deployment-renderer catalog and registry the application-
 // telemetry adapter registry; nil wires none. repairs is the source repair
-// deployment factory the composition root supplies.
-func Run(renderers *render.Catalog, registry *telemetry.Registry, repairs RepairDeployerFactory) {
+// deployment factory and notifiers the incident notification factory the
+// composition root supplies.
+func Run(renderers *render.Catalog, registry *telemetry.Registry, repairs RepairDeployerFactory, notifiers notify.Factory) {
 	broker.RunValidationChild(registry)
 	ctx, stop := terminationContext(context.Background())
-	err := RunWithOptions(ctx, nil, RuntimeOptions{Renderers: renderers, Telemetry: registry, RepairDeployer: repairs})
+	err := RunWithOptions(ctx, nil, RuntimeOptions{Renderers: renderers, Telemetry: registry, RepairDeployer: repairs, Notifiers: notifiers})
 	code := runExitCode(ctx, err)
 	stop()
 	if code == ExitTerminated {
@@ -1116,6 +1122,9 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if err := attachLifecycleTelemetry(controller, *lifecyclePath, jobDispatch, *repositoryMountPath); err != nil {
 		fmt.Fprintln(stderr, err)
 	}
+	if err := attachNotifications(ctx, controller, options.Notifiers, notify.Target{Settings: policy.Notify, Client: stateClient, ControlNamespace: *controlNamespace}, clock); err != nil {
+		fmt.Fprintln(stderr, err)
+	}
 	if *exitAfterClosure && controller.LastAcknowledgedIncidentID() != "" {
 		return nil
 	}
@@ -1840,6 +1849,26 @@ func attachLifecycleTelemetry(controller *Controller, path string, defaultEnable
 		}
 	}
 	controller.SetLifecycleSink(sink)
+	return nil
+}
+
+// attachNotifications starts the incident notification queue for the routes
+// the configuration selects. Like telemetry it is observational: routes that
+// cannot be built are reported and the controller runs without them.
+func attachNotifications(ctx context.Context, controller *Controller, factory notify.Factory, target notify.Target, clock notify.Clock) error {
+	if factory == nil {
+		return nil
+	}
+	routes, err := factory(target)
+	if err != nil {
+		return fmt.Errorf("incident notifications disabled: %w", err)
+	}
+	if len(routes) == 0 {
+		return nil
+	}
+	queue := notify.NewQueue(clock, routes...)
+	go queue.Run(ctx)
+	controller.SetNotifier(queue, controllerStateLocation(target.ControlNamespace))
 	return nil
 }
 

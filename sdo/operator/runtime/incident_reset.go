@@ -9,6 +9,7 @@ import (
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/install"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/runtime/lifecyclecore"
 )
 
@@ -76,6 +77,7 @@ func (c *Controller) ResetIncidents(ctx context.Context, now time.Time) (string,
 	}
 	c.emitLifecycleLocked(&contracts.LifecycleEvent{Event: PhaseClosed, RecordedAt: contractTimestamp(now), IncidentId: request.IncidentID, DispatchError: true,
 		AfterDispatchFindingKeys: afterDispatchKeys(c.timeline)})
+	c.notifyLocked(c.closedNotificationLocked(request, now, notify.OutcomeReset))
 	failure := cloneClosureFailure(c.closureFailure)
 	c.clearIncidentLocked()
 	c.responseStagesRunning = false
