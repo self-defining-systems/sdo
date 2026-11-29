@@ -25,6 +25,8 @@ var parseCallers = map[string]string{
 // repository Upkeep has not migrated: the stored override is read from a
 // checkout only by layout.ReadDeploymentPlan (through Read), and every other
 // Parse caller is listed above with its reason.
+//
+//ci:whole-tree
 func TestNoStrictPlanParseOfAnUnmigratedTree(t *testing.T) {
 	root, err := filepath.Abs("..")
 	if err != nil {
