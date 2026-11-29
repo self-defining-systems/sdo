@@ -46,6 +46,8 @@ a probe that needs a static dataset fails there, named by scenario and step.
 - Never assert that a particular record appears on a page of a list other users change (`Contains` of a seed
   record's name in `?per_page=20`). To exercise such a list, check its shape with `Each`, or save an id from the
   list and open it.
+- A killed iteration leaves marked records behind: a step's `ExactSet` queries only this iteration's unique
+  values. (In Setup, `ExactSet` selects the wanted members for the `SaveJSON` after it.)
 
 ## Read-later: data written once
 

@@ -798,7 +798,7 @@ func (e *Engine) sendStep(ctx context.Context, scenario Scenario, step Step, rng
 			return stepResult{outcome: OutcomeOK, request: line}
 		}
 		before := state.clone()
-		result := e.send(ctx, scenario, step, target, request, state, passwords, line)
+		result := e.send(ctx, scenario, step, target, request, state, passwords, line, phase)
 		if result.outcome == OutcomeOK {
 			creditOwn(step, request, scenario, state)
 			e.setups.mu.Lock()
@@ -822,7 +822,7 @@ func (e *Engine) sendStep(ctx context.Context, scenario Scenario, step Step, rng
 		}
 		return result
 	}
-	result := e.send(ctx, scenario, step, target, request, state, passwords, line)
+	result := e.send(ctx, scenario, step, target, request, state, passwords, line, phase)
 	if result.outcome == OutcomeOK {
 		creditOwn(step, request, scenario, state)
 	}
@@ -885,7 +885,7 @@ func (e *Engine) untilNotPending(ctx context.Context, scenario Scenario, step St
 }
 
 // send runs one built request and judges its answer.
-func (e *Engine) send(ctx context.Context, scenario Scenario, step Step, target Target, request Request, state State, passwords State, line string) stepResult {
+func (e *Engine) send(ctx context.Context, scenario Scenario, step Step, target Target, request Request, state State, passwords State, line string, phase stepPhase) stepResult {
 	if target.Scheme == "ssh" {
 		if carriesPassword(request, passwords) {
 			return stepResult{outcome: OutcomeInvalid, request: line, err: "an EXEC request may not send a probe-user password or token"}
@@ -930,7 +930,7 @@ func (e *Engine) send(ctx context.Context, scenario Scenario, step Step, target 
 	if truncated {
 		body = body[:MaxResponseBody]
 	}
-	observed := Response{Status: response.StatusCode, Header: response.Header.Clone(), Body: body, credentials: passwords}
+	observed := Response{Status: response.StatusCode, Header: response.Header.Clone(), Body: body, credentials: passwords, setup: phase == phaseSetup}
 	verdict := step.Endpoint.Check(observed, state)
 	if !verdict.OK && truncated && response.StatusCode >= 200 && response.StatusCode < 300 {
 		return stepResult{

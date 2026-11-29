@@ -112,7 +112,10 @@ func (e *HTTPEndpoint) ExactSet(path string, field string, want ...string) *HTTP
     no duplicates. field is the dotted path of each member's value inside an
     array element ("" when the elements are the values). Each {key} in want is
     filled from State. Use it when the probe owns the data, so the healthy set
-    is known exactly.
+    is known exactly. In a Setup step it selects instead of judging: it keeps
+    the wanted members of the array, drops the rest (a record a killed iteration
+    left behind), and the step's SaveJSON reads that selection; a wanted member
+    missing or answered more than once still fails.
 
 func (e *HTTPEndpoint) Includes(path string, field string, want string) *HTTPEndpoint
     Includes requires the JSON array at dotted path ("" for the whole body) to
@@ -212,11 +215,4 @@ type HeldFailure struct {
 }
     HeldFailure is a failing scenario the detector's persistence hold still
     withholds: Detect does not report it yet.
-
-func HeldFailures(spec sdk.DetectorSpec, ctx sdk.DetectionContext, workload string) []HeldFailure
-    HeldFailures are the scenarios of detector's workload whose newest usable
-    sample failed but which its persistence hold still withholds. A detector
-    with no hold (one whose spec sets Persistence.MinDuration, or not a health
-    detector) holds nothing back. The detector itself stays pure: whether a held
-    failure is reported early is the caller's decision.
 ```
