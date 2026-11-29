@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -22,6 +21,9 @@ func (f shownFindings) AgentRequest(request *contracts.IncidentRequest) {
 		request.MemorySnapshot.Detectors = nil
 	}
 }
+func (shownFindings) AlertOpening() contracts.IncidentOpening {
+	return contracts.IncidentOpening_INCIDENT_OPENING_ALERTS
+}
 func (shownFindings) AgentTool(response ToolResponse) ToolResponse               { return response }
 func (shownFindings) AgentEvidence(request IncidentRequest) IncidentRequest      { return request }
 func (shownFindings) AgentBriefs(briefs []investigatorBrief) []investigatorBrief { return briefs }
@@ -37,19 +39,20 @@ func (shownFindings) RestoreTask(controller *IncidentRequest, task *contracts.In
 }
 
 // hiddenFindings keeps every detector finding from the agent (response.findings hidden): the agent learns only
-// that an incident is open in its namespace and investigates with live reads. Detection, incident opening, the
-// automatic stage and closure still read the controller's own copies.
+// that an incident is open in its namespace (the task's opening says SDO withholds its findings) and investigates
+// with live reads. Detection, incident opening, the automatic stage and closure still read the controller's own
+// copies.
 type hiddenFindings struct{}
+
+func (hiddenFindings) AlertOpening() contracts.IncidentOpening {
+	return contracts.IncidentOpening_INCIDENT_OPENING_ALERTS_WITHHELD
+}
 
 // hiddenFindingsNotice stands where a findings page would be.
 const hiddenFindingsNotice = "SDO does not show its detector findings in this configuration. An incident is open in this application's namespace; investigate it with live reads (kubectl, sdo metrics, sdo logs, sdo traces, sdo source)."
 
 // hiddenRecoveryWithdrawn replaces the name of the alert that withdrew a verified recovery.
 const hiddenRecoveryWithdrawn = "an alert of this incident failed again after recovery was verified"
-
-func hiddenIncidentPage(namespace string) string {
-	return fmt.Sprintf("An incident is open in namespace %s. SDO does not show its detector findings in this configuration; investigate with live reads and fix what you find.", namespace)
-}
 
 func (hiddenFindings) AgentRequest(request *contracts.IncidentRequest) {
 	request.Findings, request.DetectorHistory, request.DriftEvents, request.StateChanges = nil, nil, nil, nil
@@ -63,9 +66,6 @@ func (hiddenFindings) AgentRequest(request *contracts.IncidentRequest) {
 		// Earlier attempts are chosen by the incident's opening keys.
 		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot)
 		request.MemorySnapshot.EarlierAttempts = nil
-	}
-	if request.GetExternalMessage() == "" && request.GetPage() == "" {
-		request.Page = hiddenIncidentPage(request.GetNamespace())
 	}
 }
 

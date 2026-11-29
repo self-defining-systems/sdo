@@ -1383,10 +1383,23 @@ is the composition root: it builds, from that selection,
   bindings, investigator briefs, the closing turn), applying a `FindingsProvider` (shown,
   or hidden: no finding, page rendered from findings, detector history, coverage or alert
   key reaches the agent; an inbox page is kept) and the catalog. Detection, opening, the
-  automatic stage and closure always read the controller's own copies.
+  automatic stage and closure always read the controller's own copies. The view also stamps
+  the task's typed terms (`responder_return.go`): `IncidentRequest.opening` (alerts, alerts
+  withheld under hidden findings, a page through the inbox, or an external alert) and
+  `responder_return` (`GIVE_UP`: SDO decides Recovered and moves the session to its closing
+  turn, the agent returns only to give up; `WHEN_FIXED`: a page or external alert no
+  detector clears, the agent returns once it verified the fix, or to give up). The incident
+  source chooses them (`IncidentSource.agentTerms`), given the findings provider's
+  `AlertOpening`. The worker renders the first message's one return line and opening from
+  them; every Go-rendered return sentence (paged tool summaries, `sdo detect`'s page line,
+  verification summaries, the recovered notice) comes from the same terms, and no skill or
+  prompt file says its own (a Go and a Python lint keep it so). Contract rule
+  `incident.opening` ties the terms to `external_message` and `page`; a task without them
+  (written before the fields) is read as Go would have chosen them.
 
 `composition_architecture_test.go` keeps reads of those settings inside
-`composition*.go`, and `mode_matrix_test.go` runs every supported combination (full,
+`composition*.go`, and `mode_matrix_test.go` (with `mode_matrix_*_test.go` invariants such as
+the task terms in `mode_matrix_wording_test.go`) runs every supported combination (full,
 detectors off, detectors as clues, playbooks off, both off, findings hidden) through the
 same wiring against shared invariants. A new configuration is a settings file; a new
 behaviour is a new implementation of one of these interfaces, selected in `Compose`.

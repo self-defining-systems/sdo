@@ -96,16 +96,20 @@ func encodeMarkedTask(t *testing.T, view ResponderView, request IncidentRequest,
 	return typed, payload
 }
 
-// With response.findings hidden the task says only that an incident is open in the namespace: no finding, detector
-// history, drift, coverage, alert keys, candidate block or earlier attempt matched on those keys.
+// With response.findings hidden the task says only that SDO's alerts opened an incident whose findings it withholds
+// (a typed opening, never a stand-in page): no finding, detector history, drift, coverage, alert keys, candidate
+// block or earlier attempt matched on those keys.
 func TestHiddenFindingsNeverReachTheAgentTask(t *testing.T) {
 	request := markedIncident(t)
 	typed, payload := encodeMarkedTask(t, hiddenView(t), request, markedSnapshot(request))
 	if strings.Contains(string(payload), hiddenFindingMarker) {
 		t.Fatalf("hidden finding reached the agent task: %s", payload)
 	}
-	if typed.GetPage() == "" || !strings.Contains(typed.GetPage(), request.Namespace) {
-		t.Fatalf("the task must say an incident is open in %s, page = %q", request.Namespace, typed.GetPage())
+	if typed.GetOpening() != contracts.IncidentOpening_INCIDENT_OPENING_ALERTS_WITHHELD || typed.GetPage() != "" {
+		t.Fatalf("the task must say SDO withholds its alerts, without a stand-in page: opening %v, page %q", typed.GetOpening(), typed.GetPage())
+	}
+	if typed.GetResponderReturn() != contracts.ResponderReturn_RESPONDER_RETURN_GIVE_UP {
+		t.Fatalf("a detected incident's responder returns only to give up, got %v", typed.GetResponderReturn())
 	}
 	if err := wire.Validate(typed); err != nil {
 		t.Fatalf("hidden task is not a valid incident request: %v", err)
@@ -140,6 +144,8 @@ func TestShownFindingsTaskIsUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.MemorySnapshot = snapshot
+	// The terms are the only addition: SDO's alerts opened it, and SDO decides recovery.
+	want.Opening, want.ResponderReturn = contracts.IncidentOpening_INCIDENT_OPENING_ALERTS, contracts.ResponderReturn_RESPONDER_RETURN_GIVE_UP
 	if !proto.Equal(shown, want) {
 		t.Fatalf("shown findings changed the task:\n got %v\nwant %v", shown, want)
 	}

@@ -19,9 +19,9 @@ description: Incident repair.
 - **Restore lost data.** Use its authoritative copy first. Before recreating, search all backups or copies: configuration, jobs, object stores, replicas. Never seed substitute data to pass health checks.
 - **App-managed state** (schema, migrations, indexes, caches) behind its code or config: bring it current through the app's own maintenance path; hand edits are a last resort.
 - **Late background work**: drain the queue (workers, poison jobs); never edit app code; note it if nothing drains.
-- **Verify recovery.** Detector-opened: done is Recovered for all alerts, joined too, not one passing test. Paged: `completed` if verified, else `failed`.
-  Fenced: return unless this incident's test fails; then keep working.
+- **Verify recovery.** Recovered covers every alert of the incident, joined ones too, not one passing test.
+  When to return is your first message's instruction; `completed` only if you verified the fix, else `failed`.
   Recovery covers all users. Probes sample user health. Never change state for probe/test identities. If the app serves others, verify with real traffic or a non-SDO request.
-  Background results are interim. The last result stands.
+  Background results are interim; keep working. The last result stands.
 - **Record.** `findings` (always required): evidence and where, what you ruled out and why, gaps.
   Omit probable causes. `agent_changes`: what, where, when (RFC 3339), or empty.

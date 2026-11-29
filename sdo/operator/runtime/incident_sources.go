@@ -45,6 +45,10 @@ type IncidentSource interface {
 	stageHandoff() bool
 	// admitsRequest reports whether a persisted incident request came from this source; RestoreState refuses others.
 	admitsRequest(*contracts.IncidentRequest) bool
+	// agentTerms is what the responder is told about how the incident opened and when to return
+	// (responder_return.go), given the page the request carries and the opening the findings provider gives an
+	// alert-opened incident.
+	agentTerms(page pageEntry, alerts contracts.IncidentOpening) agentTerms
 }
 
 // detectedIncidents opens incidents on detector openers (and pages that join them) and closes one when its alert set
@@ -80,6 +84,18 @@ func (detectedIncidents) holdsStartup() bool  { return true }
 func (detectedIncidents) stageHandoff() bool  { return true }
 func (detectedIncidents) admitsRequest(request *contracts.IncidentRequest) bool {
 	return request.GetExternalMessage() == ""
+}
+
+// agentTerms: SDO decides Recovered on the alert set, so the agent returns only to give up, unless the incident
+// carries a page, which no detector clears: Recovered is judged after the responder returned.
+func (detectedIncidents) agentTerms(page pageEntry, alerts contracts.IncidentOpening) agentTerms {
+	switch page {
+	case pageOpening:
+		return agentTerms{Opening: contracts.IncidentOpening_INCIDENT_OPENING_PAGE, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED}
+	case pageJoined:
+		return agentTerms{Opening: alerts, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED}
+	}
+	return agentTerms{Opening: alerts, Return: contracts.ResponderReturn_RESPONDER_RETURN_GIVE_UP}
 }
 
 // pagedIncidents opens an incident only on an external page and closes it when the responder returns. Detectors,
@@ -128,9 +144,9 @@ func (pagedIncidents) closesOnReturn() bool { return true }
 
 // verify is a paged incident's `sdo verify` from the controller (the result check): no detector verifies a page;
 // the responder's own verify re-runs the Diagnose of the playbooks it applied (responderTool).
-func (pagedIncidents) verify(context.Context, *Controller, string, *IncidentResult) ToolResponse {
+func (p pagedIncidents) verify(context.Context, *Controller, string, *IncidentResult) ToolResponse {
 	return ToolResponse{Command: "verify", VerificationStatus: VerificationAwaitingResponderCompletion,
-		Summary: "External incident: declare completion by returning your result. No detector verification is available."}
+		Summary: "External incident. " + p.agentTerms(noPage, 0).returnSentence()}
 }
 
 // responderTool answers check and verify for a paged incident, and detect unless clues give it the candidate view.
@@ -140,7 +156,7 @@ func (p pagedIncidents) responderTool(ctx context.Context, l *ResponderLoop, com
 		return response, false
 	}
 	response.VerificationStatus = VerificationAwaitingResponderCompletion
-	response.Summary = "External incident: detectors are disabled. Investigate with live reads and return your completed result when done."
+	response.Summary = "External incident: investigate with live reads. " + p.agentTerms(noPage, 0).returnSentence()
 	if command == "verify" && l != nil {
 		runs, err := l.appliedPlaybookDiagnoses(ctx)
 		if err != nil {
@@ -164,18 +180,25 @@ func (pagedIncidents) admitsRequest(request *contracts.IncidentRequest) bool {
 	return request.GetExternalMessage() != ""
 }
 
+// agentTerms: an external alert opened the incident, and the responder's return closes it.
+func (pagedIncidents) agentTerms(pageEntry, contracts.IncidentOpening) agentTerms {
+	return agentTerms{Opening: contracts.IncidentOpening_INCIDENT_OPENING_EXTERNAL, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED}
+}
+
 // incidents is the controller's incident source.
 func (c *Controller) incidents() IncidentSource { return c.config.Composition.Incidents }
 
 // incidentSource is the loop's incident source. A loop built without one (a test or a tool replay) takes its
-// request's: a paged request without clues, otherwise detected, so a paged request never gains detector authority.
+// request's (requestIncidentSource).
 func (l *ResponderLoop) incidentSource(request IncidentRequest) IncidentSource {
-	switch {
-	case l.Incidents != nil:
+	if l.Incidents != nil {
 		return l.Incidents
-	case request.ExternalMessage != "":
-		return pagedIncidents{}
-	default:
-		return detectedIncidents{pages: true}
 	}
+	return requestIncidentSource(request.ExternalMessage)
+}
+
+// agentTerms are the loop's terms for a request (responder_return.go): the opening its task carries and when its
+// return matters. Tool outputs render the return sentence from them.
+func (l *ResponderLoop) agentTerms(request IncidentRequest) agentTerms {
+	return l.incidentSource(request).agentTerms(pageEntryOf(request.Page, request.OpeningKeys), l.View.resolved().Findings.AlertOpening())
 }

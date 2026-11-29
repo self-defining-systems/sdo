@@ -111,9 +111,16 @@ RL1 typed SDK gaps include resources to scope a decline to one confirmed cause; 
 Incident-open `playbook_coverage` is copied from the controller request into outcome field 35. The match and unexplained-finding lists retain their initial deterministic ordering. Match IDs and bindings link to application/action receipts; coverage alone is not repair attribution. See [agent-selected repair evidence](automatic-repair.md).
 
 The responder's first message is `responder.instructions`: one short instruction line (investigate and fix;
-the `sdo` command is available and its skills are named but not required; SDO ends the session on recovery;
-until then, return only to give up; never print a credential), the page (the incident, its opening alerts and onset, the
-candidate block), earlier attempts' notes and the result-field line. It holds no finding and no request JSON,
+the `sdo` command is available and its skills are named but not required; the return line; never print a
+credential), the page (the incident, its opening alerts and onset, the candidate block), earlier attempts' notes and
+the result-field line. The return line and the opening come from the task's typed `opening` and
+`responder_return` (IncidentRequest fields 48 and 49, chosen by Go's composition): `GIVE_UP` reads "Done is SDO's
+recovered verdict; it ends your work. Until then, return only to give up." (before these fields the line read "On
+detector alerts, done is SDO's recovered verdict; it ends your work."); `WHEN_FIXED` (a page or an external alert,
+which no detector clears) tells the agent to return `completed` once it verified the reported problem is fixed, or
+`failed` to give up. Under `response.findings: hidden` the opening is `INCIDENT_OPENING_ALERTS_WITHHELD` and the
+task carries no `page`; the first message says SDO's alerts opened it and withholds its findings. A task without
+the fields (older runs) is read from `external_message`, `page` and `opening_keys`. It holds no finding and no request JSON,
 tells the agent to read no skill and prescribes no first command. The model-facing incident result is only
 `findings` and `agent_changes`; the worker fills `incident_id`, `status` and `timing`. Warm/cold strategy,
 `responder.incident_data`, inlined playbook bodies and their former part names

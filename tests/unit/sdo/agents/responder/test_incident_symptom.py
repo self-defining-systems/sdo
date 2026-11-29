@@ -149,25 +149,23 @@ def test_other_openers_keep_their_one_line_description_with_the_open_time() -> N
 def test_an_external_alert_is_stated_as_is() -> None:
     request = IncidentRequest(incident_id="x", namespace="app", external_message="disk full")
     request.detected_at.FromDatetime(OPENED)
-    assert symptom(request) == "Opened on external alert at 12:00:40 UTC; return when it is fixed:\ndisk full"
+    assert symptom(request) == "Opened on external alert at 12:00:40 UTC:\ndisk full"
 
 
 def test_a_page_that_opened_a_detected_incident_is_stated_as_is() -> None:
     request = IncidentRequest(incident_id="x", namespace="app", page="users see errors\non checkout")
     request.detected_at.FromDatetime(OPENED)
-    assert (
-        symptom(request) == "Opened on a page at 12:00:40 UTC. "
-        "Before returning `completed`, verify the reported problem is fixed. "
-        "Use `failed` if you cannot verify recovery.\nusers see errors\non checkout"
-    )
+    assert symptom(request) == "Opened on a page at 12:00:40 UTC:\nusers see errors\non checkout"
     assert opened_on(request) == "page"
 
 
-def test_a_page_that_joined_a_detected_incident_leaves_its_symptom() -> None:
+def test_a_page_that_joined_a_detected_incident_follows_its_alerts() -> None:
+    """The return of an incident holding a page waits for the reported problem, so the page is shown."""
     finding = _test_finding("a")
     request = _request(finding)
+    alerts = symptom(request)
     request.page = "users see errors"
-    assert "page" not in symptom(request)
+    assert symptom(request) == alerts + "\nA page also reported:\nusers see errors"
 
 
 def test_an_external_alert_reaches_the_agent_whole_with_its_line_breaks() -> None:

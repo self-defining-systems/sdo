@@ -39,7 +39,7 @@ def test_the_first_message_requires_no_skill_and_no_command() -> None:
 
     for forced in ("Read your skills", "SKILL.md", "Start with", "subagent", "orchestrat"):
         assert forced not in prompt
-    assert "done is SDO's recovered verdict" in prompt
+    assert "Done is SDO's recovered verdict; it ends your work. Until then, return only to give up." in prompt
 
 
 def test_the_fixed_part_of_the_first_message_cannot_grow_back() -> None:
@@ -76,14 +76,16 @@ def test_a_condition_names_the_object_and_the_condition() -> None:
     assert "Opened on Deployment/api crash-looping" in str(_responder_prompt(request))
 
 
-def test_an_external_alert_says_to_return_when_it_is_fixed() -> None:
+def test_an_external_alert_says_its_return_closes_it() -> None:
     request = incident(1)
     del request.findings[:]
     del request.detector_history[:]
     request.external_message = "disk full on the batch node"
 
     prompt = str(_responder_prompt(request))
-    assert "return when it is fixed:\ndisk full on the batch node" in prompt
+    assert "your return closes it: return `completed` once you verify the reported problem is fixed" in prompt
+    assert ":\ndisk full on the batch node" in prompt
+    assert "return only to give up" not in prompt
 
 
 def test_the_repair_policy_stays_in_the_request_not_the_prompt() -> None:

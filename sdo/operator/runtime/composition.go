@@ -31,8 +31,9 @@ func Compose(policy settings.Config) Composition {
 // composeComponents is Compose for an already derived selection; tests build compositions from it directly.
 func composeComponents(components settings.Components) Composition {
 	catalog := newPlaybookCatalog(components)
-	return Composition{Selected: components, Playbooks: catalog, View: newResponderView(components, catalog),
-		Incidents: newIncidentSource(components)}
+	incidents := newIncidentSource(components)
+	return Composition{Selected: components, Playbooks: catalog, View: newResponderView(components, catalog, incidents),
+		Incidents: incidents}
 }
 
 // DefaultComposition is the composition of the default settings: detectors open incidents, learned playbooks and
@@ -91,26 +92,44 @@ type FindingsProvider interface {
 	// RestoreTask copies the evidence a frozen agent task carries back into the controller's request: what the
 	// provider shows comes from the task, and the controller keeps its own copy of what the task never carried.
 	RestoreTask(controller *IncidentRequest, task *contracts.IncidentRequest)
+	// AlertOpening is how the agent is told SDO's detector alerts opened an incident: with the alerts, or withheld.
+	AlertOpening() contracts.IncidentOpening
 }
 
 // ResponderView is the one boundary for everything the responder agent sees: its task, every sdo tool output, the
-// menu and the closing turn. It applies the findings provider and the playbook catalog in one place. The zero
-// value is the default composition's view.
+// menu and the closing turn. It applies the findings provider, the playbook catalog and the incident source's
+// terms (how the incident opened and when to return) in one place. The zero value is the default composition's
+// view, except that a view without an incident source takes each request's (requestIncidentSource).
 type ResponderView struct {
 	Findings  FindingsProvider
 	Playbooks PlaybookCatalog
+	Incidents IncidentSource
 }
 
 func (v ResponderView) resolved() ResponderView {
 	if v.Findings == nil || v.Playbooks == nil {
-		return DefaultComposition().View
+		incidents := v.Incidents
+		v = DefaultComposition().View
+		v.Incidents = incidents
 	}
 	return v
+}
+
+// stampTerms writes the terms the incident source chooses into an agent-facing request (responder_return.go). It
+// reads the request's page and opening keys, so it runs before the findings provider edits them.
+func (v ResponderView) stampTerms(request *contracts.IncidentRequest) {
+	incidents := v.Incidents
+	if incidents == nil {
+		incidents = requestIncidentSource(request.GetExternalMessage())
+	}
+	terms := incidents.agentTerms(pageEntryOf(request.GetPage(), request.GetOpeningKeys()), v.Findings.AlertOpening())
+	request.Opening, request.ResponderReturn = terms.Opening, terms.Return
 }
 
 // AgentRequest is the agent-facing copy of an incident request, edited in place.
 func (v ResponderView) AgentRequest(request *contracts.IncidentRequest) {
 	v = v.resolved()
+	v.stampTerms(request)
 	v.Findings.AgentRequest(request)
 	v.Playbooks.AgentRequest(request)
 }
@@ -134,6 +153,9 @@ func (v ResponderView) AgentBriefs(briefs []investigatorBrief) []investigatorBri
 // AgentReflection is the agent-facing copy of a closing or cleanup turn's request, edited in place.
 func (v ResponderView) AgentReflection(request *contracts.ReflectionRequest) {
 	v = v.resolved()
+	if request.GetClosure().GetRequest() != nil {
+		v.stampTerms(request.Closure.Request)
+	}
 	v.Findings.AgentReflection(request)
 	if request.GetClosure().GetRequest() != nil {
 		v.Playbooks.AgentRequest(request.Closure.Request)
@@ -145,8 +167,8 @@ func (v ResponderView) RestoreTask(controller *IncidentRequest, task *contracts.
 	v.resolved().Findings.RestoreTask(controller, task)
 }
 
-func newResponderView(components settings.Components, catalog PlaybookCatalog) ResponderView {
-	return ResponderView{Findings: newFindingsProvider(components), Playbooks: catalog}
+func newResponderView(components settings.Components, catalog PlaybookCatalog, incidents IncidentSource) ResponderView {
+	return ResponderView{Findings: newFindingsProvider(components), Playbooks: catalog, Incidents: incidents}
 }
 
 // newPlaybookCatalog is the catalog the selection makes (implementations in playbook_catalog.go): none with

@@ -1825,9 +1825,9 @@ func (l *ResponderLoop) verify(ctx context.Context, applied []selectedPlan, resp
 		response.Summary = fmt.Sprintf("verification: %d open findings", len(findings)) + pendingEvaluationSummary(states)
 		switch {
 		case response.Healthy && len(response.Drift) > 0:
-			response.Summary = fmt.Sprintf("verification: health is clear, but %d object(s) still differ from the accepted source; restore them or explain why they should differ, then return the structured incident result", len(response.Drift))
+			response.Summary = fmt.Sprintf("verification: health is clear, but %d object(s) still differ from the accepted source; restore them or explain in your result why they should differ; %s", len(response.Drift), l.agentTerms(l.Request).verifiedHealthy())
 		case response.Healthy:
-			response.Summary = "verification: healthy; return the structured incident result immediately"
+			response.Summary = "verification: healthy; " + l.agentTerms(l.Request).verifiedHealthy()
 		}
 	}
 }
