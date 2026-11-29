@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.fuzzops.row_metrics import main, measure
+from benchmarks.fuzzops.row_metrics import main, measure, plan_writes
 
 
 def at(second: int) -> str:
@@ -649,3 +649,49 @@ def test_vanilla_rows_count_every_page_as_a_harness_page(tmp_path: Path) -> None
     (tmp_path / "operator/pages.jsonl").write_text("".join(json.dumps(p) + "\n" for p in pages))
     row = measure(tmp_path)
     assert (row.arm, row.external_pages, row.external_page_at) == ("vanilla", 2, [at(3), at(70)])
+
+
+def test_plan_writes_time_each_write_and_mark_a_completion_bound() -> None:
+    db = {"kind": "Deployment", "name": "db", "namespace": "app"}
+    patch = {"patch_object": {"ref": db}}
+    timed = {"applied": True, "started_at": at(10), "completed_at": at(90), "plan": {"actions": [patch]}}
+    assert [(w.at.strftime("%Y-%m-%dT%H:%M:%SZ"), w.source, w.targets) for w in plan_writes(timed)] == [
+        (at(10), "plan_application_started_at", ("deployment/db",))
+    ]
+    # Only the completion recorded: the completion, named as such.
+    untimed = {"applied": True, "completed_at": at(90), "actions_applied": [patch]}
+    assert [(w.source, w.targets) for w in plan_writes(untimed)] == [
+        ("plan_application_completed_at", ("deployment/db",))
+    ]
+    assert list(plan_writes(timed | {"dry_run": True})) == []
+    # A read and a wait write nothing; a value's source is read, never written.
+    reads = timed | {
+        "plan": {
+            "actions": [
+                {"kubernetes_request": {"method": "GET", "ref": db}},
+                {"wait_for": {"ref": db}},
+            ]
+        }
+    }
+    assert [w.source for w in plan_writes(reads)] == ["plan_application_completed_at"]
+    settings = {"kind": "ConfigMap", "name": "settings", "namespace": "app"}
+    valued = timed | {"plan": {"actions": [{"set_field": {"ref": db, "value": {"source": {"ref": settings}}}}]}}
+    assert [w.targets for w in plan_writes(valued)] == [("deployment/db",)]
+    # An exec runs for a time the plan does not record: the write after it is bounded by the completion. A refused
+    # action never wrote.
+    pod = {"kind": "Pod", "name": "db-6d4f8b7c9-abcde", "namespace": "app"}
+    cache = {"kind": "Deployment", "name": "cache", "namespace": "app"}
+    actions = [{"ensure_exec": {"ensure": {"pod": pod}}}, patch, {"restart_rollout": {"ref": cache}}]
+    mixed = timed | {
+        "plan": {"actions": actions},
+        "actions_applied": actions[:2],
+        "action_reports": [
+            {"status": "applied"},
+            {"action_index": 1, "status": "applied"},
+            {"action_index": 2, "status": "refused"},
+        ],
+    }
+    assert [(w.at.strftime("%Y-%m-%dT%H:%M:%SZ"), w.source, w.targets) for w in plan_writes(mixed)] == [
+        (at(10), "plan_application_started_at", ("pod/db-6d4f8b7c9-abcde",)),
+        (at(90), "plan_application_completed_at", ("deployment/db",)),
+    ]

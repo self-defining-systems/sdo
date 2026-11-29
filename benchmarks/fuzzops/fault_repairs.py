@@ -3,9 +3,10 @@
 A run's record lists every member fault with its arrival, the Kubernetes objects it touched and whether it was
 repaired at the end, but not when. A repaired member's repair time is the first operator write to one of its objects
 at or after its arrival: a plain agent session's tool call, the SDO responder's tool call, change record or
-`sdo mitigate` plan, an SDO automatic-stage plan, or a broker-deployed source repair. A run with one injected fault
-takes the first write of any target when none names the fault's objects. Otherwise the member keeps no time and says
-why. Times are seconds after the inject.
+`sdo mitigate` plan, an SDO automatic-stage plan, or a broker-deployed source repair. Each write is timed when it
+was written (a plan's at its own write, never at the end of the waits that follow; see row_metrics.plan_writes). A
+run with one injected fault takes the first write of any target when none names the fault's objects. Otherwise the
+member keeps no time and says why. Times are seconds after the inject.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from benchmarks.fuzzops.row_metrics import (
     _transcript,
     inject_at,
     measure,
+    plan_writes,
 )
 
 if TYPE_CHECKING:
@@ -113,19 +115,6 @@ def _change_targets(text: object) -> tuple[str, ...]:
     return tuple(targets)
 
 
-def _refs(value: object) -> Iterator[Document]:
-    """The objects a plan's actions write: every namespaced object reference except what an action only observes."""
-    if isinstance(value, dict):
-        if isinstance(value.get("kind"), str) and isinstance(value.get("name"), str) and value.get("namespace"):
-            yield value
-        for key, item in value.items():
-            if key != "observe":
-                yield from _refs(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _refs(item)
-
-
 def _plan_evidence(doc: Document) -> Iterator[Evidence]:
     stage = [
         _object(m.get("apply_receipt"))
@@ -134,20 +123,10 @@ def _plan_evidence(doc: Document) -> Iterator[Evidence]:
     ]
     staged = {plan.get("application_id") for plan in stage if plan.get("application_id")}
     for plan in [*_objects(doc.get("plan_applications")), *stage]:
-        if plan.get("applied") is not True or plan.get("dry_run") or plan.get("rolled_back"):
-            continue
-        at = _time(plan.get("applied_at")) or _time(plan.get("completed_at"))
-        if at is None:
-            continue
-        refs = [
-            *(_object(e.get("ref")) for e in _objects(plan.get("object_effects")) if e.get("confirmed")),
-            *_refs([plan.get("actions_applied"), plan.get("plan")]),
-        ]
-        targets = tuple(dict.fromkeys(_target(r["kind"], r["name"]) for r in refs if r.get("kind") and r.get("name")))
-        source = "plan_application_applied_at" if _time(plan.get("applied_at")) else "plan_application_completed_at"
         # The automatic stage's plans are its prior stages; every other applied plan is the responder's.
         automatic = plan in stage or plan.get("application_id") in staged
-        yield Evidence(Write(at, source, targets), "sdo_automatic_stage" if automatic else "sdo_responder")
+        actor = "sdo_automatic_stage" if automatic else "sdo_responder"
+        yield from (Evidence(write, actor) for write in plan_writes(plan))
 
 
 def _source_repair(ledger: Document, doc: Document) -> Iterator[Evidence]:

@@ -7,6 +7,8 @@ the evidence host. It prints one row per directory, including invalid runs.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import hashlib
 import json
 import math
@@ -739,6 +741,130 @@ def first_episode_end(record: Document, inject: datetime | None) -> float | None
     return end
 
 
+_READ_METHODS = frozenset({"get", "list", "watch", "head"})
+#: Plan actions that are one Kubernetes object write (or read) and return: the next action starts right after. Every
+#: other action (exec, job, HTTP, wait, store, script, an object delete that waits for the object to go) runs for a
+#: time the plan does not record.
+_OBJECT_WRITE_ACTIONS = frozenset(
+    {
+        "reconcile_from_source",
+        "rollback",
+        "set_field",
+        "restart_rollout",
+        "create_from_source",
+        "delete_pod",
+        "scale_workload",
+        "remove_service_port",
+        "patch_object",
+        "apply_object",
+        "kubernetes_request",
+        "retire_old_revision",
+        "retry_admission",
+        "propose_source_change",
+        "escalate",
+    }
+)
+#: Actions that write no object: a wait, a source proposal (recorded for the broker) and an escalation.
+_NO_WRITE_ACTIONS = frozenset({"wait_for", "propose_source_change", "escalate"})
+#: Keys under which an action names an object it reads, never writes: what it observes, where a value comes from and
+#: the credential it uses.
+_READ_KEYS = frozenset({"observe", "observed", "source", "credential", "credentials", "credential_ref"})
+_PASSTHROUGH_SUBRESOURCES = frozenset({"proxy", "portforward"})
+_SINGULAR = {"endpoints": "endpoints", "ingresses": "ingress", "networkpolicies": "networkpolicy"}
+
+
+def _refs(value: object, skip: frozenset[str] = frozenset({"observe"})) -> Iterator[Document]:
+    """The objects a plan's actions name: every namespaced object reference except under the skipped keys (by
+    default what an action only observes; an opaque script's inputs stay, as a store it may have written)."""
+    if isinstance(value, dict):
+        if isinstance(value.get("kind"), str) and isinstance(value.get("name"), str) and value.get("namespace"):
+            yield value
+        for key, item in value.items():
+            if key not in skip:
+                yield from _refs(item, skip)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _refs(item, skip)
+
+
+def _reads_only(action: Document) -> bool:
+    request = _object(action.get("kubernetes_request"))
+    return bool(request) and str(request.get("method", "")).upper() in {"GET", "HEAD"}
+
+
+def _ref_targets(refs: Iterable[Document]) -> list[str]:
+    return [_target(ref["kind"], ref["name"]) for ref in refs if ref.get("kind") and ref.get("name")]
+
+
+def _script_writes(report: Document) -> Iterator[tuple[datetime, list[str]]]:
+    """Each Kubernetes write a plan script made, at its request's start: the objects the receipt says it wrote, else
+    (an exec, which writes through the container) the object its API path names
+    (`.../namespaces/<ns>/<resource>/<name>[/<subresource>]`). A failed request and a request passed through to the
+    workload (`proxy`, `portforward`) wrote no object."""
+    raw = report.get("script_result_json")
+    try:
+        result = json.loads(base64.b64decode(raw, validate=True)) if isinstance(raw, str) else raw
+    except (ValueError, binascii.Error):
+        return
+    for receipt in _objects(_object(result).get("receipts")):
+        at = _time(receipt.get("started_at"))
+        if at is None or str(receipt.get("method", "")).lower() in _READ_METHODS:
+            continue
+        status = receipt.get("status")
+        if not isinstance(status, int) or not (200 <= status < 300 or status == 101):
+            continue  # refused or failed: nothing written
+        targets = _ref_targets(_objects(receipt.get("written")))
+        path = re.search(r"/namespaces/[^/]+/([a-z]+)/([^/?]+)(?:/([a-z]+))?", str(receipt.get("path", "")))
+        if not targets and path and path[3] not in _PASSTHROUGH_SUBRESOURCES:
+            targets = [_target(_SINGULAR.get(path[1], path[1].removesuffix("s")), path[2])]
+        if targets:
+            yield at, targets
+
+
+def plan_writes(plan: Document) -> Iterator[Write]:
+    """The writes of one applied plan application, each at the time it was written when the evidence records it.
+
+    A plan applies its actions in order. An object write lands as its action runs; rollout and recovery waits come
+    after every action. So an action whose predecessors are all single object writes starts at the application's
+    start (plan_application_started_at: a lower bound, about a second of preflight before the write), and a script's
+    write is at its receipt's start (plan_script_write_started_at).
+    Any other object the plan names or confirmed it changed (an action after an exec, job, wait or script; an opaque
+    script's inputs; a Pod the executor replaced) has no write time of its own: it takes the completion, a bound after
+    the write (plan_application_completed_at). An agent's tool call is likewise timed at its start.
+    """
+    if plan.get("applied") is not True or plan.get("dry_run") or plan.get("rolled_back"):
+        return
+    started, completed = _time(plan.get("started_at")), _time(plan.get("completed_at"))
+    actions = list(_objects(_object(plan.get("plan")).get("actions"))) or list(_objects(plan.get("actions_applied")))
+    reports = {
+        report.get("action_index", 0): report
+        for report in _objects(plan.get("action_reports"))
+        if isinstance(report.get("action_index", 0), int)
+    }
+    timed: list[Write] = []
+    known = started is not None
+    for index, action in enumerate(actions):
+        report = _object(reports.get(index))
+        if report.get("status") in {"prepared", "refused"}:
+            continue  # never ran
+        if "run_script" in action:
+            timed.extend(
+                Write(at, "plan_script_write_started_at", tuple(targets)) for at, targets in _script_writes(report)
+            )
+        elif known and started is not None and not set(action) <= _NO_WRITE_ACTIONS and not _reads_only(action):
+            timed.append(Write(started, "plan_application_started_at", tuple(_ref_targets(_refs(action, _READ_KEYS)))))
+        known = known and set(action) <= _OBJECT_WRITE_ACTIONS
+    done = {target for write in timed for target in write.targets}
+    named = [
+        *_ref_targets(_object(e.get("ref")) for e in _objects(plan.get("object_effects")) if e.get("confirmed")),
+        *_ref_targets(_refs(plan.get("actions_applied"))),
+    ]
+    rest = tuple(dict.fromkeys(target for target in named if target not in done))
+    yield from timed
+    if completed is not None and (rest or not timed):
+        yield Write(completed, "plan_application_completed_at", rest)
+
+
 def _plan_writes(doc: Document) -> Iterator[Write]:
     plans = list(_objects(doc.get("plan_applications")))
     plans.extend(
@@ -747,16 +873,7 @@ def _plan_writes(doc: Document) -> Iterator[Write]:
         for m in _objects(stage.get("mitigations"))
     )
     for plan in plans:
-        if plan.get("applied") is not True or plan.get("dry_run") or plan.get("rolled_back"):
-            continue
-        targets = []
-        for effect in _objects(plan.get("object_effects")):
-            ref = _object(effect.get("ref"))
-            if effect.get("confirmed") and ref.get("kind") and ref.get("name"):
-                targets.append(_target(ref["kind"], ref["name"]))
-        if at := _time(plan.get("applied_at")) or _time(plan.get("completed_at")):
-            source = "plan_application_applied_at" if _time(plan.get("applied_at")) else "plan_application_completed_at"
-            yield Write(at, source, tuple(targets))
+        yield from plan_writes(plan)
 
 
 def _incident_writes(doc: Document, paths: list[Path]) -> Iterator[Write]:

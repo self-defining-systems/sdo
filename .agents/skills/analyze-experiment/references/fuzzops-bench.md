@@ -204,7 +204,11 @@ repaired member `repaired_s` (seconds after the inject), `repair_source` (`plain
 objects or a Pod of that workload: transcript tool calls (an exec's container, the store a client reached with
 `nc`, `redis-cli -h`, `--host` or a `mongodb://`/`redis://` URL in the statement that writes,
 `sdo mitigate --bind ref=...`), applied plans (the namespaced objects their actions write; plans in
-`prior_stages` are the automatic stage's, others the responder's), responder change records (`Kind/ns/name`
+`prior_stages` are the automatic stage's, others the responder's; each write at its own time: an action whose
+predecessors are all single object writes at the application's `started_at` (`plan_application_started_at`, a
+lower bound: the plan's preflight comes first), a script's successful write at its receipt's start
+(`plan_script_write_started_at`), anything else at `completed_at`
+(`plan_application_completed_at`, a bound after the write: the plan's waits come before it)), responder change records (`Kind/ns/name`
 tokens, Pod names, and the first word as a name) and a deployed source repair (no per-object target). A target
 known only by name (a reached store, a bare name) covers only a workload of that name, never a Service or ConfigMap. An open incident's plans come from `controller-state.json`'s
 `pending_closure`. With one fault, any write counts (`confidence: sole_fault`). Unattributed reasons:
