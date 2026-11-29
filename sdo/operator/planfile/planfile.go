@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -102,10 +101,14 @@ func Format(plan *contracts.DeploymentPlan) ([]byte, error) {
 var ErrAbsent = errors.New("no .sdo/deployment/plan.yaml (the optional override): the deployment is derived from the repository's files")
 
 // Read loads the plan of a checkout (the accepted repository, or a proposal
-// or candidate root). A missing file is ErrAbsent, wrapped with the path.
+// or candidate root). A missing file is ErrAbsent, wrapped with the path. A
+// checkout of an older operational-memory schema is read as its Upkeep
+// migration will write it (layout.ReadDeploymentPlan), so a field a later
+// schema retired never stops the start that migrates it; a current checkout
+// is decoded strictly.
 func Read(checkout string, catalogs Catalogs) (*contracts.DeploymentPlan, error) {
 	path := filepath.Join(checkout, filepath.FromSlash(layout.DeploymentPlanFile))
-	data, err := os.ReadFile(path)
+	data, err := layout.ReadDeploymentPlan(checkout)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%s: %w", checkout, ErrAbsent)
 	}

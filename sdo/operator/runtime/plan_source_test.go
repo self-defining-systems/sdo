@@ -3,10 +3,12 @@ package runtime
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	contractsv1alpha1 "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
+	"sdo.dev/operator/memory/layout"
 )
 
 const syntheticPlan = `{"source":{"rendererId":"kustomize","config":{"@type":"type.googleapis.com/sdodev.contracts.v1alpha1.KustomizeRenderConfig","path":"kubernetes"}}}` + "\n"
@@ -18,6 +20,12 @@ func writePlanFile(t *testing.T, root, content string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// The controller reads an accepted tree Upkeep has migrated: of the
+	// current schema, whose override is decoded strictly.
+	schema := filepath.Join(root, filepath.FromSlash(layout.SchemaVersionFile))
+	if err := os.WriteFile(schema, []byte(strconv.Itoa(layout.CurrentSchemaVersion)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
