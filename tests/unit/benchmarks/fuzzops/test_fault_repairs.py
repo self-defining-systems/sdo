@@ -1,5 +1,6 @@
 """Per-fault repair times derived from a run's write evidence, using synthetic run directories."""
 
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -141,6 +142,107 @@ def test_sdo_repairs_come_from_the_automatic_stage_the_responder_and_its_change_
         "f1": (12, "sdo_automatic_stage"),
         "f2": (40, "sdo_responder"),
         "f3": (50, "sdo_responder"),
+    }
+
+
+def test_a_plan_repair_is_timed_at_its_write_never_at_the_wait_that_follows(tmp_path: Path) -> None:
+    # The plan patches deploy/db, then a script deletes a web Pod and waits for the rollout until 200 s; an object
+    # action after the script has no recorded write time, so it keeps the completion, marked as such.
+    record(
+        tmp_path,
+        [
+            member("f1", ["deploy/db"]),
+            member("f2", ["deploy/web"]),
+            member("f3", ["configmap/settings"]),
+            member("f4", ["deploy/cache"]),
+        ],
+    )
+    incident = "app-1"
+    folder = f"operator/evidence/incidents/{hashlib.sha256(incident.encode()).hexdigest()[:32]}"
+    put(
+        tmp_path,
+        "operator/evidence-manifest.json",
+        {"timelines": [{"incident": incident, "opened_at": at(8), "resolution_path": "deterministic"}]},
+    )
+    db = {"api_version": "apps/v1", "kind": "Deployment", "name": "db", "namespace": "app"}
+    pod = {"api_version": "v1", "kind": "Pod", "name": "web-6d4f8b7c9-abcde", "namespace": "app"}
+    settings = {"api_version": "v1", "kind": "ConfigMap", "name": "settings", "namespace": "app"}
+    script = {
+        "receipts": [
+            {"method": "get", "path": "/api/v1/namespaces/app/pods", "started_at": at(21), "completed_at": at(21)},
+            # A failed write and a request passed through to the workload wrote nothing.
+            {
+                "method": "delete",
+                "path": "/api/v1/namespaces/app/configmaps/settings",
+                "status": 404,
+                "started_at": at(21),
+            },
+            {
+                "method": "create",
+                "path": "/api/v1/namespaces/app/services/settings/proxy",
+                "status": 200,
+                "started_at": at(21),
+            },
+            {
+                "method": "delete",
+                "path": "/api/v1/namespaces/app/pods/web-6d4f8b7c9-abcde",
+                "status": 200,
+                "written": [pod],
+                "started_at": at(22),
+                "completed_at": at(23),
+            },
+            # An exec writes through the container; the receipt names no written object, its path does.
+            {
+                "method": "create",
+                "path": "/api/v1/namespaces/app/pods/cache-6d4f8b7c9-abcde/exec",
+                "status": 101,
+                "started_at": at(24),
+            },
+        ]
+    }
+    actions = [
+        {"patch_object": {"ref": db, "type": "json", "patch_json": "W10="}},
+        {"run_script": {"script": "kubectl delete pod ...; kubectl rollout status ...", "timeout": "180s"}},
+        {"patch_object": {"ref": settings, "type": "json", "patch_json": "W10="}},
+    ]
+    plan = {
+        "application_id": "application-1",
+        "applied": True,
+        "started_at": at(20),
+        "completed_at": at(200),
+        "plan": {"actions": actions},
+        "actions_applied": actions,
+        "action_reports": [
+            {"status": "applied"},
+            {
+                "action_index": 1,
+                "status": "applied",
+                "script_result_json": base64.b64encode(json.dumps(script).encode()).decode(),
+            },
+            {"action_index": 2, "status": "applied"},
+        ],
+        "object_effects": [
+            {"ref": pod, "operation": "delete", "confirmed": True},
+            {"ref": db, "operation": "patch", "confirmed": True},
+        ],
+    }
+    put(
+        tmp_path,
+        f"{folder}/ledger.json",
+        {
+            "incident_id": incident,
+            "outcome_document": {
+                "plan_applications": [plan],
+                "prior_stages": [{"mitigations": [{"apply_receipt": plan}]}],
+            },
+        },
+    )
+    repairs = by_name(tmp_path)
+    assert {name: (r["repaired_s"], r["evidence"], r["repair_source"]) for name, r in repairs.items()} == {
+        "f1": (20, "plan_application_started_at", "sdo_automatic_stage"),
+        "f2": (22, "plan_script_write_started_at", "sdo_automatic_stage"),
+        "f3": (200, "plan_application_completed_at", "sdo_automatic_stage"),
+        "f4": (24, "plan_script_write_started_at", "sdo_automatic_stage"),
     }
 
 
