@@ -39,8 +39,11 @@ type Components struct {
 	Detectors DetectorRole
 	// Responds is false in watch-only mode: incidents are detected and verified, never responded to.
 	Responds bool
-	// LearnedPlaybooks is response.playbooks learned.
+	// LearnedPlaybooks is response.playbooks learned or listed: learned playbooks reach the response.
 	LearnedPlaybooks bool
+	// ListedPlaybooks is response.playbooks listed: the agent sees every learned playbook in an unranked listing and
+	// nothing applies one automatically.
+	ListedPlaybooks bool
 	// FindingsVisible is response.findings shown.
 	FindingsVisible bool
 	// BuiltinRestoreAuto is response.builtin_restore_auto.
@@ -56,7 +59,7 @@ type Components struct {
 func (c Config) Components() Components {
 	components := Components{
 		Incidents: IncidentsDetected, Detectors: DetectorsOpen, Responds: c.Mode != ModeWatchOnly,
-		LearnedPlaybooks: c.Response.Playbooks != PlaybooksNone, FindingsVisible: c.Response.Findings != FindingsHidden,
+		LearnedPlaybooks: c.Response.Playbooks != PlaybooksNone, ListedPlaybooks: c.Response.Playbooks == PlaybooksListed, FindingsVisible: c.Response.Findings != FindingsHidden,
 		BuiltinRestoreAuto: c.Response.BuiltinRestoreAuto, FrozenMemory: c.Mode != ModeOperate, PlainResponder: c.Response.PageOnly,
 	}
 	if c.Mode == ModeExternal {
@@ -69,9 +72,10 @@ func (c Config) Components() Components {
 }
 
 // AutomaticStage reports whether the deterministic stage has inputs: detector findings to diagnose, and a playbook
-// it may apply automatically (a learned one, or the built-in source restore when builtin_restore_auto is on).
+// it may apply automatically (a learned one unless they are only listed, or the built-in source restore when
+// builtin_restore_auto is on).
 func (c Components) AutomaticStage() bool {
-	return c.Incidents == IncidentsDetected && c.Responds && (c.LearnedPlaybooks || c.BuiltinRestoreAuto)
+	return c.Incidents == IncidentsDetected && c.Responds && !c.ListedPlaybooks && (c.LearnedPlaybooks || c.BuiltinRestoreAuto)
 }
 
 type componentProblem struct{ key, reason string }
@@ -84,6 +88,10 @@ func (c Config) componentProblems() []componentProblem {
 		problems = append(problems, componentProblem{"response.playbooks", fmt.Sprintf(
 			"%s conflicts with mode %s and learning.closing_turn on, which learn playbooks the response never uses; use a frozen mode or turn the closing turn off",
 			PlaybooksNone, ModeOperate)})
+	}
+	if components.ListedPlaybooks && components.BuiltinRestoreAuto {
+		problems = append(problems, componentProblem{"response.builtin_restore_auto", fmt.Sprintf(
+			"on conflicts with response.playbooks %s, which runs no automatic stage to apply the built-in restore in; turn it off", PlaybooksListed)})
 	}
 	if selection, err := c.Agent.CodePathSelection(); err == nil && selection != nil {
 		if stages := selection.GetOverrides().GetResponseStages(); slices.Contains(stages, "deterministic") && !components.AutomaticStage() {
@@ -101,6 +109,8 @@ func (c Components) automaticStageGap() string {
 		return "paged incidents (mode " + string(ModeExternal) + ")"
 	case !c.Responds:
 		return "mode " + string(ModeWatchOnly)
+	case c.ListedPlaybooks:
+		return "response.playbooks " + PlaybooksListed
 	default:
 		return "response.playbooks " + PlaybooksNone + " and response.builtin_restore_auto off"
 	}

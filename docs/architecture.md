@@ -317,6 +317,11 @@ The automatic response stage sends all its matched plans in one apply with one r
 fixed 45 s stage budget (`DefaultStageBudget`); that apply is numbered separately and never spends the
 agent's rounds. Matches the stage could not apply or verify in time reach the agent in `prior_stages`
 with skip reason `stage_budget`.
+The opening reads the cluster once: the fresh reading of the detectors that name a learned playbook
+is the snapshot the opening diagnosis runs on, and the first turn diagnoses its matches again and
+plans on that same snapshot (its reads come from the snapshot's cycle cache) while it is no older
+than one diagnosis deadline and SDO has written nothing since; an older opening, and every later turn,
+reads a fresh snapshot (`stageOpeningView`, `runtime/stage_latency_test.go` ratchets the time to first write).
 Before handoff, a finding that a learned playbook explains can ask the automatic stage to run
 again (at most eight passes, each within the same budget). A pass retries skipped attempts and
 retains receipts for attempts that wrote in the one `deterministic` report. Handoff waits for
@@ -1393,8 +1398,9 @@ The parts an ablation swaps are chosen in one place. `settings.Config.Components
 `response.external_clues`, `response.playbooks`, `response.findings` and
 `response.page_only`; `Validate`
 refuses combinations that cannot work (`response.playbooks: none` while the closing turn
-learns in `operate` mode; a `deterministic` stage override with paged incidents, in
-watch-only, or with no playbook to apply). `runtime.Compose` (`runtime/composition*.go`)
+learns in `operate` mode; `response.playbooks: listed` with `response.builtin_restore_auto` on;
+a `deterministic` stage override with paged incidents, in watch-only, with listed playbooks,
+or with no playbook to apply). `runtime.Compose` (`runtime/composition*.go`)
 is the composition root: it builds, from that selection (and `Composition.ResponderLoop`
 builds every responder loop with its parts; a concurrent read copies its parent's),
 
@@ -1404,14 +1410,18 @@ builds every responder loop with its parts; a concurrent read copies its parent'
   Detectors off means the detector source is not wired: no detectors, synthetic traffic,
   state baseline or drift. Watch-only wraps the dispatcher;
 - the response stage list (`Composition.ResponseStages`): the code path's stages without
-  `deterministic` when it has no findings to diagnose or no playbook to apply;
+  `deterministic` when it has no findings to diagnose or no playbook to apply automatically
+  (`response.playbooks: listed` applies none);
 - a `PlaybookCatalog` (`playbook_catalog.go`): learned (today), none (built-in source
   restore and the designer-owned health objective only; the program registry, the task's
   memory snapshot and fields, sdo tool output and the responder checkout carry no learned
   playbook, note or reference; see "Playbook-free isolation" below), or listed (learned, plus the
   unranked, name-sorted, described, untruncated listing `sdo menu` shows for a paged
   incident, which has no findings to rank by; its `sdo verify` re-runs the Diagnose of the
-  playbooks the agent applied);
+  playbooks the agent applied). `response.playbooks: listed` selects the listed catalog for
+  detected incidents too, beside the findings-bound menu, and no automatic stage: the
+  "playbooks available, not auto-applied" ablation arm (detectors open incidents, the agent
+  sees and may apply every learned playbook, SDO applies none);
 - a `ResponderView` (`composition.go`, `responder_findings.go`): the one boundary for what
   the responder agent sees (task, every sdo tool answer at the session server, menu
   bindings, investigator briefs, the closing turn), applying a `FindingsProvider` (shown,

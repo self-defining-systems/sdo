@@ -300,3 +300,29 @@ func catalogTestToolResponse() ToolResponse {
 		MenuParameters: map[string][]MenuParameter{"program-a": nil, "program-b": nil},
 	}
 }
+
+// Detected incidents with response.playbooks listed: the agent sees every learned playbook, listed unranked beside
+// the findings-bound menu, the response keeps them for sdo diagnose and mitigate, and no automatic stage runs.
+func TestListedPlaybooksOnDetectedIncidentsListAndRunNoStage(t *testing.T) {
+	listed := func(c *settings.Components) { c.ListedPlaybooks, c.BuiltinRestoreAuto = true, false }
+	catalog := catalogOf(listed)
+	registry := withSourceRestore(catalogTestRegistry(t, "zeta-fix", "alpha-fix"), nil)
+	if got := specIDs(catalog.Programs(registry)); len(got) != 3 {
+		t.Fatalf("Programs = %v, want every learned playbook and the built-in restore", got)
+	}
+	var ids []string
+	for _, entry := range catalog.Listing(registry, func(string) string { return "" }) {
+		ids = append(ids, entry.ID)
+	}
+	if !slices.Equal(ids, []string{"alpha-fix", "zeta-fix"}) {
+		t.Fatalf("listing = %v, want every learned playbook sorted by name", ids)
+	}
+	components := DefaultComposition().Selected
+	listed(&components)
+	if got := composeComponents(components).ResponseStages([]string{"deterministic", "agent"}); !slices.Equal(got, []string{"agent"}) {
+		t.Fatalf("listed playbooks stages = %v, want the agent alone", got)
+	}
+	if DefaultComposition().Playbooks.Listing(registry, func(string) string { return "" }) != nil {
+		t.Fatal("detected incidents with learned playbooks keep the findings-bound menu alone")
+	}
+}

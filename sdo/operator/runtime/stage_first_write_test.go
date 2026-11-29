@@ -68,18 +68,17 @@ func stageFirstWrite(t *testing.T) (time.Duration, string, *slowSnapshotProvider
 	return time.Unix(0, firstWrite.Load()).Sub(started), dir, provider
 }
 
-// The automatic stage writes after exactly the two reads its decision needs:
-// the incident's diagnosis and the fresh diagnosis it plans on. The pre-write
-// capture reuses that second snapshot (nothing is written in between), and its
-// source comparisons read the boundary's own snapshot instead of taking one
-// each. Before, the stage took five snapshots before its first write (25 s
-// here): a pre-apply snapshot and a source-comparison snapshot for the capture,
-// and one more for the diagnosis's own source comparisons.
+// The automatic stage writes after exactly the one read its decision needs:
+// the incident's opening diagnosis, whose snapshot the first turn also
+// diagnoses its match again on and plans on (nothing is written in between).
+// The pre-write capture reuses that snapshot, and its source comparisons read
+// the boundary's own snapshot instead of taking one each. Earlier the stage
+// took five snapshots before its first write (25 s here), then two.
 func TestStageWritesAfterOnlyTheSnapshotsItsDecisionNeeds(t *testing.T) {
 	elapsed, _, provider := stageFirstWrite(t)
 	t.Logf("stage start -> first write: %v (%d snapshots of %v in the stage)", elapsed, provider.snapshots.Load(), provider.cost)
-	if want := 2 * provider.cost; elapsed > want {
-		t.Fatalf("stage start -> first write = %v, want at most the diagnosis and the planning diagnosis (%v)", elapsed, want)
+	if want := provider.cost; elapsed > want {
+		t.Fatalf("stage start -> first write = %v, want at most the opening diagnosis (%v)", elapsed, want)
 	}
 }
 

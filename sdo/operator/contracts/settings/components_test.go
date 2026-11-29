@@ -36,6 +36,10 @@ func TestComponentsOfEverySupportedCombination(t *testing.T) {
 			Incidents: settings.IncidentsDetected, Detectors: settings.DetectorsOpen, Responds: true, LearnedPlaybooks: true, BuiltinRestoreAuto: true}},
 		{"watch-only", func(c *settings.Config) { c.Mode = settings.ModeWatchOnly }, settings.Components{
 			Incidents: settings.IncidentsDetected, Detectors: settings.DetectorsOpen, LearnedPlaybooks: true, FindingsVisible: true, BuiltinRestoreAuto: true, FrozenMemory: true}},
+		{"playbooks listed, not auto-applied", func(c *settings.Config) {
+			c.Mode, c.Response.Playbooks, c.Response.BuiltinRestoreAuto = settings.ModeFrozen, settings.PlaybooksListed, false
+		}, settings.Components{
+			Incidents: settings.IncidentsDetected, Detectors: settings.DetectorsOpen, Responds: true, LearnedPlaybooks: true, ListedPlaybooks: true, FindingsVisible: true, FrozenMemory: true}},
 		{"page only", func(c *settings.Config) { c.Response.PageOnly, c.Response.Investigators = true, 0 }, settings.Components{
 			Incidents: settings.IncidentsDetected, Detectors: settings.DetectorsOpen, Responds: true, LearnedPlaybooks: true, FindingsVisible: true, BuiltinRestoreAuto: true, PlainResponder: true}},
 	} {
@@ -72,6 +76,13 @@ func TestComponentCombinationsThatCannotWorkAreRefused(t *testing.T) {
 		{"deterministic stage in watch-only", "agent.code_path_overrides", func(c *settings.Config) {
 			c.Mode, c.Agent.CodePathOverrides = settings.ModeWatchOnly, `{"response_stages":["deterministic","agent"]}`
 		}},
+		{"listed playbooks with the built-in restore applied automatically", "response.builtin_restore_auto", func(c *settings.Config) {
+			c.Response.Playbooks = settings.PlaybooksListed
+		}},
+		{"deterministic stage with listed playbooks", "agent.code_path_overrides", func(c *settings.Config) {
+			c.Response.Playbooks, c.Response.BuiltinRestoreAuto = settings.PlaybooksListed, false
+			c.Agent.CodePathOverrides = `{"response_stages":["deterministic","agent"]}`
+		}},
 		{"deterministic stage with no playbook to apply", "agent.code_path_overrides", func(c *settings.Config) {
 			c.Mode, c.Response.Playbooks, c.Response.BuiltinRestoreAuto = settings.ModeFrozen, settings.PlaybooksNone, false
 			c.Agent.CodePathOverrides = `{"response_stages":["deterministic","agent"]}`
@@ -96,5 +107,26 @@ func TestComponentCombinationsThatCannotWorkAreRefused(t *testing.T) {
 	})
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	// Listed playbooks are learned from like learned ones: operate mode keeps its closing turn.
+	cfg = componentConfig(func(c *settings.Config) {
+		c.Response.Playbooks, c.Response.BuiltinRestoreAuto = settings.PlaybooksListed, false
+	})
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Detected incidents with learned playbooks the agent sees but nothing applies automatically: the arm "playbooks
+// available, not auto-applied". No automatic stage runs.
+func TestListedPlaybooksRunNoAutomaticStage(t *testing.T) {
+	listed := componentConfig(func(c *settings.Config) {
+		c.Response.Playbooks, c.Response.BuiltinRestoreAuto = settings.PlaybooksListed, false
+	})
+	if listed.Components().AutomaticStage() {
+		t.Fatal("listed playbooks must not run the automatic stage")
+	}
+	if !componentConfig(func(*settings.Config) {}).Components().AutomaticStage() {
+		t.Fatal("the default keeps the automatic stage")
 	}
 }
