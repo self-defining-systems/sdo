@@ -119,7 +119,7 @@ func DiagnoseOnIncident(d program.Diagnoser, dir string) (OwnIncidentResult, err
 				failed = &here
 			}
 		default:
-			here.Outcome, here.Reason = OwnIncidentUnverified, fmt.Sprintf("Diagnose returned %s: %s", verdict.Result, evidenceSummary(verdict))
+			here.Outcome, here.Reason = OwnIncidentUnverified, fmt.Sprintf("Diagnose returned %s: %s (the capture lacks a read this Diagnose makes; this never blocks publication)", verdict.Result, evidenceSummary(verdict))
 			if unverified == nil {
 				unverified = &here
 			}

@@ -183,7 +183,9 @@ type ReadView interface {
 	DiffAgainstBaseline(ref sdk.ObjectRef) (Diff, error)
 	// DatabaseUsers lists nonsecret user names and direct roles of one database catalog.
 	DatabaseUsers(DatabaseTarget) ([]DatabaseUser, error)
+	// Observe runs an exec or HTTP observation and returns its exit code; see ObservationNeedsChange.
 	Observe(ExternalOperation) (int32, error)
+	// KubernetesRead sends one GET or HEAD to the Kubernetes API (a cluster-scoped object, a subresource) and returns the recorded body.
 	KubernetesRead(KubernetesRequest) (json.RawMessage, error)
 	// Read returns bounded typed rows: store records over a RepairData scope, or
 	// named fields of an unauthenticated HTTP status response. See Query.
