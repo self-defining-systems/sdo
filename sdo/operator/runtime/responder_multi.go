@@ -75,10 +75,7 @@ func (l *ResponderLoop) mitigateSelection(ctx context.Context, request ToolReque
 			l.refuseSelection(response, "invalid_selection", "unknown mitigation option: "+selected.OptionId)
 			return
 		}
-		if err := l.validateFindingTargets(selected.FindingFingerprints); err != nil {
-			l.refuseSelection(response, "invalid_selection", err.Error())
-			return
-		}
+		selected.FindingFingerprints = l.liveFindingTargets(selected.FindingFingerprints)
 		if len(selected.Bindings) > 0 {
 			entry.bindings = programBindingsState(selected.Bindings)
 		}
