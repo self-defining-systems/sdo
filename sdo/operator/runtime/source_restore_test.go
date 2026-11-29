@@ -426,3 +426,43 @@ func TestSourceRestoreRecreatesADeletedSourceDeclaredObject(t *testing.T) {
 		t.Fatalf("a deleted object is created from source, got %#v", plan.Actions[0])
 	}
 }
+
+// A staggered fault: a second test starts failing a minute after the incident
+// opened, five seconds after a foreign change on its own path. That change can
+// be its cause, so the built-in restore takes it; it is late only against the
+// incident's first symptom, not against the symptom it explains.
+func TestSourceRestoreTakesAChangeBeforeALaterTestStartedFailing(t *testing.T) {
+	app := detectApp("create", "list")
+	window := app.Snapshot.Traffic["health"]
+	later := detectOnset.Add(time.Minute)
+	for s := range window.Scenarios {
+		if window.Scenarios[s].Scenario.ID != "list" {
+			continue
+		}
+		for i := range window.Scenarios[s].Samples {
+			window.Scenarios[s].Samples[i].At = later.Add(time.Duration(i-20) * time.Second)
+			if i >= 8 {
+				window.Scenarios[s].Samples[i].At = later.Add(time.Duration(i-8) * time.Second)
+			}
+		}
+	}
+	window.ObservedAt = later.Add(15 * time.Second)
+	app.Snapshot.Traffic["health"] = window
+	request := detectRequest()
+	create, list := probeFinding("create"), probeFinding("list")
+	request.Findings, request.OpeningKeys = []sdk.Finding{create, list}, []string{findingKey(create)}
+	request.DriftEvents = []sdk.DriftEvent{departureEvent(dref("Service", "front"), "kubectl", later.Add(-5*time.Second), "spec.ports")}
+	restore := sourceRestoreProgram{evidence: newRestoreEvidence(request)}
+	view := restoreView{ReplayReadView: &sdktest.ReplayReadView{Snapshot: app.Snapshot}, diffs: map[string]sdk.SourceDiff{"Service/front": {Changed: true}}}
+	bindings := program.Bindings{Values: map[string]any{SourceRestoreComponentParam: "front"}}
+	verdict, err := restore.Diagnose(context.Background(), view, bindings)
+	if err != nil || verdict.Result != program.Match {
+		t.Fatalf("a change before the later symptom it can explain was left: %+v, %v", verdict, err)
+	}
+	// A change after every failing test began is still a consequence.
+	request.DriftEvents = []sdk.DriftEvent{departureEvent(dref("Service", "front"), "kubectl", later.Add(departureOnsetSlack+time.Second), "spec.ports")}
+	restore = sourceRestoreProgram{evidence: newRestoreEvidence(request)}
+	if verdict, _ := restore.Diagnose(context.Background(), view, bindings); verdict.Result != program.NoMatch {
+		t.Fatalf("a change after every symptom began matched: %+v", verdict)
+	}
+}

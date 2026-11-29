@@ -504,7 +504,11 @@ func incidentChangeRows(in incidentPageInput, set detectSuspectSet, onset time.T
 			namespace = in.View.Namespace()
 		}
 		seen := map[string]bool{}
-		input := departureInput(in.Request, in.View, onset)
+		bound := onset
+		if set.causeBound.After(bound) {
+			bound = set.causeBound
+		}
+		input := departureInput(in.Request, in.View, bound)
 		for _, component := range set.m.Components {
 			if component.Workload == "" {
 				continue
