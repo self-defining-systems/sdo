@@ -120,8 +120,8 @@ type Snapshot struct {
 	CompleteKindList []schema.GroupVersionKind `json:"complete_kinds,omitempty"`
 	// TrimmedObjects counts what a capture dropped to fit the snapshot budget:
 	// objects by kind and, as a last resort, frozen observations and readings
-	// by read method (TrafficWindow, MetricResult, ...). Detectors that need
-	// them see an evidence gap.
+	// by read method under ReadTrimPrefix ("read:TrafficWindow"). Detectors
+	// that need them see an evidence gap.
 	TrimmedObjects map[string]int `json:"trimmed_objects,omitempty"`
 	// SourceName names the file a loaded snapshot came from, for messages.
 	SourceName         string `json:"-"`

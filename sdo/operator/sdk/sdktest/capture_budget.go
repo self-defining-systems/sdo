@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -35,27 +36,43 @@ const (
 	tierLastResort
 )
 
+// ReadTrimPrefix marks a TrimmedObjects key that counts dropped observations
+// or readings by read method ("read:TrafficWindow"), not objects by kind.
+const ReadTrimPrefix = "read:"
+
 // trimToBudget drops the least relevant items, largest first within a kind,
 // until the encoded snapshot fits limit, and records the counts in
-// TrimmedObjects: by kind for objects, by read method for observations.
+// TrimmedObjects. Each pass drops from one tier only and re-measures before
+// the next, so the last resort is reached only when the trimmable tier is
+// exhausted. A pass estimates savings optimistically (a namespace-local object
+// written twice, in Objects and its typed list, saves twice its size): an
+// underestimate costs another pass, an overestimate would drop data needlessly.
 func (s *Snapshot) trimToBudget(limit int) error {
 	size, err := encodedSize(*s)
 	if err != nil || size <= limit {
 		return err
 	}
-	for pass := 0; size > limit && pass < 16; pass++ {
+	for size > limit {
 		candidates := s.trimCandidates()
 		if len(candidates) == 0 {
 			break
 		}
-		excess := size - limit
+		compact, err := (*snapshotFields)(s).typedListsDerived()
+		if err != nil {
+			return err
+		}
+		excess, tier := size-limit, candidates[0].tier
 		drop := trimSet{}
 		for _, c := range candidates {
-			if excess <= 0 {
+			if excess <= 0 || c.tier != tier {
 				break
 			}
 			drop.add(c)
-			excess -= c.size + 1
+			saved := c.size + 1
+			if !compact && c.source == "objects" && s.Objects[c.index].GetNamespace() == s.NamespaceName {
+				saved *= 2
+			}
+			excess -= saved
 			if s.TrimmedObjects == nil {
 				s.TrimmedObjects = map[string]int{}
 			}
@@ -91,6 +108,7 @@ type candidate struct {
 	source string
 	index  int
 	key    string
+	keyed  bool // key addresses an observation map entry; index is unused
 }
 
 type trimSet map[string]map[string]bool
@@ -105,10 +123,10 @@ func (t trimSet) add(c candidate) {
 func (t trimSet) has(source, id string) bool { return t[source][id] }
 
 func (c candidate) id() string {
-	if c.key != "" {
-		return c.key
+	if c.keyed {
+		return "k:" + c.key
 	}
-	return strconv.Itoa(c.index)
+	return "i:" + strconv.Itoa(c.index)
 }
 
 // observationMaps lists the snapshot's frozen observation maps with the read
@@ -171,11 +189,11 @@ func (s *Snapshot) trimCandidates() []candidate {
 	}
 	for _, m := range s.observationMaps() {
 		for key, value := range m.entries() {
-			add(candidate{kind: m.method, tier: tierLastResort, source: m.source, key: key}, value)
+			add(candidate{kind: ReadTrimPrefix + m.method, tier: tierLastResort, source: m.source, key: key, keyed: true}, value)
 		}
 	}
 	for i := range s.Readings {
-		add(candidate{kind: s.Readings[i].Method, tier: tierLastResort, source: "readings", index: i}, s.Readings[i])
+		add(candidate{kind: ReadTrimPrefix + s.Readings[i].Method, tier: tierLastResort, source: "readings", index: i}, s.Readings[i])
 	}
 	rank := func(c candidate) int {
 		if c.tier == tierLastResort {
@@ -205,7 +223,7 @@ func (s *Snapshot) trimCandidates() []candidate {
 // projection of the namespace-local objects (nodes are cluster-scoped and kept
 // separately). Frozen observations and readings are removed in place.
 func (s *Snapshot) applyTrim(drop trimSet) error {
-	dropped := func(source string, index int) bool { return drop.has(source, strconv.Itoa(index)) }
+	dropped := func(source string, index int) bool { return drop.has(source, "i:"+strconv.Itoa(index)) }
 	keptObjects := make([]unstructured.Unstructured, 0, len(s.Objects))
 	var local []unstructured.Unstructured
 	for i, o := range s.Objects {
@@ -239,8 +257,8 @@ func (s *Snapshot) applyTrim(drop trimSet) error {
 	s.NodeList = append(s.NodeList, keptNodes...)
 	s.SecretList = keptSecrets
 	for _, m := range s.observationMaps() {
-		for key := range drop[m.source] {
-			m.remove(key)
+		for id := range drop[m.source] {
+			m.remove(strings.TrimPrefix(id, "k:"))
 		}
 	}
 	var keptReadings []PrimitiveCall

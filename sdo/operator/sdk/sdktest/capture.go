@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"maps"
 	"regexp"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,6 +51,8 @@ func CaptureSnapshot(view sdk.DetectionContext, namespace string, refs ...sdk.Ob
 		s.Alerts = original.Alerts
 		s.Readings = original.Readings
 		s.Reachability = original.Reachability
+		// A recapture keeps the gaps the original capture recorded.
+		s.TrimmedObjects = maps.Clone(original.TrimmedObjects)
 	} else {
 		// A live composed view: keep the observation windows detectors read,
 		// so replay of the capture sees what the live evaluation saw.
