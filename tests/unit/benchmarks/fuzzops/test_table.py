@@ -306,7 +306,16 @@ def test_toward_best_places_a_run_between_noop_and_best_fix() -> None:
 
 def test_auto_applied_reads_the_resolution_path() -> None:
     assert auto_applied({"resolution_path": "deterministic"}) == "yes"
-    assert auto_applied({"resolution_path": "responder", "plan_applications": [{"applied": True}]}) == "partial"
+    stage_plan = {"application_id": "s-1", "applied": True}
+    stage = {"stage": "deterministic", "mitigations": [{"apply_receipt": stage_plan}]}
+    assert auto_applied({"resolution_path": "responder", "prior_stages": [stage]}) == "partial"
+
+
+def test_a_playbook_the_responder_ran_is_never_auto_applied() -> None:
+    agent_plan = {"application_id": "a-1", "applied": True}
+    agent = {"stage": "agent", "mitigations": [{"apply_receipt": agent_plan}]}
+    outcome = {"resolution_path": "responder", "plan_applications": [agent_plan], "prior_stages": [agent]}
+    assert auto_applied(outcome) == "no"
     assert auto_applied({"resolution_path": "responder"}) == "no"
 
 

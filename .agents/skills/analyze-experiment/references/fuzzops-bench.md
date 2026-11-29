@@ -124,7 +124,8 @@ overlay files it passed are under the lane's `sdo-config/`.
 experiment: grade, bad seconds against noop and best-fix (`noop->best`: 0 = no better than noop, 1 = as good as the
 reference fix), lost writes, harmful actions, lifecycle times from the grade cell, and from SDO's outcome records the
 cause class, reach, tokens and cost (`None` for an unpriced model), `auto-applied` (`yes` = `resolution_path:
-deterministic`, `partial` = a learned plan applied and the responder still ran) and the reflection decision when a
+deterministic`, `partial` = the deterministic stage applied a learned plan and the responder still ran; a playbook the responder ran
+itself with `sdo mitigate` is `no`) and the reflection decision when a
 ledger is present. Repeats are compared with the first run of their sequence (users' recovery time, else escalation,
 else SDO's closure time). The summary also counts churn findings, false alarms and alarms while gating.
 
@@ -199,12 +200,15 @@ in one row. The receipt counts distinct label sets across chunks.
 member (a single-fault record, which lists no members, is one member on the object its fault id names):
 `arrived_s` (`arrived_after_s`, else `injected_at` minus the inject), `repaired` (the grader's), and for a
 repaired member `repaired_s` (seconds after the inject), `repair_source` (`plain_session`, `sdo_responder`,
-`sdo_automatic_stage` or `sdo_source_repair`), `evidence` (the row_metrics write source), `confidence` and
+`sdo_agent_playbook`, `sdo_automatic_stage` or `sdo_source_repair`), `evidence` (the row_metrics write source), `confidence` and
 `reason`. The repair is the first operator write at or after the arrival whose target is one of the member's
 objects or a Pod of that workload: transcript tool calls (an exec's container, the store a client reached with
 `nc`, `redis-cli -h`, `--host` or a `mongodb://`/`redis://` URL in the statement that writes,
-`sdo mitigate --bind ref=...`), applied plans (the namespaced objects their actions write; plans in
-`prior_stages` are the automatic stage's, others the responder's; each write at its own time: an action whose
+`sdo mitigate --bind ref=...`), applied plans (the namespaced objects their actions write; an
+application is labelled by the `prior_stages` report that holds it: `deterministic` is `sdo_automatic_stage`, `agent`
+(and any `plan_applications` entry in no stage report) is `sdo_agent_playbook`, a playbook the responder ran with
+`sdo mitigate`/`sdo apply`, as is the transcript tool call that ran it; the responder's other writes are
+`sdo_responder`; each write at its own time: an action whose
 predecessors are all single object writes at the application's `started_at` (`plan_application_started_at`, a
 lower bound: the plan's preflight comes first), a script's successful write at its receipt's start
 (`plan_script_write_started_at`), anything else at `completed_at`

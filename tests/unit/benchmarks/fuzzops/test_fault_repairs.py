@@ -125,7 +125,7 @@ def test_sdo_repairs_come_from_the_automatic_stage_the_responder_and_its_change_
             "incident_id": incident,
             "outcome_document": {
                 "plan_applications": [stage_plan],
-                "prior_stages": [{"mitigations": [{"apply_receipt": stage_plan}]}],
+                "prior_stages": [{"stage": "deterministic", "mitigations": [{"apply_receipt": stage_plan}]}],
                 "agent_changes": [
                     {"at": at(50), "summary": "restored the config", "target": "ConfigMap/app/settings"},
                 ],
@@ -142,6 +142,75 @@ def test_sdo_repairs_come_from_the_automatic_stage_the_responder_and_its_change_
         "f1": (12, "sdo_automatic_stage"),
         "f2": (40, "sdo_responder"),
         "f3": (50, "sdo_responder"),
+    }
+
+
+def test_a_playbook_the_responder_ran_is_its_own_never_the_automatic_stages(tmp_path: Path) -> None:
+    # The automatic stage is off: the controller reports the responder's `sdo mitigate` under its `agent` stage.
+    record(
+        tmp_path,
+        [
+            member("f1", ["svc/web"]),
+            member("f2", ["deploy/db"]),
+            member("f3", ["deploy/cache"]),
+            member("f4", ["deploy/queue"]),
+            member("f5", ["deploy/api"]),
+        ],
+    )
+    incident = "app-1"
+    folder = f"operator/evidence/incidents/{hashlib.sha256(incident.encode()).hexdigest()[:32]}"
+    put(
+        tmp_path,
+        "operator/evidence-manifest.json",
+        {
+            "timelines": [
+                {"incident": incident, "opened_at": at(8), "health_cleared_at": at(70), "resolution_path": "responder"}
+            ],
+            "agents": [{"role": "responder", "incident": incident, "path": f"{folder}/claude/projects/w/s.jsonl"}],
+        },
+    )
+    put(tmp_path, "operator/collect.json", {"page_source": "own", "sdo_page_at": at(8)})
+
+    def plan(app: str, name: str, second: int) -> dict[str, object]:
+        ref = {"api_version": "apps/v1", "kind": "Deployment", "name": name, "namespace": "app"}
+        return {
+            "application_id": app,
+            "program_ids": ["synthetic-playbook"],
+            "applied": True,
+            "completed_at": at(second),
+            "actions_applied": [{"reconcile_from_source": {"ref": ref}}],
+        }
+
+    agent_plan, unstaged_plan, stage_plan = plan("a-1", "db", 20), plan("a-2", "cache", 30), plan("s-1", "queue", 12)
+    put(
+        tmp_path,
+        f"{folder}/ledger.json",
+        {
+            "incident_id": incident,
+            "outcome_document": {
+                "plan_applications": [agent_plan, unstaged_plan, stage_plan],
+                "prior_stages": [
+                    {"stage": "deterministic", "mitigations": [{"apply_receipt": stage_plan}]},
+                    {"stage": "agent", "mitigations": [{"apply_receipt": agent_plan}]},
+                ],
+            },
+        },
+    )
+    transcript(
+        tmp_path,
+        f"{folder}/claude/projects/w/s.jsonl",
+        [
+            (40, 41, "sdo mitigate synthetic-playbook --bind ref=Service/app/web", False, "applied"),
+            (45, 46, "kubectl rollout restart deploy/api", False, "deployment.apps/api restarted"),
+        ],
+    )
+    repairs = by_name(tmp_path)
+    assert {name: (r["repaired_s"], r["repair_source"]) for name, r in repairs.items()} == {
+        "f1": (40, "sdo_agent_playbook"),
+        "f2": (20, "sdo_agent_playbook"),
+        "f3": (30, "sdo_agent_playbook"),
+        "f4": (12, "sdo_automatic_stage"),
+        "f5": (45, "sdo_responder"),
     }
 
 
@@ -233,7 +302,7 @@ def test_a_plan_repair_is_timed_at_its_write_never_at_the_wait_that_follows(tmp_
             "incident_id": incident,
             "outcome_document": {
                 "plan_applications": [plan],
-                "prior_stages": [{"mitigations": [{"apply_receipt": plan}]}],
+                "prior_stages": [{"stage": "deterministic", "mitigations": [{"apply_receipt": plan}]}],
             },
         },
     )
@@ -322,7 +391,7 @@ def test_a_single_fault_record_is_one_member_on_the_object_its_id_names(tmp_path
             "incident_id": incident,
             "outcome_document": {
                 "plan_applications": [exec_plan],
-                "prior_stages": [{"mitigations": [{"apply_receipt": exec_plan}]}],
+                "prior_stages": [{"stage": "deterministic", "mitigations": [{"apply_receipt": exec_plan}]}],
             },
         },
     )
