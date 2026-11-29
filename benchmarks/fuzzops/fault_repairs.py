@@ -57,7 +57,8 @@ class MemberRepair:
     fault: str | None
     objects: list[str]
     arrived_s: float | None
-    repaired: bool
+    #: The grader's end-of-run verdict; None when the record does not say.
+    repaired: bool | None
     repaired_s: float | None
     repair_source: str | None
     #: The write evidence the time comes from (row_metrics' write source, e.g. claude_tool_start).
@@ -67,39 +68,59 @@ class MemberRepair:
     reason: str | None
 
 
-_WORKLOAD_POD = r"-(?:[a-z0-9]{6,10}-[a-z0-9]{5}|\d+|[a-z0-9]{5})"
+#: A Pod name of each workload kind: Deployment (ReplicaSet hash and Pod suffix), StatefulSet (ordinal), DaemonSet.
+_POD_NAME = {
+    "deployment": r"-[a-z0-9]{6,10}-[a-z0-9]{5}",
+    "replicaset": r"-[a-z0-9]{5}",
+    "statefulset": r"-\d+",
+    "daemonset": r"-[a-z0-9]{5}",
+}
 _LABEL = re.compile(r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?")
 
 
 def _covers(obj: str, target: str) -> bool:
-    """Whether a write target is the member object, or a Pod of that workload (the container a client wrote through)."""
+    """Whether a write target is the member object, or a Pod of that workload (the container a client wrote through).
+
+    A target of unknown kind (`*/name`: a store a client reached, an object a change record names) covers only a
+    workload of that name, so a Service or ConfigMap of the same name is never repaired through its workload's data.
+    """
     kind, _, name = obj.partition("/")
     target_kind, _, target_name = target.partition("/")
     if not name or not target_name:
         return False
-    if target_name == name and target_kind in {kind, "*"}:
-        return True
-    return target_kind in {"pod", "*"} and re.fullmatch(re.escape(name) + _WORKLOAD_POD, target_name) is not None
+    if target_name == name:
+        return target_kind == kind or (target_kind == "*" and kind in _POD_NAME)
+    pod = _POD_NAME.get(kind)
+    return (
+        target_kind in {"pod", "*"} and pod is not None and re.fullmatch(re.escape(name) + pod, target_name) is not None
+    )
 
 
 def _change_targets(text: object) -> tuple[str, ...]:
-    """Objects a responder change record names: `Kind/namespace/name`, `Kind/name`, or a bare object name."""
+    """Objects a responder change record names: every `Kind/namespace/name` or `Kind/name` token, and a bare object
+    name as the record's first word (the rest is prose)."""
     targets = []
-    for token in str(text or "").split():
-        # The name is the last path part; the parts before it may be a kind, a namespace or both.
-        name = token.strip("()[]'\"`,;:").rsplit("/", 1)[-1]
-        if _LABEL.fullmatch(name):
-            targets.append(f"*/{name}")
+    for index, token in enumerate(str(text or "").split()):
+        parts = [part for part in token.strip("()[]'\"`,;:").split("/") if part]
+        if len(parts) == 3 or (len(parts) == 2 and parts[0][:1].isupper()):
+            targets.append(_target(parts[0], parts[-1]))
+        elif len(parts) == 2 and _LABEL.fullmatch(parts[1]):
+            targets.append(f"*/{parts[1]}")  # namespace/name
+        elif index == 0 and len(parts) == 1 and _LABEL.fullmatch(parts[0]):
+            targets.append(f"*/{parts[0]}")
+        elif len(parts) == 1 and re.fullmatch(r"[a-z0-9][-a-z0-9]*" + _POD_NAME["deployment"], parts[0]):
+            targets.append(f"pod/{parts[0]}")  # a Pod named anywhere in the record
     return tuple(targets)
 
 
 def _refs(value: object) -> Iterator[Document]:
-    """Every object reference (`{kind, name, ...}`) in a plan's actions: a reconciled object, an exec's Pod."""
+    """The objects a plan's actions write: every namespaced object reference except what an action only observes."""
     if isinstance(value, dict):
-        if isinstance(value.get("kind"), str) and isinstance(value.get("name"), str):
+        if isinstance(value.get("kind"), str) and isinstance(value.get("name"), str) and value.get("namespace"):
             yield value
-        for item in value.values():
-            yield from _refs(item)
+        for key, item in value.items():
+            if key != "observe":
+                yield from _refs(item)
     elif isinstance(value, list):
         for item in value:
             yield from _refs(item)
@@ -111,6 +132,7 @@ def _plan_evidence(doc: Document) -> Iterator[Evidence]:
         for s in _objects(doc.get("prior_stages"))
         for m in _objects(s.get("mitigations"))
     ]
+    staged = {plan.get("application_id") for plan in stage if plan.get("application_id")}
     for plan in [*_objects(doc.get("plan_applications")), *stage]:
         if plan.get("applied") is not True or plan.get("dry_run") or plan.get("rolled_back"):
             continue
@@ -123,9 +145,9 @@ def _plan_evidence(doc: Document) -> Iterator[Evidence]:
         ]
         targets = tuple(dict.fromkeys(_target(r["kind"], r["name"]) for r in refs if r.get("kind") and r.get("name")))
         source = "plan_application_applied_at" if _time(plan.get("applied_at")) else "plan_application_completed_at"
-        # The responder's `sdo mitigate` runs as a mitigation plan; every other plan is the automatic stage's.
-        mitigation = str(plan.get("application_id", "")).startswith("mitigation-")
-        yield Evidence(Write(at, source, targets), "sdo_responder" if mitigation else "sdo_automatic_stage")
+        # The automatic stage's plans are its prior stages; every other applied plan is the responder's.
+        automatic = plan in stage or plan.get("application_id") in staged
+        yield Evidence(Write(at, source, targets), "sdo_automatic_stage" if automatic else "sdo_responder")
 
 
 def _source_repair(ledger: Document, doc: Document) -> Iterator[Evidence]:
@@ -231,8 +253,9 @@ def _attribute(
 def _members(record: Document) -> list[Document]:
     """The record's fault members (members of other roles are not faults). A single-fault record lists no members:
     its fault is the one member, arriving at the inject, on the object its id names (`template@scope:kind/name...`)."""
-    if "members" in record:
-        return [m for m in _objects(record.get("members")) if m.get("role", "fault") == "fault"]
+    members = [m for m in _objects(record.get("members")) if m.get("role", "fault") == "fault"]
+    if members:
+        return members
     fault = record.get("fault")
     if not isinstance(fault, str):
         return []
@@ -244,7 +267,7 @@ def _members(record: Document) -> list[Document]:
             "fault": fault,
             "objects": [match[1]] if match else [],
             "arrived_after_s": 0,
-            "repaired": repaired.get("all") is True if repaired else None,
+            "repaired": repaired.get("all") if isinstance(repaired.get("all"), bool) else None,
         }
     ]
 
@@ -260,9 +283,11 @@ def member_repairs(run: Path) -> list[MemberRepair]:
     repairs = []
     for member in members:
         arrived_s = _arrival(member, inject)
-        repaired = member.get("repaired") is True
+        repaired = member.get("repaired") if isinstance(member.get("repaired"), bool) else None
         found, confidence, reason = None, "none", None
-        if not repaired:
+        if repaired is None:
+            reason = "repaired_unknown"
+        elif not repaired:
             reason = "not_repaired"
         elif inject is None or arrived_s is None:
             reason = "no_inject_time" if inject is None else "no_arrival"

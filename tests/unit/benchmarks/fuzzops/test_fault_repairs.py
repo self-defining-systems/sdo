@@ -144,6 +144,39 @@ def test_sdo_repairs_come_from_the_automatic_stage_the_responder_and_its_change_
     }
 
 
+def test_a_store_write_repairs_the_workload_it_reached_never_a_same_named_service_or_a_longer_name(
+    tmp_path: Path,
+) -> None:
+    record(
+        tmp_path,
+        [
+            member("f1", ["deploy/cache"]),
+            member("f2", ["svc/cache"]),
+            member("f3", ["deploy/front"]),
+            member("f4", ["deploy/user"]),
+        ],
+    )
+    put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
+    transcript(
+        tmp_path,
+        "operator/transcript.jsonl",
+        [
+            # A helper Pod flushes the cache; its health check of another service writes nothing there.
+            (
+                10,
+                11,
+                "kubectl run flush --rm -i --restart=Never --image=busybox -- "
+                "sh -c 'printf \"flush_all\\r\\n\" | nc cache 11211; nc -z user 8086'",
+                False,
+                "OK",
+            ),
+            (20, 21, "kubectl rollout restart deploy/front-proxy", False, "deployment.apps/front-proxy restarted"),
+        ],
+    )
+    repairs = by_name(tmp_path)
+    assert {name: r["repaired_s"] for name, r in repairs.items()} == {"f1": 10, "f2": None, "f3": None, "f4": None}
+
+
 def test_a_sole_fault_takes_the_first_write_when_none_names_its_objects(tmp_path: Path) -> None:
     record(tmp_path, [member("f1", ["deploy/db"])])
     put(tmp_path, "operator/done.json", {"started_at": at(5), "ended_at": at(90)})
@@ -183,7 +216,13 @@ def test_a_single_fault_record_is_one_member_on_the_object_its_id_names(tmp_path
     put(
         tmp_path,
         f"{folder}/ledger.json",
-        {"incident_id": incident, "outcome_document": {"plan_applications": [exec_plan]}},
+        {
+            "incident_id": incident,
+            "outcome_document": {
+                "plan_applications": [exec_plan],
+                "prior_stages": [{"mitigations": [{"apply_receipt": exec_plan}]}],
+            },
+        },
     )
     (repair,) = member_repairs(tmp_path)
     assert (repair.member, repair.objects, repair.arrived_s) == ("f1", ["deploy/cache"], 0)

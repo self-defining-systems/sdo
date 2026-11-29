@@ -251,7 +251,8 @@ _MONGO_WRITE = re.compile(
 )
 _STORE_WRITE = re.compile(
     r"\b(?:flush_all|memcflush)\b"
-    r"|\b(?:set|add|replace|delete|incr|decr|touch|append|prepend)\s+\S+[^|]*\|\s*(?:nc|ncat|telnet)\b"
+    r"|\b(?:printf|echo)\b[^|;&]*\b(?:set|add|replace|delete|incr|decr|touch|append|prepend)\s+\S+[^|;&]*"
+    r"\|\s*(?:nc|ncat|telnet)\b"
     r"|\bconsul\s+(?:services\s+(?:register|deregister)|kv\s+(?:put|delete)|catalog\s+deregister)\b"
 )
 #: A shell redirection of the local command's output: not part of what runs in the container.
@@ -262,8 +263,42 @@ _PEER = re.compile(
     rf"\b(?:nc|ncat|telnet)\s+(?:-\S+\s+)*{_HOST}\s+\d+"
     rf"|\bredis-cli\b[^;&|]*?\s-h\s*{_HOST}"
     rf"|--host[= ]{_HOST}"
-    rf"|\b(?:mongodb|redis|https?)://(?:[^@/\s]*@)?{_HOST}"
+    rf"|\b(?:mongodb|redis)://(?:[^@/\s]*@)?{_HOST}"
 )
+#: Statement boundaries inside a container script: a store client's peer counts only in the statement that writes.
+_STATEMENT = re.compile(r";|&&|\|\||\n|\b(?:do|then|else|done|fi)\b")
+_HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\1\b", re.DOTALL)
+
+
+def _store_writes(text: str) -> bool:
+    """A database, cache or registry client changing state in the text a container runs."""
+    return bool(
+        (re.search(r"\bpsql\b", text) and _SQL_WRITE.search(text))
+        or (re.search(r"\brails\s+runner\b", text) and _RUBY_WRITE.search(text))
+        or (re.search(r"\bmongo(?:sh)?\b", text) and _MONGO_WRITE.search(text))
+        or _STORE_WRITE.search(text)
+        or _REDIS_WRITE.search(text)
+    )
+
+
+def _stdin(command: str) -> str:
+    """What a `kubectl ... -i` may read on stdin, as far as the command shows it: heredoc bodies, and what is piped
+    into kubectl on its line. Local file writes around it (`cat > f <<EOF`) are not part of it."""
+    bodies = [body for _, body in _HEREDOC.findall(command)]
+    piped = [line.split("kubectl", 1)[0] for line in command.splitlines() if "|" in line.split("kubectl", 1)[0]]
+    return "\n".join([*bodies, *piped])
+
+
+def _peers(payload: str) -> Iterator[str]:
+    """The stores a client reached over the network, from the statements that write."""
+    for statement in _STATEMENT.split(payload):
+        if _store_writes(statement):
+            for match in _PEER.finditer(statement):
+                host = next(group for group in match.groups() if group).split(".")[0]
+                if host != "localhost":
+                    yield f"*/{host}"
+
+
 _NAME = re.compile(r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?")
 _NO_EFFECT = re.compile(
     r"(?im)^\s*(?:UPDATE|DELETE|INSERT\s+0)\s+0\s*$|"
@@ -386,23 +421,15 @@ def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
             redirect = next((i for i, arg in enumerate(remote) if _REDIRECT.match(arg)), len(remote))
             payload = " ".join(remote[:redirect])
             if {"-i", "-it", "-ti", "--stdin"} & set(args[:cut]):
-                payload += " " + command  # the statement comes on stdin, from a heredoc or a pipe
-            if (
-                (re.search(r"\bpsql\b", payload) and _SQL_WRITE.search(payload))
-                or (re.search(r"\brails\s+runner\b", payload) and _RUBY_WRITE.search(payload))
-                or (re.search(r"\bmongo(?:sh)?\b", payload) and _MONGO_WRITE.search(payload))
-                or _STORE_WRITE.search(payload)
-                or _EXEC_WRITE.search(payload)
-            ):
+                # The statement comes on stdin, from a heredoc or a pipe; a `run` helper's own shell is never written.
+                payload += "\n" + _stdin(command)
+            if _store_writes(payload) or (verb == "exec" and _EXEC_WRITE.search(payload)):
                 data = True
                 # The written container's workload or Pod as named on the command line (a `run` Pod is a new helper),
                 # and the stores its clients reached over the network.
                 ref = objects[0] if objects and verb == "exec" else ""
                 targets.append(_target(*ref.split("/", 1)) if "/" in ref else _target("pod", ref) if ref else "")
-                for match in _PEER.finditer(payload):
-                    host = next(group for group in match.groups() if group).split(".")[0]
-                    if host != "localhost":
-                        targets.append(f"*/{host}")
+                targets.extend(_peers(payload))
             continue
         if verb == "rollout":
             action, *objects = objects or [""]
@@ -428,21 +455,34 @@ def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
 
 
 def _resolve(target: str, command: str) -> list[str]:
-    """A target named through a shell variable, resolved from the command text where it can be: the words of a
-    `for VAR in ...` loop, or the label value or grep word of a `VAR=$(kubectl get pod ...)` lookup (any kind)."""
+    """A target named through a shell variable, resolved from the command text where it can be: a literal
+    `VAR=name`, the words of a `for VAR in ...` loop, or the label value or grep word of a `VAR=$(kubectl get pod ...)`
+    lookup (any kind; a loop variable inside the label value expands too)."""
     match = re.fullmatch(r"([\w*]+)/\$\{?(\w+)\}?", target)
     if not match:
         return [target]
     kind, var = match.groups()
-    if loop := re.search(rf"\bfor\s+{var}\s+in\s+([^;\n]*?)\s*;?\s*do\b", command):
-        return [_target(kind, word) for word in loop[1].split() if _NAME.fullmatch(word)] or [target]
+    if literal := re.search(rf"(?:^|[\s;&(]){var}=([a-z0-9][-a-z0-9.]*)(?=[\s;&)]|$)", command):
+        return [_target(kind, literal[1])]
+    if words := _loop_words(var, command):
+        return [_target(kind, word) for word in words]
     if lookup := re.search(rf"\b{var}=\$\(([^)]*)\)", command):
         name = re.search(
-            r"(?:-l\s*|--selector[= ])['\"]?[\w./-]+=([\w.-]+)|\bgrep\s+(?:-\w+\s+)*['\"]?([\w.-]+)", lookup[1]
+            r"(?:-l\s*|--selector[= ])['\"]?[\w./-]+=([\w.${}-]+)|\bgrep\s+(?:-\w+\s+)*['\"]?([\w.-]+)", lookup[1]
         )
         if name:
-            return [f"*/{(name[1] or name[2]).rstrip('-')}"]
+            value = (name[1] or name[2]).rstrip("-")
+            inner = re.search(r"\$\{?(\w+)\}?", value)
+            if inner is None:
+                return [f"*/{value}"]
+            if words := _loop_words(inner[1], command):
+                return [f"*/{value[: inner.start()]}{word}{value[inner.end() :]}" for word in words]
     return [target]
+
+
+def _loop_words(var: str, command: str) -> list[str]:
+    loop = re.search(rf"\bfor\s+{var}\s+in\s+([^;\n]*?)\s*;?\s*do\b", command)
+    return [word for word in loop[1].split() if _NAME.fullmatch(word)] if loop else []
 
 
 @dataclass(frozen=True)

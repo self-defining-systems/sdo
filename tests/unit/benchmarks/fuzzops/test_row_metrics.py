@@ -532,6 +532,13 @@ def test_every_write_kind_counts_the_same_for_both_arms(tmp_path: Path, arm: str
             "1",
         ),
         ("kubectl exec cache-0 -- sh -c 'echo stats | nc localhost 11211'", "STAT pid 1"),
+        ("kubectl exec cache-0 -- sh -c 'set -e; echo stats | nc cache 11211'", "STAT pid 1"),
+        # A local script file written before a read-only helper reads a cache with it.
+        (
+            "cat > /tmp/q.sh <<'EOF'\nprintf 'stats items\\r\\n' | nc cache 11211\nEOF\n"
+            "kubectl run q --rm -i --restart=Never --image=busybox -- sh < /tmp/q.sh",
+            "STAT items:1",
+        ),
     ],
 )
 def test_reads_and_refused_writes_count_for_neither_arm(tmp_path: Path, arm: str, command: str, output: str) -> None:
