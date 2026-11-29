@@ -212,3 +212,64 @@ func TestHandoffWaitsForRunningPassAndPreservesItsReport(t *testing.T) {
 		t.Fatalf("automatic pass count after handoff = %d, want 1", c.midStage.passes)
 	}
 }
+
+// agentOwnedController is churnController after the stage handed the incident
+// to the agent: the responder session is running and owns the repair.
+func agentOwnedController(t *testing.T, now time.Time) (*Controller, *atomic.Int32) {
+	t.Helper()
+	c, passes := churnController(t, now)
+	c.responderDone = false
+	c.dispatchState = contracts.DispatchState_DISPATCH_STATE_RUNNING
+	c.currentIncidentResult = nil
+	c.currentIncidentRequest.ResponseDeadline = now.Add(time.Hour)
+	c.currentIncidentRequest.PriorStages[0].HandoffSelected = true
+	return c, passes
+}
+
+// A fault that arrives after the agent took over joins the alert set. A learned
+// playbook that names it gets one bounded automatic pass, so a known cause is
+// repaired by its program instead of waiting for the agent to find it.
+func TestJoinerAfterHandoffGetsOneLearnedPass(t *testing.T) {
+	now := time.Unix(1000, 0).UTC()
+	c, passes := agentOwnedController(t, now)
+	if c.learnedPassAllowedLocked() {
+		t.Fatal("setup: the stage still owns the repair")
+	}
+	c.admitActivation(context.Background(), routeErrors(t, "route-fix"), now, sdk.DetectorSpec{})
+	c.resumePendingLearnedPass(t.Context())
+	c.Wait()
+	if passes.Load() != 1 {
+		t.Fatalf("automatic passes after handoff = %d, want one for the new joiner", passes.Load())
+	}
+	// The same symptom again is not new evidence.
+	c.attachStageActivation(routeErrors(t, "route-fix"))
+	c.resumePendingLearnedPass(t.Context())
+	c.Wait()
+	if passes.Load() != 1 {
+		t.Fatalf("automatic passes = %d: a known finding asked again", passes.Load())
+	}
+}
+
+// roleFix declares a Deployment role, so it links only a finding that binds one or names it.
+type roleFix struct{ routeFix }
+
+func (p roleFix) Spec() program.ProgramSpec {
+	return program.ProgramSpec{ID: p.id, Params: []program.ParamSpec{{Name: "workload", Kind: "Deployment", Required: true}}}
+}
+
+// A finding no learned playbook links leaves the agent alone.
+func TestJoinerAfterHandoffWithoutALinkedPlaybookRunsNoPass(t *testing.T) {
+	now := time.Unix(1000, 0).UTC()
+	c, passes := agentOwnedController(t, now)
+	registry, err := program.NewRegistry([]program.Diagnoser{roleFix{routeFix{id: "route-fix"}}}, []program.Mitigator{roleFix{routeFix{id: "route-fix"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.responderLoop = &ResponderLoop{Programs: registry}
+	c.admitActivation(context.Background(), routeErrors(t, "other-fix"), now, sdk.DetectorSpec{})
+	c.resumePendingLearnedPass(t.Context())
+	c.Wait()
+	if passes.Load() != 0 {
+		t.Fatalf("automatic passes = %d for a finding no playbook links", passes.Load())
+	}
+}

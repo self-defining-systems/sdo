@@ -21,6 +21,24 @@ type midIncidentStage struct {
 	dirty   bool
 	pending bool
 	passes  int
+	// afterHandoff is set while a pass a new finding asked for after the
+	// agent took over is queued or running (handoffPassAllowedLocked).
+	afterHandoff bool
+	// seen holds the finding fingerprints the stage already took as evidence,
+	// so one finding asks for at most one pass after handoff.
+	seen map[string]bool
+}
+
+func (m *midIncidentStage) see(finding sdk.Finding) bool {
+	if m.seen == nil {
+		m.seen = map[string]bool{}
+	}
+	key := finding.DetectorID + "\x00" + FindingFingerprint(finding)
+	if m.seen[key] {
+		return false
+	}
+	m.seen[key] = true
+	return true
 }
 
 func (c *Controller) queueLearnedPassLocked() {
@@ -41,15 +59,17 @@ func (c *Controller) queueLearnedPassLocked() {
 func (c *Controller) attachStageActivation(finding sdk.Finding) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.incidentOpen || c.currentIncidentRequest == nil || c.incidentDispatchedAt.IsZero() || !c.learnedPassAllowedLocked() {
+	if !c.incidentOpen || c.currentIncidentRequest == nil || c.incidentDispatchedAt.IsZero() {
+		return false
+	}
+	if !c.learnedPassAllowedLocked() {
+		c.queueHandoffPassLocked(finding)
 		return false
 	}
 	request := c.currentIncidentRequest
 	finding.Fingerprint = FindingFingerprint(finding)
-	known := false
-	for _, existing := range request.Findings {
-		known = known || FindingFingerprint(existing) == finding.Fingerprint && existing.DetectorID == finding.DetectorID
-	}
+	c.midStage.see(finding)
+	known := findingKnown(request, finding)
 	if !known {
 		request.Findings = append(request.Findings, finding)
 		sortFindings(request.Findings)
@@ -61,6 +81,53 @@ func (c *Controller) attachStageActivation(finding sdk.Finding) bool {
 		c.queueLearnedPassLocked()
 	}
 	return true
+}
+
+func findingKnown(request *IncidentRequest, finding sdk.Finding) bool {
+	fingerprint := FindingFingerprint(finding)
+	for _, existing := range request.Findings {
+		if FindingFingerprint(existing) == fingerprint && existing.DetectorID == finding.DetectorID {
+			return true
+		}
+	}
+	return false
+}
+
+// queueHandoffPassLocked gives a finding that is new to the incident after the
+// agent took over one bounded automatic pass when a learned playbook links it:
+// a cause that arrived later (a staggered fault's next member) is repaired by
+// its program instead of waiting for the agent to find it. The pass applies
+// only what matches and binds on live state, never repeats an attempt that
+// wrote, and the agent sees its writes in sdo detect. The finding joins the
+// incident's evidence; its alert-set membership is the ordinary join path's.
+func (c *Controller) queueHandoffPassLocked(finding sdk.Finding) {
+	request := c.currentIncidentRequest
+	if pageOpened(request) || stageOutOfReachIn(request.PriorStages) ||
+		!request.ResponseDeadline.IsZero() && !c.clock().Before(request.ResponseDeadline) ||
+		!c.pendingStageCapacityLocked() || !learnedPlaybookExplains(c.responderLoop, finding) || !c.midStage.see(finding) {
+		return
+	}
+	finding.Fingerprint = FindingFingerprint(finding)
+	if !findingKnown(request, finding) {
+		request.Findings = append(request.Findings, finding)
+		sortFindings(request.Findings)
+		request.SurfacedPlaybooks = surfacedPlaybooks(request.Findings)
+		c.incidentFindingKeys = findingKeys(request.Findings)
+	}
+	c.midStage.afterHandoff = true
+	c.queueLearnedPassLocked()
+}
+
+// handoffPassAllowedLocked is learnedPassAllowedLocked for a pass a new finding
+// asked for after handoff: the incident is still open within its deadline.
+func (c *Controller) handoffPassAllowedLocked() bool {
+	request := c.currentIncidentRequest
+	return c.midStage.afterHandoff && request != nil && c.incidentOpen && !pageOpened(request) &&
+		(request.ResponseDeadline.IsZero() || c.clock().Before(request.ResponseDeadline))
+}
+
+func (c *Controller) passAllowedLocked() bool {
+	return c.learnedPassAllowedLocked() || c.handoffPassAllowedLocked()
 }
 
 // startMidPassesLocked starts the pass loop; it releases c.mu.
@@ -84,7 +151,7 @@ func (c *Controller) resumePendingLearnedPass(ctx context.Context) {
 
 func (c *Controller) pendingLearnedPassReadyLocked() bool {
 	return c.midStage.pending && !c.responseStagesRunning && !c.midStage.running &&
-		c.pendingStageCapacityLocked() && c.learnedPassAllowedLocked()
+		c.pendingStageCapacityLocked() && c.passAllowedLocked()
 }
 
 func (c *Controller) pendingStageCapacityLocked() bool {
@@ -164,10 +231,11 @@ func (c *Controller) runMidIncidentPasses(ctx context.Context, incidentID string
 		}
 		c.mu.Lock()
 		again := c.midStage.dirty && c.midStage.passes < maxMidIncidentPasses && c.incidentOpen &&
-			c.currentIncidentRequest != nil && c.currentIncidentRequest.IncidentID == incidentID && c.learnedPassAllowedLocked()
+			c.currentIncidentRequest != nil && c.currentIncidentRequest.IncidentID == incidentID && c.passAllowedLocked()
 		c.midStage.dirty = false
 		if !again {
 			c.midStage.running = false
+			c.midStage.afterHandoff = false
 			c.mu.Unlock()
 			return
 		}
@@ -178,7 +246,7 @@ func (c *Controller) runMidIncidentPasses(ctx context.Context, incidentID string
 // runMidIncidentPass extends controller-owned recovery within its existing deadline.
 func (c *Controller) runMidIncidentPass(ctx context.Context, incidentID string, loop *ResponderLoop) error {
 	c.mu.Lock()
-	if c.currentIncidentRequest == nil || c.currentIncidentRequest.IncidentID != incidentID || !c.learnedPassAllowedLocked() {
+	if c.currentIncidentRequest == nil || c.currentIncidentRequest.IncidentID != incidentID || !c.passAllowedLocked() {
 		c.mu.Unlock()
 		return nil
 	}
