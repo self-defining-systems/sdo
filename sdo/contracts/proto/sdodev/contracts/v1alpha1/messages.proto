@@ -334,8 +334,13 @@ message ExternalIncident {
 message IncidentRequest {
   option (buf.validate.message).cel = {
     id: "incident.trigger"
-    message: "detected incidents require findings and history unless a page opened them; external incidents carry no detector evidence"
-    expression: "this.external_message == '' ? ((size(this.findings) > 0 && size(this.detector_history) > 0) || this.page != '') : (this.page == '' && size(this.findings) == 0 && size(this.detector_history) == 0 && size(this.drift_events) == 0 && !has(this.state_changes))"
+    message: "detected incidents require findings and history unless a page opened them or SDO withholds its findings; external incidents carry no detector evidence"
+    expression: "this.external_message == '' ? ((size(this.findings) > 0 && size(this.detector_history) > 0) || this.page != '' || this.opening == 2) : (this.page == '' && size(this.findings) == 0 && size(this.detector_history) == 0 && size(this.drift_events) == 0 && !has(this.state_changes))"
+  };
+  option (buf.validate.message).cel = {
+    id: "incident.opening"
+    message: "opening and responder_return are set together; an external alert opens only an external incident, a page opening carries its page, and the return waits for the fix exactly when a page or an external alert is part of the incident"
+    expression: "this.opening == 0 ? this.responder_return == 0 : (this.responder_return != 0 && (this.opening == 4) == (this.external_message != '') && (this.opening != 3 || this.page != '') && (this.responder_return == 2) == (this.external_message != '' || this.page != ''))"
   };
   string schema_version = 1 [(buf.validate.field).string.const = "sdo.dev/v1alpha1"];
   string application = 2 [(buf.validate.field).string.min_len = 1];
@@ -425,6 +430,42 @@ message IncidentRequest {
   // For a fresh session: the Go-rendered facts of the incident and the
   // session before it (its result, known writes, alerts still failing).
   string prior_session = 47 [(buf.validate.field).string.max_len = 4096];
+  // Go-owned: how the incident opened, as the agent is told it. The incident
+  // source and the findings provider of the composition choose it. Unspecified
+  // in a task written before the field: the worker infers it from
+  // external_message, page and opening_keys.
+  IncidentOpening opening = 48 [(buf.validate.field).enum.defined_only = true];
+  // Go-owned: when the responder's return matters, chosen by the incident
+  // source. Unspecified exactly when opening is.
+  ResponderReturn responder_return = 49 [(buf.validate.field).enum.defined_only = true];
+}
+
+// IncidentOpening is how an incident opened, in the terms the responder is told.
+enum IncidentOpening {
+  INCIDENT_OPENING_UNSPECIFIED = 0;
+  // SDO's detector alerts (failing user tests, failing user traffic or a held
+  // Kubernetes condition) opened it; the task carries them.
+  INCIDENT_OPENING_ALERTS = 1;
+  // SDO's detector alerts opened it, and SDO withholds every finding from the
+  // agent (response.findings hidden).
+  INCIDENT_OPENING_ALERTS_WITHHELD = 2;
+  // A page through the external incident inbox opened it while detectors run.
+  INCIDENT_OPENING_PAGE = 3;
+  // An external alert opened it (mode external): no detector opens, joins or
+  // closes it.
+  INCIDENT_OPENING_EXTERNAL = 4;
+}
+
+// ResponderReturn is when the responder's return matters.
+enum ResponderReturn {
+  RESPONDER_RETURN_UNSPECIFIED = 0;
+  // SDO decides Recovered on the alert set and then moves the session to its
+  // closing turn; the agent returns only to give up.
+  RESPONDER_RETURN_GIVE_UP = 1;
+  // No detector can clear the report (a page or an external alert): the
+  // return closes the incident, or lets SDO judge Recovered. The agent
+  // returns when the reported problem is fixed and checked, or to give up.
+  RESPONDER_RETURN_WHEN_FIXED = 2;
 }
 
 // LatePage is one late user-facing failure paged on an open incident.
