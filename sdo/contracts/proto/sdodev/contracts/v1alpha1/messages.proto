@@ -438,6 +438,9 @@ message IncidentRequest {
   // Go-owned: when the responder's return matters, chosen by the incident
   // source. Unspecified exactly when opening is.
   ResponderReturn responder_return = 49 [(buf.validate.field).enum.defined_only = true];
+  // repository_checkout_commit is the commit the incident checkout's HEAD is at when the checkout is isolated (not at
+  // repository_base_commit); empty when it is at repository_base_commit.
+  string repository_checkout_commit = 50;
 }
 
 // IncidentOpening is how an incident opened, in the terms the responder is told.

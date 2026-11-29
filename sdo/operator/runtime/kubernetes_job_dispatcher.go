@@ -100,7 +100,8 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 			if payload == "" || wire.UnmarshalDurable([]byte(payload), task) != nil ||
 				task.GetTaskId() != request.IncidentID || task.GetAgentId() != d.AgentID ||
 				task.GetWorkspace().GetCheckoutPath() != request.RepositoryWorktree ||
-				task.GetWorkspace().GetBaseCommit() != request.RepositoryBaseCommit {
+				task.GetWorkspace().GetBaseCommit() != request.RepositoryBaseCommit ||
+				task.GetWorkspace().GetCheckoutCommit() != request.RepositoryCheckoutCommit {
 				return IncidentRequest{}, fmt.Errorf("%w: existing agent request ConfigMap %q differs from pending incident", ErrDispatchPermanent, name)
 			}
 			typed := new(contracts.IncidentRequest)
@@ -257,7 +258,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 		return IncidentResult{}, fmt.Errorf("decode prepared agent task: %w", err)
 	}
 	if task.GetTaskId() != request.IncidentID || task.GetWorkspace().GetCheckoutPath() != request.RepositoryWorktree ||
-		task.GetWorkspace().GetBaseCommit() != request.RepositoryBaseCommit {
+		task.GetWorkspace().GetBaseCommit() != request.RepositoryBaseCommit || task.GetWorkspace().GetCheckoutCommit() != request.RepositoryCheckoutCommit {
 		return IncidentResult{}, errors.New("prepared agent task differs from pending incident")
 	}
 	var loop *ResponderLoop

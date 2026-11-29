@@ -17,6 +17,7 @@ import (
 	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/telemetry"
+	"sdo.dev/operator/worker_registry"
 	"sdo.dev/operator/worker_registry/registrytest"
 )
 
@@ -223,4 +224,56 @@ func historyPreparedTask(t *testing.T, composition Composition, learned sdk.Find
 		t.Fatal(err)
 	}
 	return protojson.Format(task)
+}
+
+// A pre-warmed standby binds the checkout its task names: in every configuration, the commit the task says its
+// checkout is at is the incident checkout's HEAD, built by a real broker from the view's exclusions (as run.go
+// wires them). Playbooks off and findings hidden isolate the checkout into a parentless commit that is not the
+// accepted commit; a task that named only the accepted commit sent every standby claim to its death.
+func TestModeMatrixStandbyBindsTheIncidentCheckout(t *testing.T) {
+	accepted, commits := historyRepository(t)
+	head := commits[len(commits)-1]
+	for _, mode := range modeMatrix {
+		t.Run(mode.name, func(t *testing.T) {
+			ctx := context.Background()
+			policy := settings.Default()
+			policy.Agent.Model = "synthetic"
+			mode.edit(&policy)
+			composition := Compose(policy)
+			repository, err := broker.New(accepted, filepath.Join(t.TempDir(), "proposals"), func(context.Context, string, []string) error { return nil },
+				broker.ObservationPolicy{SettingsDigest: "settings-digest", Telemetry: broker.Telemetry{Registry: telemetry.NewRegistry()}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			repository.ProposalCheckoutExclusions = composition.View.CheckoutExclusions()
+			workspace, err := NativeIncidentBroker{Repository: repository}.PrepareIncidentAt(ctx, "matrix-standby", head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := markedIncident(t)
+			request.useWorkspace(workspace)
+			registry := registrytest.BuiltIn(t)
+			agentID, err := registry.AgentFor(&contracts.IncidentRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot := &contracts.OperationalMemorySnapshot{AcceptedCommit: head}
+			dispatcher := KubernetesJobDispatcher{Registry: registry, AgentID: agentID, Catalog: pathsCatalog{snapshot: snapshot}, View: composition.View}
+			prepared, err := dispatcher.PrepareDispatch(ctx, request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := new(contracts.AgentTask)
+			if err := protojson.Unmarshal([]byte(prepared.PreparedAgentTask), task); err != nil {
+				t.Fatal(err)
+			}
+			if task.GetWorkspace().GetBaseCommit() != head {
+				t.Fatalf("the task's accepted commit is %s, want %s", task.GetWorkspace().GetBaseCommit(), head)
+			}
+			checkoutHead := strings.TrimSpace(testutil.Git(t, workspace.Worktree, "rev-parse", "HEAD"))
+			if expected := worker_registry.ExpectedCheckoutCommit(task.GetWorkspace()); expected != checkoutHead {
+				t.Fatalf("a standby claiming this task expects its checkout at %q, but the incident checkout is at %s", expected, checkoutHead)
+			}
+		})
+	}
 }

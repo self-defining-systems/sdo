@@ -54,6 +54,10 @@ message ProposalWorkspace {
   string proposal_id = 1;
   string checkout_path = 2;
   string base_commit = 3;
+  // checkout_commit is the commit the checkout's HEAD is at when it is not base_commit: an isolated incident
+  // checkout's own parentless commit, which holds base_commit's tree without the files the configuration leaves out.
+  // Empty means the checkout is at base_commit. A worker binds the checkout to this identity and refuses any other.
+  string checkout_commit = 4;
 }
 
 message AgentTask {

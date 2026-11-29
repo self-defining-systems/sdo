@@ -237,7 +237,7 @@ func (n NativeIncidentBroker) PrepareIncident(ctx context.Context, incidentID st
 	if err != nil {
 		return IncidentWorkspace{}, err
 	}
-	return IncidentWorkspace{IncidentID: incidentID, Worktree: proposal.Path, BaseCommit: proposal.BaseCommit}, nil
+	return IncidentWorkspace{IncidentID: incidentID, Worktree: proposal.Path, BaseCommit: proposal.BaseCommit, CheckoutCommit: proposal.CheckoutBase}, nil
 }
 
 // PrepareIncidentAt keeps the incident's detector/program revision and its
@@ -250,7 +250,7 @@ func (n NativeIncidentBroker) PrepareIncidentAt(ctx context.Context, incidentID,
 	if err != nil {
 		return IncidentWorkspace{}, err
 	}
-	return IncidentWorkspace{IncidentID: incidentID, Worktree: proposal.Path, BaseCommit: proposal.BaseCommit}, nil
+	return IncidentWorkspace{IncidentID: incidentID, Worktree: proposal.Path, BaseCommit: proposal.BaseCommit, CheckoutCommit: proposal.CheckoutBase}, nil
 }
 
 func (n NativeIncidentBroker) ProcessClosure(ctx context.Context, closure IncidentClosure) (ClosureReceipt, error) {

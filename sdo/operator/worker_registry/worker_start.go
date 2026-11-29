@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,6 +72,21 @@ func (e KubernetesExecutor) sessionDirectory(task *contracts.AgentTask) (string,
 
 // StartFailures lists the workers of this exact task that did nothing.
 func (e KubernetesExecutor) StartFailures(task *contracts.AgentTask) ([]StartupFailure, error) {
+	failures, err := e.incidentStartFailures(task)
+	return slices.DeleteFunc(failures, func(failure StartupFailure) bool { return failure.RequestSHA256 != taskRequestDigest(task) }), err
+}
+
+// standbyNeverStarted reports that a standby this incident claimed ended before its first model turn, for any task
+// of the incident. A standby runs the same image on the same checkout and task as the next one, so its startup
+// failure is the next standby's too: the incident runs cold Jobs from then on instead of draining the pool one
+// claim at a time.
+func (e KubernetesExecutor) standbyNeverStarted(task *contracts.AgentTask) (bool, error) {
+	failures, err := e.incidentStartFailures(task)
+	return slices.ContainsFunc(failures, func(failure StartupFailure) bool { return strings.HasPrefix(failure.JobName, standbyJobPrefix) }), err
+}
+
+// incidentStartFailures lists the workers of every task of the task's incident that did nothing.
+func (e KubernetesExecutor) incidentStartFailures(task *contracts.AgentTask) ([]StartupFailure, error) {
 	if !task.GetRequest().MessageIs(&contracts.IncidentRequest{}) || e.RepositoryMountPath == "" {
 		return nil, nil
 	}
@@ -92,9 +108,7 @@ func (e KubernetesExecutor) StartFailures(task *contracts.AgentTask) ([]StartupF
 		if err := json.Unmarshal(data, &failure); err != nil {
 			return nil, fmt.Errorf("decode worker start failure: %w", err)
 		}
-		if failure.RequestSHA256 == taskRequestDigest(task) {
-			failures = append(failures, failure)
-		}
+		failures = append(failures, failure)
 	}
 	return failures, nil
 }

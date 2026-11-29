@@ -136,7 +136,7 @@ func (e KubernetesExecutor) taskJobName(ctx context.Context, task *contracts.Age
 	if identity, err := e.loadIncidentExecution(ctx, task); err != nil {
 		return "", err
 	} else if identity != nil {
-		if strings.HasPrefix(identity.JobName, "sdo-standby-") {
+		if strings.HasPrefix(identity.JobName, standbyJobPrefix) {
 			return "", errors.New("warm execution identity is missing its durable session binding")
 		}
 		return identity.JobName, nil

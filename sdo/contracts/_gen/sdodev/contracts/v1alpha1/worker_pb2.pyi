@@ -59,14 +59,16 @@ class LocalProcessLaunch(_message.Message):
     def __init__(self, command: _Optional[_Iterable[str]] = ..., environment_names: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class ProposalWorkspace(_message.Message):
-    __slots__ = ("proposal_id", "checkout_path", "base_commit")
+    __slots__ = ("proposal_id", "checkout_path", "base_commit", "checkout_commit")
     PROPOSAL_ID_FIELD_NUMBER: _ClassVar[int]
     CHECKOUT_PATH_FIELD_NUMBER: _ClassVar[int]
     BASE_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    CHECKOUT_COMMIT_FIELD_NUMBER: _ClassVar[int]
     proposal_id: str
     checkout_path: str
     base_commit: str
-    def __init__(self, proposal_id: _Optional[str] = ..., checkout_path: _Optional[str] = ..., base_commit: _Optional[str] = ...) -> None: ...
+    checkout_commit: str
+    def __init__(self, proposal_id: _Optional[str] = ..., checkout_path: _Optional[str] = ..., base_commit: _Optional[str] = ..., checkout_commit: _Optional[str] = ...) -> None: ...
 
 class AgentTask(_message.Message):
     __slots__ = ("schema_version", "task_id", "agent_id", "task_type", "request", "workspace", "deadline")

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/internal/testutil"
 )
 
@@ -44,7 +45,7 @@ func TestBindingAStandbyKeepsScratchEdits(t *testing.T) {
 	ctx := context.Background()
 	checkout, base := acceptedCheckout(t)
 	writeBindFile(t, checkout, "main.go", "edited\n")
-	if err := bindAcceptedCommit(ctx, checkout, base); err != nil {
+	if err := bindCheckout(ctx, checkout, &contracts.ProposalWorkspace{BaseCommit: base}); err != nil {
 		t.Fatal(err)
 	}
 	if status := strings.TrimSpace(testutil.Git(t, checkout, "status", "--porcelain")); status != "M main.go" {
@@ -52,14 +53,32 @@ func TestBindingAStandbyKeepsScratchEdits(t *testing.T) {
 	}
 }
 
-// A checkout that is not at the task's accepted commit is refused, not rewritten.
+// A checkout that is not at the task's checkout commit is refused, not rewritten.
 func TestBindingAStandbyRefusesAWrongCommit(t *testing.T) {
 	checkout, base := acceptedCheckout(t)
 	other := strings.Repeat("0", len(base))
-	if err := bindAcceptedCommit(context.Background(), checkout, other); err == nil {
-		t.Fatal("bind to a commit the checkout is not at must fail")
+	for _, workspace := range []*contracts.ProposalWorkspace{{BaseCommit: other}, {}, {BaseCommit: base, CheckoutCommit: other}} {
+		if err := bindCheckout(context.Background(), checkout, workspace); err == nil {
+			t.Fatalf("bind of a checkout at %s to %v must fail", base, workspace)
+		}
 	}
-	if err := bindAcceptedCommit(context.Background(), checkout, ""); err == nil {
-		t.Fatal("bind without an accepted commit must fail")
+}
+
+// An isolated incident checkout (playbooks off, findings hidden) is its own parentless commit, not the accepted
+// commit: the standby binds the commit the task names for it, and refuses the accepted commit alone.
+func TestBindingAStandbyAcceptsTheIsolatedCheckoutItsTaskNames(t *testing.T) {
+	ctx := context.Background()
+	_, base := acceptedCheckout(t)
+	isolated := t.TempDir()
+	testutil.InitGit(t, isolated)
+	writeBindFile(t, isolated, "main.go", "m\n")
+	testutil.Git(t, isolated, "add", "-A")
+	testutil.Git(t, isolated, "commit", "-qm", "isolated")
+	own := strings.TrimSpace(testutil.Git(t, isolated, "rev-parse", "HEAD"))
+	if err := bindCheckout(ctx, isolated, &contracts.ProposalWorkspace{BaseCommit: base, CheckoutCommit: own}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bindCheckout(ctx, isolated, &contracts.ProposalWorkspace{BaseCommit: base}); err == nil {
+		t.Fatal("an isolated checkout must not bind to the accepted commit alone")
 	}
 }
