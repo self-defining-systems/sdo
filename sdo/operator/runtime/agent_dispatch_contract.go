@@ -61,9 +61,10 @@ func encodeIncidentAgentTask(request IncidentRequest, registry *worker_registry.
 			TaskType:      taskType,
 			Request:       packed,
 			Workspace: &contracts.ProposalWorkspace{
-				ProposalId:   request.IncidentID,
-				CheckoutPath: request.RepositoryWorktree,
-				BaseCommit:   request.RepositoryBaseCommit,
+				ProposalId:     request.IncidentID,
+				CheckoutPath:   request.RepositoryWorktree,
+				BaseCommit:     request.RepositoryBaseCommit,
+				CheckoutCommit: request.RepositoryCheckoutCommit,
 			},
 		}, nil
 	}

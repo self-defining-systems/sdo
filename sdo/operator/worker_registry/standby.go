@@ -28,6 +28,8 @@ const (
 	// standbyClaimFile in the pod's inbox marks it taken; the idle heartbeat
 	// expiry then yields to the claim grace.
 	standbyClaimFile = "claimed"
+	// standbyJobPrefix names every standby Job.
+	standbyJobPrefix = "sdo-standby-"
 )
 
 // WarmBinding is durable once the pod holds the incident directories. A retry
@@ -159,7 +161,7 @@ func (p *StandbyPool) Ensure(ctx context.Context) error {
 	if err := workerio.RandomRead(random[:]); err != nil {
 		return err
 	}
-	name := "sdo-standby-" + hex.EncodeToString(random[:])
+	name := standbyJobPrefix + hex.EncodeToString(random[:])
 	directory := filepath.Join(p.root(), name)
 	for _, sub := range []string{"checkout", "session/api-history", "session/corpus", "session/startup", "session/tools/requests", "session/tools/responses", "control", "ready"} {
 		if err := os.MkdirAll(filepath.Join(directory, sub), 0700); err != nil {
@@ -215,6 +217,11 @@ func (p *StandbyPool) TryBind(ctx context.Context, e KubernetesExecutor, task *c
 	session, ok := warmSessionPath(e, task)
 	if p.current == nil || e.SessionPVCSubPath == "" || !ok {
 		return cold("no_standby")
+	}
+	if failed, err := e.standbyNeverStarted(task); err != nil {
+		return e, err
+	} else if failed {
+		return cold("standby_never_started")
 	}
 	releaseStorage, available := memory.TrySessionStorageBinding()
 	if !available {
@@ -395,7 +402,7 @@ func (e KubernetesExecutor) loadWarmBinding(task *contracts.AgentTask) (*WarmBin
 		return nil, err
 	}
 	root := filepath.Join(e.RepositoryMountPath, standbyRoot) + string(filepath.Separator)
-	if binding.Digest != taskRequestDigest(task) || !strings.HasPrefix(binding.Directory, root) || !strings.HasPrefix(binding.JobName, "sdo-standby-") {
+	if binding.Digest != taskRequestDigest(task) || !strings.HasPrefix(binding.Directory, root) || !strings.HasPrefix(binding.JobName, standbyJobPrefix) {
 		return nil, errors.New("invalid durable standby binding")
 	}
 	return &binding, nil
@@ -435,7 +442,7 @@ func (p *StandbyPool) recoverUnclaimed(ctx context.Context) error {
 		return err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "sdo-standby-") {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), standbyJobPrefix) {
 			continue
 		}
 		directory := filepath.Join(p.root(), entry.Name())
@@ -460,7 +467,7 @@ func (p *StandbyPool) reapGone(ctx context.Context) error {
 		return err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "sdo-standby-") {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), standbyJobPrefix) {
 			continue
 		}
 		directory := filepath.Join(p.root(), entry.Name())

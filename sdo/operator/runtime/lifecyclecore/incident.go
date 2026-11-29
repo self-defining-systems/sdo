@@ -108,6 +108,7 @@ func StepIncident(state *contracts.ControllerState, event IncidentEvent) (*contr
 		}
 		next.IncidentRequest.RepositoryWorktree = event.Request.GetRepositoryWorktree()
 		next.IncidentRequest.RepositoryBaseCommit = event.Request.GetRepositoryBaseCommit()
+		next.IncidentRequest.RepositoryCheckoutCommit = event.Request.GetRepositoryCheckoutCommit()
 		next.DispatchState = contracts.DispatchState_DISPATCH_STATE_PENDING
 		return next, nil
 	}

@@ -115,9 +115,12 @@ type IncidentRequest struct {
 	RecentChanges        []string
 	RepositoryWorktree   string
 	RepositoryBaseCommit string
-	ResponseDeadline     time.Time
-	CancellationToken    string
-	RepairPolicy         string
+	// RepositoryCheckoutCommit is the commit RepositoryWorktree's HEAD is at when the worktree is isolated
+	// (IncidentWorkspace.CheckoutCommit); empty when it is at RepositoryBaseCommit.
+	RepositoryCheckoutCommit string
+	ResponseDeadline         time.Time
+	CancellationToken        string
+	RepairPolicy             string
 	// StateChanges is the application's configuration diff against its last
 	// healthy baseline when the incident opened; nil without a baseline.
 	StateChanges          *StateChanges

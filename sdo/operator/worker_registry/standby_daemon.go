@@ -149,7 +149,7 @@ func RunStandbyDaemon(ctx context.Context, options StandbyDaemonOptions) error {
 		return err
 	}
 
-	if err := bindAcceptedCommit(ctx, options.Checkout, task.GetWorkspace().GetBaseCommit()); err != nil {
+	if err := bindCheckout(ctx, options.Checkout, task.GetWorkspace()); err != nil {
 		return err
 	}
 	if options.ProxyAddress != "" {
@@ -188,23 +188,34 @@ func RunStandbyDaemon(ctx context.Context, options StandbyDaemonOptions) error {
 	return err
 }
 
-// bindAcceptedCommit confirms the claimed checkout is at the task's accepted
-// commit. The controller already swapped its canonical checkout in, with the
-// deployment patch series materialized into the working files and the
-// effective view recorded under .git; the bind must not rewrite any of it. A
-// hard reset here reverted every patched file to the bare base, so the agent
-// saw unpatched source and the broker reported each patched file as an
-// uncommitted app edit. A checkout at another commit is refused.
-func bindAcceptedCommit(ctx context.Context, checkout, baseCommit string) error {
-	if baseCommit == "" {
-		return errors.New("bind accepted commit: the task names no accepted commit")
+// ExpectedCheckoutCommit is the commit a task's checkout must be at when its worker starts: the checkout's own
+// commit when the task names one (an isolated incident checkout holds the accepted tree without the files its
+// configuration leaves out, in a commit of its own), else the accepted commit.
+func ExpectedCheckoutCommit(workspace *contracts.ProposalWorkspace) string {
+	if commit := workspace.GetCheckoutCommit(); commit != "" {
+		return commit
+	}
+	return workspace.GetBaseCommit()
+}
+
+// bindCheckout confirms the claimed checkout is at the commit its task names
+// (ExpectedCheckoutCommit). The controller already swapped its canonical
+// checkout in, with the deployment patch series materialized into the working
+// files and the effective view recorded under .git; the bind must not rewrite
+// any of it. A hard reset here reverted every patched file to the bare base, so
+// the agent saw unpatched source and the broker reported each patched file as
+// an uncommitted app edit. A checkout at another commit is refused.
+func bindCheckout(ctx context.Context, checkout string, workspace *contracts.ProposalWorkspace) error {
+	expected := ExpectedCheckoutCommit(workspace)
+	if expected == "" {
+		return errors.New("bind checkout: the task names no accepted commit")
 	}
 	output, err := workerio.CombinedOutput(ctx, "git", "-C", checkout, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
-		return fmt.Errorf("bind accepted commit: %w: %s", err, output)
+		return fmt.Errorf("bind checkout: %w: %s", err, output)
 	}
-	if head := strings.TrimSpace(string(output)); head != baseCommit {
-		return fmt.Errorf("bind accepted commit: the checkout is at %s, the task's accepted commit is %s", head, baseCommit)
+	if head := strings.TrimSpace(string(output)); head != expected {
+		return fmt.Errorf("bind checkout: the checkout is at %s, the task's checkout commit is %s (accepted commit %s)", head, expected, workspace.GetBaseCommit())
 	}
 	return nil
 }

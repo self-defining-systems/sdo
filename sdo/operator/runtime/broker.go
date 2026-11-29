@@ -12,6 +12,15 @@ type IncidentWorkspace struct {
 	IncidentID string
 	Worktree   string
 	BaseCommit string
+	// CheckoutCommit is the commit the worktree's HEAD is at when it is not BaseCommit: an isolated checkout's own
+	// commit (broker.Proposal.CheckoutBase). Empty when the worktree is at BaseCommit.
+	CheckoutCommit string
+}
+
+// useWorkspace points the request at the incident's prepared checkout: its path, the accepted commit and the
+// commit the checkout itself is at, which the task names so a worker binds exactly this checkout.
+func (r *IncidentRequest) useWorkspace(workspace IncidentWorkspace) {
+	r.RepositoryWorktree, r.RepositoryBaseCommit, r.RepositoryCheckoutCommit = workspace.Worktree, workspace.BaseCommit, workspace.CheckoutCommit
 }
 
 type ClosureReceipt struct {

@@ -2839,8 +2839,11 @@ type IncidentRequest struct {
 	// Go-owned: when the responder's return matters, chosen by the incident
 	// source. Unspecified exactly when opening is.
 	ResponderReturn ResponderReturn `protobuf:"varint,49,opt,name=responder_return,json=responderReturn,proto3,enum=sdodev.contracts.v1alpha1.ResponderReturn" json:"responder_return,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// repository_checkout_commit is the commit the incident checkout's HEAD is at when the checkout is isolated (not at
+	// repository_base_commit); empty when it is at repository_base_commit.
+	RepositoryCheckoutCommit string `protobuf:"bytes,50,opt,name=repository_checkout_commit,json=repositoryCheckoutCommit,proto3" json:"repository_checkout_commit,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *IncidentRequest) Reset() {
@@ -3172,6 +3175,13 @@ func (x *IncidentRequest) GetResponderReturn() ResponderReturn {
 		return x.ResponderReturn
 	}
 	return ResponderReturn_RESPONDER_RETURN_UNSPECIFIED
+}
+
+func (x *IncidentRequest) GetRepositoryCheckoutCommit() string {
+	if x != nil {
+		return x.RepositoryCheckoutCommit
+	}
+	return ""
 }
 
 // LatePage is one late user-facing failure paged on an open incident.
@@ -5953,7 +5963,7 @@ const file_sdodev_contracts_v1alpha1_messages_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x02id\x12%\n" +
 	"\tnamespace\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tnamespace\x12$\n" +
 	"\amessage\x18\x03 \x01(\tB\n" +
-	"\xbaH\ar\x05\x10\x01\x18\x80 R\amessage\"\xfe\x1d\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80 R\amessage\"\xbc\x1e\n" +
 	"\x0fIncidentRequest\x12>\n" +
 	"\x0eschema_version\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\n" +
 	"\x10sdo.dev/v1alpha1R\rschemaVersion\x12)\n" +
@@ -6006,7 +6016,8 @@ const file_sdodev_contracts_v1alpha1_messages_proto_rawDesc = "" +
 	"\x12session_generation\x18. \x01(\rR\x11sessionGeneration\x12-\n" +
 	"\rprior_session\x18/ \x01(\tB\b\xbaH\x05r\x03\x18\x80 R\fpriorSession\x12N\n" +
 	"\aopening\x180 \x01(\x0e2*.sdodev.contracts.v1alpha1.IncidentOpeningB\b\xbaH\x05\x82\x01\x02\x10\x01R\aopening\x12_\n" +
-	"\x10responder_return\x181 \x01(\x0e2*.sdodev.contracts.v1alpha1.ResponderReturnB\b\xbaH\x05\x82\x01\x02\x10\x01R\x0fresponderReturn:\xcb\a\xbaH\xc7\a\x1a\xc2\x03\n" +
+	"\x10responder_return\x181 \x01(\x0e2*.sdodev.contracts.v1alpha1.ResponderReturnB\b\xbaH\x05\x82\x01\x02\x10\x01R\x0fresponderReturn\x12<\n" +
+	"\x1arepository_checkout_commit\x182 \x01(\tR\x18repositoryCheckoutCommit:\xcb\a\xbaH\xc7\a\x1a\xc2\x03\n" +
 	"\x10incident.trigger\x12\x96\x01detected incidents require findings and history unless a page opened them or SDO withholds its findings; external incidents carry no detector evidence\x1a\x94\x02this.external_message == '' ? ((size(this.findings) > 0 && size(this.detector_history) > 0) || this.page != '' || this.opening == 2) : (this.page == '' && size(this.findings) == 0 && size(this.detector_history) == 0 && size(this.drift_events) == 0 && !has(this.state_changes))\x1a\xff\x03\n" +
 	"\x10incident.opening\x12\xe4\x01opening and responder_return are set together; an external alert opens only an external incident, a page opening carries its page, and the return waits for the fix exactly when a page or an external alert is part of the incident\x1a\x83\x02this.opening == 0 ? this.responder_return == 0 : (this.responder_return != 0 && (this.opening == 4) == (this.external_message != '') && (this.opening != 3 || this.page != '') && (this.responder_return == 2) == (this.external_message != '' || this.page != ''))J\x04\b\v\x10\fJ\x04\b\f\x10\rJ\x04\b\x13\x10\x14J\x04\b\x18\x10\x19J\x04\b \x10!J\x04\b!\x10\"R\x19architecture_summary_pathR\x15health_objective_pathR\tfollow_upR\x18disabled_setup_detectorsR\x0emetrics_source\"d\n" +
 	"\bLatePage\x12\x19\n" +

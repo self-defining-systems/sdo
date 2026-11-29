@@ -976,8 +976,7 @@ func (c *Controller) handleWorkspaceCompletion(completion workspaceCompletion) {
 		c.reportBrokerError("prepare incident worktree", fmt.Errorf("broker returned invalid workspace"))
 		return
 	}
-	c.currentIncidentRequest.RepositoryWorktree = completion.workspace.Worktree
-	c.currentIncidentRequest.RepositoryBaseCommit = completion.workspace.BaseCommit
+	c.currentIncidentRequest.useWorkspace(completion.workspace)
 	c.dispatchState = contracts.DispatchState_DISPATCH_STATE_PENDING
 	c.emitLifecycleLocked(&contracts.LifecycleEvent{
 		Event: PhaseWorkspacePrepared, RecordedAt: contractTimestamp(c.clock()), IncidentId: completion.workspace.IncidentID,

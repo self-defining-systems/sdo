@@ -38,7 +38,7 @@ func IncidentExecutionNames(ctx context.Context, client kubernetes.Interface, na
 				return nil, err
 			}
 			if b.IncidentID == incidentID {
-				if !strings.HasPrefix(b.JobName, "sdo-standby-") {
+				if !strings.HasPrefix(b.JobName, standbyJobPrefix) {
 					return nil, fmt.Errorf("invalid incident binding Job")
 				}
 				names[b.JobName] = true
@@ -71,7 +71,7 @@ func IncidentExecutionNames(ctx context.Context, client kubernetes.Interface, na
 		}
 		if strings.HasSuffix(cm.Name, "-binding") && cm.Annotations["sdo.dev/incident-id"] == incidentID && (!initialOnly || cm.Annotations["sdo.dev/task-id"] == incidentID) {
 			name := cm.Annotations["sdo.dev/job-name"]
-			if strings.HasPrefix(name, "sdo-standby-") && cm.Name == name+"-binding" {
+			if strings.HasPrefix(name, standbyJobPrefix) && cm.Name == name+"-binding" {
 				job, err := client.BatchV1().Jobs(namespace).Get(ctx, name, metav1.GetOptions{})
 				if err == nil && string(job.UID) == cm.Annotations["sdo.dev/job-uid"] {
 					names[name] = true

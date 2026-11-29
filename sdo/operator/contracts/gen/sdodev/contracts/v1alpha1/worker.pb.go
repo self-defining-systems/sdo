@@ -316,12 +316,16 @@ func (x *LocalProcessLaunch) GetEnvironmentNames() []string {
 // A proposal checkout is private to one task. The broker owns the accepted
 // repository and imports the actual diff after the worker finishes.
 type ProposalWorkspace struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProposalId    string                 `protobuf:"bytes,1,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
-	CheckoutPath  string                 `protobuf:"bytes,2,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
-	BaseCommit    string                 `protobuf:"bytes,3,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	ProposalId   string                 `protobuf:"bytes,1,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
+	CheckoutPath string                 `protobuf:"bytes,2,opt,name=checkout_path,json=checkoutPath,proto3" json:"checkout_path,omitempty"`
+	BaseCommit   string                 `protobuf:"bytes,3,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	// checkout_commit is the commit the checkout's HEAD is at when it is not base_commit: an isolated incident
+	// checkout's own parentless commit, which holds base_commit's tree without the files the configuration leaves out.
+	// Empty means the checkout is at base_commit. A worker binds the checkout to this identity and refuses any other.
+	CheckoutCommit string `protobuf:"bytes,4,opt,name=checkout_commit,json=checkoutCommit,proto3" json:"checkout_commit,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ProposalWorkspace) Reset() {
@@ -371,6 +375,13 @@ func (x *ProposalWorkspace) GetCheckoutPath() string {
 func (x *ProposalWorkspace) GetBaseCommit() string {
 	if x != nil {
 		return x.BaseCommit
+	}
+	return ""
+}
+
+func (x *ProposalWorkspace) GetCheckoutCommit() string {
+	if x != nil {
+		return x.CheckoutCommit
 	}
 	return ""
 }
@@ -823,13 +834,14 @@ const file_sdodev_contracts_v1alpha1_worker_proto_rawDesc = "" +
 	"\x11environment_names\x18\x03 \x03(\tR\x10environmentNames\"e\n" +
 	"\x12LocalProcessLaunch\x12\"\n" +
 	"\acommand\x18\x01 \x03(\tB\b\xbaH\x05\x92\x01\x02\b\x01R\acommand\x12+\n" +
-	"\x11environment_names\x18\x02 \x03(\tR\x10environmentNames\"z\n" +
+	"\x11environment_names\x18\x02 \x03(\tR\x10environmentNames\"\xa3\x01\n" +
 	"\x11ProposalWorkspace\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12#\n" +
 	"\rcheckout_path\x18\x02 \x01(\tR\fcheckoutPath\x12\x1f\n" +
 	"\vbase_commit\x18\x03 \x01(\tR\n" +
-	"baseCommit\"\xeb\x02\n" +
+	"baseCommit\x12'\n" +
+	"\x0fcheckout_commit\x18\x04 \x01(\tR\x0echeckoutCommit\"\xeb\x02\n" +
 	"\tAgentTask\x12>\n" +
 	"\x0eschema_version\x18\x01 \x01(\tB\x17\xbaH\x14r\x12\n" +
 	"\x10sdo.dev/v1alpha1R\rschemaVersion\x12 \n" +
