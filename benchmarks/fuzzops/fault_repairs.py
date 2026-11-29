@@ -2,11 +2,11 @@
 
 A run's record lists every member fault with its arrival, the Kubernetes objects it touched and whether it was
 repaired at the end, but not when. A repaired member's repair time is the first operator write to one of its objects
-at or after its arrival: a plain agent session's tool call, the SDO responder's tool call, change record or
-`sdo mitigate` plan, an SDO automatic-stage plan, or a broker-deployed source repair. Each write is timed when it
-was written (a plan's at its own write, never at the end of the waits that follow; see row_metrics.plan_writes). A
-run with one injected fault takes the first write of any target when none names the fault's objects. Otherwise the
-member keeps no time and says why. Times are seconds after the inject.
+at or after its arrival: a plain agent session's tool call, the SDO responder's tool call or change record, a
+playbook plan the responder ran (`sdo mitigate`), an SDO automatic-stage plan, or a broker-deployed source repair.
+Each write is timed when it was written (a plan's at its own write, never at the end of the waits that follow; see
+row_metrics.plan_writes). A run with one injected fault takes the first write of any target when none names the
+fault's objects. Otherwise the member keeps no time and says why. Times are seconds after the inject.
 """
 
 from __future__ import annotations
@@ -47,7 +47,9 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Evidence:
     write: Write
-    #: Who wrote: plain_session (or <arm>_session), sdo_responder, sdo_automatic_stage or sdo_source_repair.
+    #: Who wrote: plain_session (or <arm>_session); sdo_automatic_stage (a plan of the controller's deterministic
+    #: stage), sdo_agent_playbook (a playbook plan the responder ran with `sdo mitigate`/`sdo apply`), sdo_responder
+    #: (any other responder write) or sdo_source_repair.
     actor: str
 
 
@@ -116,16 +118,25 @@ def _change_targets(text: object) -> tuple[str, ...]:
 
 
 def _plan_evidence(doc: Document) -> Iterator[Evidence]:
-    stage = [
-        _object(m.get("apply_receipt"))
-        for s in _objects(doc.get("prior_stages"))
-        for m in _objects(s.get("mitigations"))
-    ]
-    staged = {plan.get("application_id") for plan in stage if plan.get("application_id")}
-    for plan in [*_objects(doc.get("plan_applications")), *stage]:
-        # The automatic stage's plans are its prior stages; every other applied plan is the responder's.
-        automatic = plan in stage or plan.get("application_id") in staged
-        actor = "sdo_automatic_stage" if automatic else "sdo_responder"
+    """Each applied plan's writes, by who ran it. The controller reports the automatic stage's plans under its
+    `deterministic` stage and the plans the responder ran itself (`sdo mitigate`, `sdo apply`) under its `agent` stage
+    and in `plan_applications`; an application is labelled by the stage that holds it, never by being in a stage."""
+    stages: dict[object, str] = {}
+    plans: list[Document] = []
+    for stage in _objects(doc.get("prior_stages")):
+        for mitigation in _objects(stage.get("mitigations")):
+            plan = _object(mitigation.get("apply_receipt"))
+            stages.setdefault(plan.get("application_id") or id(plan), str(stage.get("stage") or ""))
+            plans.append(plan)
+    seen = set()
+    for plan in [*_objects(doc.get("plan_applications")), *plans]:
+        key = plan.get("application_id") or id(plan)
+        if key in seen:
+            continue
+        seen.add(key)
+        # A plan in no stage report is the responder loop's: one the agent ran.
+        stage = stages.get(key, "agent")
+        actor = "sdo_agent_playbook" if stage == "agent" else "sdo_automatic_stage"
         yield from (Evidence(write, actor) for write in plan_writes(plan))
 
 
@@ -182,7 +193,8 @@ def _sdo_evidence(run: Path) -> Iterator[Evidence]:
         if not paths and folder.name not in with_agents:
             paths = [*folder.glob("claude/projects/**/*.jsonl"), *folder.rglob("rollout-*.jsonl")]
         changes = {"agent_changes": doc.get("agent_changes")}
-        yield from (Evidence(w, "sdo_responder") for w in _incident_writes(changes, paths))
+        for write in _incident_writes(changes, paths):
+            yield Evidence(write, "sdo_agent_playbook" if write.playbook else "sdo_responder")
 
 
 def _session_evidence(run: Path, actor: str) -> Iterator[Evidence]:

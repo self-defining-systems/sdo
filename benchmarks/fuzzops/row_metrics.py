@@ -183,6 +183,8 @@ class Write:
     data: bool = False
     tool_end: datetime | None = None
     tool_start: datetime | None = None
+    #: A tool call that ran a playbook plan through SDO (`sdo mitigate`, `sdo apply`), not a direct write.
+    playbook: bool = False
 
 
 _KIND = {
@@ -399,18 +401,30 @@ def _positionals(args: list[str]) -> list[str]:
     return out
 
 
+def _runs_playbook(exe: str, args: list[str]) -> bool:
+    return Path(exe).name in {"sdo", "sdo-operator"} and _positionals(args)[:1] in (["mitigate"], ["apply"])
+
+
+def _commands(command: str) -> Iterator[list[str]]:
+    """Each simple command's words, without leading assignments and wrappers (`env`, `timeout 30`, ...)."""
+    for segment in _segments(command):
+        while segment and (re.match(r"^\w+=", segment[0]) or segment[0] in _COMMAND_PREFIX):
+            segment = segment[2:] if segment[0] == "timeout" else segment[1:]
+        if segment:
+            yield segment
+
+
+def _command_runs_playbook(command: str) -> bool:
+    return any(_runs_playbook(exe, args) for exe, *args in _commands(command))
+
+
 def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
     """Recognize supported shell mutations and their comparable Kubernetes targets."""
     data = False
     targets = []
-    for segment in _segments(command):
-        while segment and (re.match(r"^\w+=", segment[0]) or segment[0] in _COMMAND_PREFIX):
-            segment = segment[2:] if segment[0] == "timeout" else segment[1:]
-        if not segment:
-            continue
-        exe, *args = segment
+    for exe, *args in _commands(command):
         exe = Path(exe).name
-        if exe in {"sdo", "sdo-operator"} and _positionals(args)[:1] in (["mitigate"], ["apply"]):
+        if _runs_playbook(exe, args):
             # A bound object (`--bind ref=Kind/namespace/name`) is the action's target; a named program has none.
             bound = [m for arg in args if (m := re.fullmatch(r"\w+=([A-Za-z]+)/(?:[\w.-]+/)?([\w.-]+)", arg))]
             targets.extend([_target(m[1], m[2]) for m in bound] or [""])
@@ -582,7 +596,8 @@ def _writes(results: Iterable[tuple[ToolCall, datetime, str, str, bool]]) -> Ite
             continue
         data, targets = _command_writes(call.command, output)
         if data or targets:
-            writes.append(Write(call.at, f"{provider}_tool_start", targets, data, end))
+            playbook = _command_runs_playbook(call.command)
+            writes.append(Write(call.at, f"{provider}_tool_start", targets, data, end, playbook=playbook))
         stamps.update(_db_stamps(call.command, output))
     by_write: dict[int, datetime] = {}
     for stamp in sorted(stamps):

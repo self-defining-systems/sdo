@@ -169,15 +169,18 @@ def outcomes_in(
 
 
 def auto_applied(outcome: dict[str, Any]) -> str:
-    """yes: the deterministic stage resolved it with a learned playbook; partial: a learned plan applied and the
-    responder still ran; no: nothing learned applied."""
+    """yes: the deterministic stage resolved it with a learned playbook; partial: the deterministic stage applied a
+    learned plan and the responder still ran; no: the stage applied nothing. A playbook the responder ran itself
+    (`sdo mitigate`, reported under the `agent` stage and in plan_applications) is not automatic."""
     if outcome.get("resolution_path") == "deterministic":
         return "yes"
-    if any(p.get("applied") and not p.get("dry_run") for p in outcome.get("plan_applications") or []):
-        return "partial"
     for stage in outcome.get("prior_stages") or []:
-        if stage.get("stage") == "deterministic" and stage.get("mitigations"):
-            return "partial"
+        if stage.get("stage") != "deterministic":
+            continue
+        for mitigation in stage.get("mitigations") or []:
+            receipt = mitigation.get("apply_receipt") or {}
+            if receipt.get("applied") and not receipt.get("dry_run"):
+                return "partial"
     return "no"
 
 
