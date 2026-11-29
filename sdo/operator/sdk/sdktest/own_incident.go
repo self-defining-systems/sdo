@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -228,13 +229,16 @@ func captureLimits(snapshot Snapshot, read map[string]bool) string {
 	}
 	var dropped []string
 	for kind, count := range snapshot.TrimmedObjects {
-		if count > 0 && read[kind] {
+		// The open replay does not note reads of protected kinds or of
+		// observations, so a last-resort drop of either counts unconditionally.
+		lastResort := slices.Contains(protectedKinds, kind) || strings.HasPrefix(kind, ReadTrimPrefix)
+		if count > 0 && (read[kind] || lastResort) {
 			dropped = append(dropped, kind)
 		}
 	}
 	if len(dropped) > 0 {
 		sort.Strings(dropped)
-		return "dropped " + strings.Join(dropped, ", ") + " objects over its budget, which Diagnose read"
+		return "dropped " + strings.Join(dropped, ", ") + " over its budget, which Diagnose may have read"
 	}
 	return ""
 }

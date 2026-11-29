@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"maps"
 	"regexp"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -21,7 +22,9 @@ import (
 // corpus files up to 4 MiB, the memory validator accepts corpus files up to
 // 8 MiB, and the healthy-baseline writer's 8 MiB bounds a whole set. A capture
 // that fits here is recordable and publishable. Larger namespaces are trimmed
-// to it (trimToBudget), not rejected.
+// to it (trimToBudget), not rejected: a capture fails on size only if it cannot
+// fit even with every droppable item gone, since a failed closure capture keeps
+// the incident open.
 const MaxCapturedSnapshotBytes = 4 << 20
 
 var sensitiveEnvironmentName = regexp.MustCompile(`(?i)SECRET|TOKEN|PASSWORD|KEY`)
@@ -48,6 +51,8 @@ func CaptureSnapshot(view sdk.DetectionContext, namespace string, refs ...sdk.Ob
 		s.Alerts = original.Alerts
 		s.Readings = original.Readings
 		s.Reachability = original.Reachability
+		// A recapture keeps the gaps the original capture recorded.
+		s.TrimmedObjects = maps.Clone(original.TrimmedObjects)
 	} else {
 		// A live composed view: keep the observation windows detectors read,
 		// so replay of the capture sees what the live evaluation saw.
@@ -151,6 +156,7 @@ func CaptureSnapshot(view sdk.DetectionContext, namespace string, refs ...sdk.Ob
 	// objects the budget trim dropped: a replay may assert an object is absent
 	// only where the live capture could have.
 	s.CompleteKindList = sdk.CompleteKinds(view)
+	s.dropSnapshotAnsweredReadings()
 	if err := s.trimToBudget(MaxCapturedSnapshotBytes); err != nil {
 		return Snapshot{}, err
 	}

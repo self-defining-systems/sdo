@@ -49,15 +49,3 @@ func TestCaptureTrimsLeastRelevantObjectsInsteadOfFailing(t *testing.T) {
 		t.Fatalf("kept %d + trimmed %d != %d", kept, snapshot.TrimmedObjects["ConfigMap"], len(source.ConfigMapList))
 	}
 }
-
-// Objects that are never trimmed still fail loudly when they alone exceed the budget.
-func TestCaptureFailsWhenProtectedObjectsExceedBudget(t *testing.T) {
-	source := sdktest.Snapshot{NamespaceName: "app", ObjectSnapshotVersion: 1}
-	blob := strings.Repeat("x", 1<<20)
-	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"} {
-		source.PodList = append(source.PodList, corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "app", Labels: map[string]string{"blob": blob}}})
-	}
-	if _, err := sdktest.CaptureSnapshot(source, "app"); err == nil {
-		t.Fatal("a snapshot of only pods over the budget must fail")
-	}
-}
