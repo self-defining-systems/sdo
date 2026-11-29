@@ -21,6 +21,10 @@
   sees them (default order, first page, no filter that hides other people's records) by a member that shows names,
   so probe records left behind show up there and the healthy run turns red.
 - Keep probe work small: few concurrent heavy writes, small objects, low-cost reads.
+- Stay under the application's rate limits: one probe user sends every scheduled request, around the clock. Read the
+  limits in its docs or settings, and keep endpoints limited per user per minute out of probes: test or trigger buttons,
+  admin actions, token minting, repeated sign-in. Probe the effect through the path users take instead. A 429 pauses
+  every probe of that target, so one limited request blinds them all.
 
 ## Budget and cadence
 
