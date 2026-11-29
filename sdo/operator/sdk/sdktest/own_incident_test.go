@@ -96,6 +96,18 @@ func TestDiagnoseOnIncidentKeepsAReadErrorAsUnverified(t *testing.T) {
 	}
 }
 
+// An unverified verdict tells the author it never blocks, so a closing turn does not
+// loop on a capture that lacks the read.
+func TestDiagnoseOnIncidentUnverifiedSaysItNeverBlocks(t *testing.T) {
+	failing := ownDiagnoser{spec: program.ProgramSpec{ID: "p"}, diagnose: func(program.ReadView) (program.Verdict, error) {
+		return program.Verdict{}, errors.New("no evidence")
+	}}
+	got, err := DiagnoseOnIncident(failing, ownCapture(t, "[]"))
+	if err != nil || got.Outcome != OwnIncidentUnverified || !strings.Contains(got.Reason, "never blocks") {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 func TestDiagnoseOnIncidentWithoutACaptureIsUnverified(t *testing.T) {
 	got, err := DiagnoseOnIncident(ownDiagnoser{spec: program.ProgramSpec{ID: "p"}, diagnose: match}, t.TempDir())
 	if err != nil || got.Outcome != OwnIncidentUnverified || !strings.Contains(got.Reason, "no captured open state") {

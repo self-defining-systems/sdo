@@ -22,7 +22,7 @@ Work in the proposal checkout, in this order. Open other files only when a step 
    not encoded yet is not an SDK gap). Group by repair method; one program covers every component it repairs.
 3. **Copy the closest worked example** from `assets/examples/` (`playbooks/<id>/`, each passing the memory check): `deployment-source-drift`, `webhook-ca-sync`,
    `database-user-recovery`, `crashloop-script-repair` (RunScript). Exact signatures are on the
-   [SDK card](references/sdk-card.md), grouped by fault.
+   [SDK card](references/sdk-card.md), grouped by fault, and [part 2](references/sdk-card-2.md) (reads, map, detectors).
 4. **Write `.sdo/playbooks/<id>/`**: `diagnose.go` (`Spec`, `Diagnose`), `mitigate.go` (`Mitigate`, same
    package and spec) and `README.md` with front matter `schema_version: 1`, `owner: responder`,
    `originating_incident: <incident id>`, `description: <one line>`. The README holds only judgement and

@@ -8,7 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 SKILL = ROOT / "sdo/skills/playbook-writing"
 PROGRAM = ROOT / "sdo/operator/sdk/program"
-BUDGET_BYTES = 2816
+# The quality rules and the check-result table replace the SDK greps closing turns spent half their tool calls on.
+BUDGET_BYTES = 4096
 
 
 def _declared() -> set[str]:
@@ -53,6 +54,7 @@ def test_the_skill_names_the_executable_alternative_to_a_sole_escalate() -> None
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     assert "program.EnsureExec" in text
     assert "sdk-card.md" in text
+    assert "sdk-card-2.md" in text
     assert "known-good value directly" in text
 
 
@@ -91,3 +93,38 @@ def test_a_playbook_for_app_managed_state_encodes_the_apps_own_path() -> None:
     """A learned playbook must not turn a hand schema edit into the default repair for state the app maintains."""
     text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     assert "encode the app's own maintenance path, not the hand edit" in text
+
+
+CARDS = ROOT / "sdo/skills/sdo-playbook-authoring/references"
+
+
+def test_a_playbook_generalizes_and_carries_the_whole_bounded_repair() -> None:
+    """A playbook written from one instance must bind its near-repeat, include follow-up steps and wait on effects."""
+    text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    for rule in ("Bind, never hard-code", "the cause, not the symptom", "including follow-ups", "never a fixed sleep"):
+        assert rule in text, rule
+
+
+def test_the_common_check_results_are_answered_up_front() -> None:
+    text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    for result in ("detector.healthy-baseline", "diagnose on incident: failed", "unverified", "go.format"):
+        assert result in text, result
+    assert "do not grep SDK sources" in text
+
+
+def test_the_second_card_lists_every_cause_class_and_the_reads_closing_turns_grepped_for() -> None:
+    card = (CARDS / "sdk-card-2.md").read_text(encoding="utf-8")
+    escalate = (PROGRAM / "escalate.go").read_text(encoding="utf-8")
+    literal = re.search(r"var causeClasses = \[\]string\{(.*?)\}", escalate, re.DOTALL)
+    assert literal
+    for cause in re.findall(r'"([^"]+)"', literal.group(1)):
+        assert cause in card, cause
+    for symbol in (
+        "type StoreQuery",
+        "type Observation",
+        "type Command",
+        "type AppMap",
+        "func Require",
+        "func Changes",
+    ):
+        assert symbol in card, symbol
