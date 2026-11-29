@@ -64,6 +64,9 @@ type KubernetesJobDispatcher struct {
 	beforeClaim           func()
 	// Investigators is response.investigators and its running sessions; nil or Count 0 starts none.
 	Investigators *InvestigatorRegistry
+	// View is what the agent sees of its task, tools and investigator briefs; the zero value is the default
+	// composition's view.
+	View ResponderView
 }
 
 // PrepareDispatch freezes the worker task before the controller records its
@@ -105,13 +108,7 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 			if typed.GetIncidentId() != request.IncidentID || typed.GetRepositoryBaseCommit() != request.RepositoryBaseCommit {
 				return IncidentRequest{}, fmt.Errorf("existing agent request ConfigMap %q differs from pending incident", name)
 			}
-			request.InitialProgramRuns = nil
-			for _, run := range typed.GetInitialProgramRuns() {
-				request.InitialProgramRuns = append(request.InitialProgramRuns, programRunState(run))
-			}
-			request.PlaybookCoverage = cloneCoverage(typed.GetPlaybookCoverage())
-			request.PriorStages = cloneStageReports(typed.GetPriorStages())
-			request.Findings = findingsState(typed.GetFindings())
+			d.View.RestoreTask(&request, typed)
 			request.MaxResponseLoops = int(typed.GetMaxResponseLoops())
 			request.PreparedAgentTask = payload
 			return request, nil
@@ -160,9 +157,9 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 		if snapshot, err = d.withEarlierAttempts(ctx, snapshot, request); err != nil {
 			return IncidentRequest{}, err
 		}
-		snapshots = append(snapshots, snapshot)
+		snapshots = append(snapshots, d.View.resolved().Playbooks.Snapshot(snapshot))
 	}
-	_, payload, err := encodeIncidentAgentTask(request, d.Registry, d.AgentID, snapshots...)
+	_, payload, err := encodeIncidentAgentTask(request, d.Registry, d.AgentID, d.View, snapshots...)
 	if err != nil {
 		return IncidentRequest{}, fmt.Errorf("%w: %w", ErrDispatchPermanent, err)
 	}
@@ -347,7 +344,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 			if toolRequest.Command != "session-open" && toolRequest.Command != "finish" { // the worker itself opens and finishes the session
 				modelCalls.Add(1)
 			}
-			response := loop.Handle(toolCtx, toolRequest)
+			response := loop.AgentHandle(toolCtx, toolRequest)
 			if toolRequest.Command == "session-open" && response.Error == "" {
 				if err := worker_registry.RecordSessionStartup(d.RepositoryMountPath, d.RepositoryPVCSubPath, sessionSubPath, received, lifecycleio.Now().UTC()); err != nil {
 					slog.Warn("responder_startup_session_record", "incident_id", request.IncidentID, "error", err)

@@ -1,10 +1,15 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"k8s.io/apimachinery/pkg/types"
+	"os"
+	"path/filepath"
+	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/runtime/internal/lifecycleio"
 	"sort"
 	"strings"
@@ -27,12 +32,17 @@ func (l *ResponderLoop) openDirectMenuSession(response *ToolResponse) {
 	response.Summary = "responder session"
 }
 
+// unexplainedRemovalProgramID names the menu's removal of a source-absent unexplained object.
+const unexplainedRemovalProgramID = "remove-unexplained"
+
 func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, response *ToolResponse) {
 	if l.MenuConfig == nil {
 		response.Error = "mitigation menu is disabled"
 		return
 	}
 	l.openDirectMenuSession(response)
+	// Options bind to the evidence the agent sees.
+	evidence := l.view().AgentEvidence(l.Request)
 	entries := rawMenuActions()
 	if capabilities, ok := l.Executor.Client.(interface{ unavailableMenuActions() map[string]bool }); ok {
 		for action, unavailable := range capabilities.unavailableMenuActions() {
@@ -51,10 +61,10 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 		for _, removal := range assessment.Removals {
 			selected := removal
 			plan := program.Plan{Actions: []program.Action{program.DeleteObject{Ref: removal.Ref, Reason: "remove current source-absent unexplained object"}}}
-			entries["remove-unexplained-"+menuDigest(removal)] = menuEntry{programID: "remove-unexplained", bindings: program.Bindings{Objects: program.ObjectBindings{"resource": removal.Ref}}, plan: &plan, removal: &selected}
+			entries["remove-unexplained-"+menuDigest(removal)] = menuEntry{programID: unexplainedRemovalProgramID, bindings: program.Bindings{Objects: program.ObjectBindings{"resource": removal.Ref}}, plan: &plan, removal: &selected}
 		}
 	} else {
-		for _, finding := range l.Request.Findings {
+		for _, finding := range evidence.Findings {
 			if finding.DetectorID == "drift.unexplained" {
 				response.UnexplainedRemovalBlockers = append(response.UnexplainedRemovalBlockers, UnexplainedRemovalBlocker{FindingFingerprint: FindingFingerprint(finding), Ref: finding.PrimaryResource, Reason: RemovalUnavailable})
 			}
@@ -82,14 +92,14 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 			} else if len(request.Bindings.Objects)+len(request.Bindings.Values) > 0 {
 				bindings = append(bindings, request.Bindings)
 			} else {
-				for _, finding := range l.Request.Findings {
+				for _, finding := range evidence.Findings {
 					if bound, err := program.BindFinding(spec, finding); err == nil {
 						bindings = append(bindings, bound)
 					}
 				}
 				// Namespace-sweep matches can bind resources absent from findings.
 				// Offer the exact option identified by incident-open coverage.
-				for _, match := range l.Request.PlaybookCoverage.GetMatches() {
+				for _, match := range evidence.PlaybookCoverage.GetMatches() {
 					if match.GetPlaybookId() == spec.ID && match.GetCanMitigate() {
 						bindings = append(bindings, programBindingsState(match.GetBindings()))
 					}
@@ -143,6 +153,32 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 	l.menuEntries.advertise(entries)
 	response.Menu = proto.Clone(menu).(*contracts.MitigationMenu)
 	response.Summary = fmt.Sprintf("%d mitigation options; apply several independent options in one call; overlapping object write sets are refused before writes", len(menu.Options))
+	if request.ProgramID == "" {
+		response.Playbooks = l.View.resolved().Playbooks.Listing(l.Programs, l.playbookDescription)
+	}
+	if len(response.Playbooks) > 0 {
+		response.Summary += fmt.Sprintf("; %d playbooks listed by name, unranked: diagnose the ones that fit what you observe", len(response.Playbooks))
+	}
+}
+
+// playbookDescription is a playbook's own one-line description, read from its README in the responder's checkout;
+// empty when the checkout has none.
+func (l *ResponderLoop) playbookDescription(id string) string {
+	readme, err := layout.PlaybookPath(id)
+	checkout := cmp.Or(l.WorkingProgramRoot, l.readCheckout)
+	if err != nil || checkout == "" {
+		return ""
+	}
+	file, err := os.Open(filepath.Join(checkout, filepath.FromSlash(readme)))
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, layout.MaxArtifactBytes))
+	if err != nil {
+		return ""
+	}
+	return layout.PlaybookDescription(data)
 }
 
 // Invoke the ordinary plan executor, under its existing credentials. Selection

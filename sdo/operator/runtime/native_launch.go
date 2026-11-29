@@ -92,7 +92,7 @@ func nativeBrokerFromLaunch(_ context.Context, config *contracts.ControllerConfi
 	if err != nil {
 		return nil, nil, err
 	}
-	frozenMemory := policy.Mode != settings.ModeOperate
+	frozenMemory := Compose(policy).FrozenMemory()
 	repairs, err := repairsFromLaunch(config, frozenMemory, client, repository, repairDeployer)
 	if err != nil {
 		return nil, nil, err
@@ -194,6 +194,7 @@ func attachNativeReflector(native *NativeIncidentBroker, config *contracts.Contr
 		AgentID:  reflectorID, TaskType: reflectionTask, Outcomes: memory.NewJSONStore(config.GetAppRoot()), Timeout: time.Duration(policy.Response.Timeout),
 		Catalog:           catalog,
 		CorpusSessionRoot: config.GetRepositoryMountPath(),
+		View:              Compose(policy).View,
 		SessionExecutor: func(incidentID string) (ReflectionTaskExecutor, error) {
 			return sessionExecutor(incidentID, true)
 		},

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from sdo.agents.context_output import budget_for
 from sdo.agents.responder import tool_output
 from tests.unit.sdo.agents.responder.tool_output_cases import large_response, rendered_stdout_cases
 
@@ -69,3 +70,32 @@ def test_new_sdk_actions_remain_in_complete_menu_without_repeated_schema_stdout(
     assert len(summary["options"]) + summary["options_omitted"] == summary["option_count"]
     assert "Full schema description" not in json.dumps(summary)
     assert "RunJob" in {item["option_id"] for item in response["menu"]["options"]}
+
+
+def test_menu_playbook_listing_is_complete_and_unranked() -> None:
+    playbooks = [
+        {
+            "id": f"playbook-{i:02d}",
+            "description": "Restart the worker that holds a stale connection " + "x" * 40,
+            "diagnose": f"sdo diagnose playbook-{i:02d}",
+            "mitigate": f"sdo mitigate playbook-{i:02d} --bind deployment=...",
+        }
+        for i in range(30)
+    ]
+    options = [
+        {"option_id": f"program-{i}", "program_id": item["id"], "command": item["mitigate"]}
+        for i, item in enumerate(playbooks)
+    ] + [{"option_id": "ScaleWorkload", "program_id": "action:ScaleWorkload", "command": "sdo mitigate ScaleWorkload"}]
+    response = {
+        "command": "menu",
+        "summary": "31 mitigation options",
+        "menu": {"options": options},
+        "playbooks": playbooks,
+    }
+    summary = tool_output.summarize_response(response, "/tmp/sdo/toy/0001-menu.json")
+    assert [item["id"] for item in summary["playbooks"]] == [item["id"] for item in playbooks]
+    assert [item["command"] for item in summary["options"]] == ["sdo mitigate ScaleWorkload"]
+    rendered = tool_output.render_summary(summary)
+    for item in playbooks:
+        assert f"{item['id']}: {item['description']} | {item['mitigate']}" in rendered.splitlines()
+    assert len(rendered) <= budget_for("tool_stdout.playbook_listing")

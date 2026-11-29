@@ -21,10 +21,10 @@ func incidentResultToProto(result IncidentResult) (*contracts.IncidentResult, er
 	return incidentResultContract(result)
 }
 
-// encodeIncidentAgentTask builds the validated AgentTask for one incident. The
-// task type is whatever the selected agent's registration declares for the
-// incident request message.
-func encodeIncidentAgentTask(request IncidentRequest, registry *worker_registry.Registry, agentID string, snapshots ...*contracts.OperationalMemorySnapshot) (*contracts.AgentTask, []byte, error) {
+// encodeIncidentAgentTask builds the validated AgentTask for one incident, as
+// the responder view shows it. The task type is whatever the selected agent's
+// registration declares for the incident request message.
+func encodeIncidentAgentTask(request IncidentRequest, registry *worker_registry.Registry, agentID string, view ResponderView, snapshots ...*contracts.OperationalMemorySnapshot) (*contracts.AgentTask, []byte, error) {
 	typedRequest, err := incidentRequestToProto(request)
 	if err != nil {
 		return nil, nil, err
@@ -43,11 +43,8 @@ func encodeIncidentAgentTask(request IncidentRequest, registry *worker_registry.
 			memory.LogicalizeMessage(typedRequest)
 		}
 		typedRequest.MemorySnapshot = snapshots[0]
-		if request.ExternalMessage != "" {
-			typedRequest.MemorySnapshot = proto.Clone(snapshots[0]).(*contracts.OperationalMemorySnapshot)
-			typedRequest.MemorySnapshot.Detectors = nil
-		}
 	}
+	view.AgentRequest(typedRequest)
 	taskType, err := registry.TaskType(agentID, typedRequest)
 	if err != nil {
 		return nil, nil, err

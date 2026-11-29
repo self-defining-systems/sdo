@@ -7,6 +7,12 @@ with declared object/value parameters and registered raw actions as one-action p
 existing controller RBAC and always-on executor checks. There are no menu-specific
 selection-ledger, fencing, quiescence, provenance, health-reader or credential-delta gates.
 
+For an incident with no findings to rank playbooks by (`mode: external`), the menu response also carries
+`playbooks[]` (`id`, `description`, `diagnose`, `mitigate`): every playbook of the response, sorted by ID, each with
+its README's own description, unranked; the CLI prints it whole. With `response.playbooks: none` the response's
+registry holds no learned playbook, so neither options nor the listing name one. In `mode: external`, `sdo verify`
+re-runs the Diagnose of each playbook the agent applied and returns those `program_runs`.
+
 ## Multiple options and pending rollouts
 
 Several independent fixes can be applied in one call, separated by `--`:

@@ -89,7 +89,7 @@ func pageText(request IncidentRequest) string {
 // readPage reads the inbox once and admits a page it has not accepted yet.
 // Inbox faults never stop detection: they are logged once per reason.
 func (c *Controller) readPage(ctx context.Context, now time.Time, snapshot sdk.DetectionContext) {
-	if c.ExternalIncidents == nil || c.config.WatchOnly || c.config.ExternalIncidentsOnly {
+	if c.ExternalIncidents == nil || !c.incidents().joinsPages() {
 		return
 	}
 	alert, err := c.ExternalIncidents(ctx)

@@ -57,7 +57,7 @@ func TestHeadAcceptanceRebindsSourceRepairWithoutRestart(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	config := testControllerConfig()
 	config.SourceCommit, config.DeployedCommit = "memory", "startup"
-	config.ExternalIncidentsOnly = true
+	config = config.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(config, nil, staticProvider{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)

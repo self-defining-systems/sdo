@@ -141,7 +141,7 @@ func TestAPageOpensAnIncidentWhileThePreviousClosingTurnRuns(t *testing.T) {
 func TestAnExternalIncidentOpensWhileThePreviousClosingTurnRuns(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
 	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, nil, externalUnavailableSnapshots{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)

@@ -64,7 +64,8 @@ Go uses independently verified closure to settle attribution. A successful closu
 ## External incident admission
 
 `Controller.OpenExternalIncident` accepts a stable alert ID, namespace and message
-through a transport-neutral API. External-only mode disables detector scheduling,
+through a transport-neutral API. External-only mode (the paged incident source, see
+Composable configurations) disables detector scheduling,
 source-drift admission, health/traffic startup gates, and automatic response stages.
 The Kubernetes edge reads a single-slot `sdo-external-incident` ConfigMap with typed
 `incident.json`; producers retain the same ID until durable acknowledgment. The
@@ -992,6 +993,7 @@ and executor checks govern execution; the benchmark adapter owns strict experime
 |---|---|---|---|
 | Run evidence sink | `sdo/operator/evidencesink/`, `install/evidence_sink.go`, `operatorcli/evidence_sink.go` | Active, opt-in at install | A native sidecar mirrors allowlisted runtime evidence and broker ledgers into a runner-owned volume as structured files with an append-only index and per-unit seals; outlives the control namespace. Structured files only; no database sink yet. |
 | Operator configuration | `sdo/operator/contracts/settings/`, `install/settings.go`, `operatorcli/settings_flags.go`, `operatorcli/config_cmd.go`, `cmd/configdoc/` | Active | One typed `settings.Config` (`Default()`, `Validate()`, `Resolve()`) is resolved by `host` and `install-existing` from defaults, each `--config` file, then `SDO_<SECTION>_<KEY>` environment; the installer renders it as the `sdo-config` ConfigMap mounted at `/etc/sdo/config.yaml` in the operate and controller Jobs, which refuse to start without it, and its hash is part of the install fingerprint, so re-running `install-existing` with a changed configuration replaces the controller (no hot reload). No knob has a CLI flag: the parsers of `host`, `install-existing`, `operate` and `controller` take identity and wiring only, and no policy value crosses a Job's argv. The controller parent records the file as `.sdo-runtime/config.yaml`; its compiled child reads that record through `ControllerConfig.settings_path` (the launch config is wiring: namespaces, images, PVC, commits, paths), `--evaluate-once` reads it through `--settings`, and every `runtime.NewController` caller takes its timing and policy from `settings.Default()` or `settings.Read` (`ControllerConfig.WithSettings`). Worker Jobs always receive the agent section (`SDO_AGENT_PROVIDER`, the model variables, `SDO_AGENT_EFFORT`, `SDO_LIFECYCLE_TIMEOUT_SECONDS`, `SDO_MEMORY_CHECK_TIMEOUT_SECONDS`). Generated reference: `docs/config.md`; drift fails `check_errors.sh`. It carries timing and policy only; app memory still decides what counts as broken. |
+| Composition root | `contracts/settings/components.go`, `runtime/composition*.go`, `runtime/incident_sources.go`, `runtime/playbook_catalog.go`, `runtime/responder_findings.go` | Active | `Compose` builds the incident source, stage list, playbook catalog and responder view from validated settings; an AST ratchet keeps the selecting settings out of every other runtime file, and a mode-matrix test runs every supported combination through the same wiring. |
 | External incident admission | `runtime/external_incident.go`, `runtime/page.go`, `internal/lifecycleio/external_incident.go` | Active; external mode, and pages in detector mode | Generic namespace alerts use durable dispatch; external-mode completion has no detector health assertion. In detector mode the inbox is a page: it opens or joins an incident that is Recovered only after the responder returned. The benchmark owns alert timing (including the eval's fallback page) and oracle grading. |
 | Public lifecycle | `sdo/operator/operatorcli/`, `lifecycle/`, `deployment/`, `artifacts/` | Active | Go host and in-cluster operate coordinate sequential role-owned proposals with trusted deployment and health evidence. |
 | Lifecycle decisions | `sdo/operator/lifecycle/`, `artifacts/`, `deployment/` | Active | Source receipt binds the candidate tree, observed immutable images, the `DeploymentSource`, and the render and environment digests of what it rendered; architecture cites the broker-accepted source commit. The deployment is the accepted tree's files; the optional override `.sdo/deployment/plan.yaml` (source and image declarations only) is committed by a human or the deployer, never written by Go. `Broker.AcceptedSourceEvidence` returns the newest deployment's evidence with the override read from the accepted HEAD tree, and broker source evidence (`<broker workspace>/source-evidence/`, not `.sdo/`) keeps digests only; records from before deployment sources, or that still carry a plan, fail with a reinstall message. Restart re-verification re-renders the source and reports a digest mismatch as a renderer change, not drift. The controller and the `--evaluate-once` probe read the deployment source from the override of the tree they are given, else derive it from its files (accepted checkout or candidate root); the install adapter passes the controller no source flag. |
@@ -1349,6 +1351,45 @@ The legacy controller checkpoint is recognized by its exact name,
 prevents restored controller state from resurrecting old onboarding authority. Fresh installs discard old maintenance generations and use the existing ACTIVE default when no maintenance record exists. Legacy maintenance records require the exact valid closed data shape; newly written records carry SDO ownership labels.
 
 The operator configuration's `response.standby: false` forces cold responder Jobs. The idle standby is labelled `sdo.dev/standby` and is never counted as work. Incident liveness and receipt export resolve durable execution identities, including bound standby Jobs. Initial startup clocks remain immutable; `startup/attempts/<job>/startup-controller.json` and `startup-workers/<job>/startup-worker.json` retain typed attempt evidence.
+
+### Composable configurations
+
+The parts an ablation swaps are chosen in one place. `settings.Config.Components()`
+(`contracts/settings/components.go`) is the only reading of `mode`,
+`response.external_clues`, `response.playbooks` and `response.findings`; `Validate`
+refuses combinations that cannot work (`response.playbooks: none` while the closing turn
+learns in `operate` mode; a `deterministic` stage override with paged incidents, in
+watch-only, or with no playbook to apply). `runtime.Compose` (`runtime/composition*.go`)
+is the composition root: it builds, from that selection,
+
+- an `IncidentSource` (`incident_sources.go`): `detectedIncidents` (detector openers open,
+  pages join, the recovered alert set closes) or `pagedIncidents` (only a page opens, the
+  responder's return closes; with clues, detectors run but never open, join or close).
+  Detectors off means the detector source is not wired: no detectors, synthetic traffic,
+  state baseline or drift. Watch-only wraps the dispatcher;
+- the response stage list (`Composition.ResponseStages`): the code path's stages without
+  `deterministic` when it has no findings to diagnose or no playbook to apply;
+- a `PlaybookCatalog` (`playbook_catalog.go`): learned (today), none (built-in source
+  restore and the designer-owned health objective only; the program registry, the task's
+  memory snapshot and fields, sdo tool output and the responder checkout carry no learned
+  playbook, note or reference; the broker leaves `.sdo/playbooks/*` but the health
+  objective, `.sdo/lib/` and `.sdo/corpus/` out of the incident checkout with
+  sparse-checkout, which publication treats as untouched), or listed (learned, plus the
+  unranked, name-sorted, described, untruncated listing `sdo menu` shows for a paged
+  incident, which has no findings to rank by; its `sdo verify` re-runs the Diagnose of the
+  playbooks the agent applied);
+- a `ResponderView` (`composition.go`, `responder_findings.go`): the one boundary for what
+  the responder agent sees (task, every sdo tool answer at the session server, menu
+  bindings, investigator briefs, the closing turn), applying a `FindingsProvider` (shown,
+  or hidden: no finding, page rendered from findings, detector history, coverage or alert
+  key reaches the agent; an inbox page is kept) and the catalog. Detection, opening, the
+  automatic stage and closure always read the controller's own copies.
+
+`composition_architecture_test.go` keeps reads of those settings inside
+`composition*.go`, and `mode_matrix_test.go` runs every supported combination (full,
+detectors off, detectors as clues, playbooks off, both off, findings hidden) through the
+same wiring against shared invariants. A new configuration is a settings file; a new
+behaviour is a new implementation of one of these interfaces, selected in `Compose`.
 
 ### Composable code paths
 

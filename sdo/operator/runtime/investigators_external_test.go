@@ -8,7 +8,7 @@ import (
 // An external incident has the candidate view only with external clues.
 func TestExternalIncidentsHaveACandidateViewOnlyWithClues(t *testing.T) {
 	external := IncidentRequest{IncidentID: "page-1", ExternalMessage: "users report errors"}
-	if !(&ResponderLoop{ExternalClues: true}).hasCandidateView(external) {
+	if !(&ResponderLoop{Incidents: composeComponents(cluesComponents).Incidents}).hasCandidateView(external) {
 		t.Fatal("an external incident with clues has the candidate view")
 	}
 	if (&ResponderLoop{}).hasCandidateView(external) {
@@ -29,7 +29,10 @@ func TestExternalIncidentWithCluesAndNoWriteStartsInvestigatorsAndWithoutCluesNo
 		want  int
 	}{{"clues", true, 2}, {"no clues", false, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			loop := &ResponderLoop{ExternalClues: tc.clues}
+			loop := &ResponderLoop{}
+			if tc.clues {
+				loop.Incidents = composeComponents(cluesComponents).Incidents
+			}
 			record := &launchRecord{}
 			registry := &InvestigatorRegistry{Count: 2, Wait: immediate}
 			if loop.hasCandidateView(IncidentRequest{ExternalMessage: "page"}) {

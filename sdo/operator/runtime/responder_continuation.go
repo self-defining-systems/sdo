@@ -30,6 +30,10 @@ type agentTaskExecutor interface {
 	Execute(context.Context, *contracts.AgentTask) (*contracts.AgentResult, error)
 }
 
+// controllerResponseVerification names the verification evidence Go adds to a returned result: its details are the
+// controller's verification summary.
+const controllerResponseVerification = "controller-response-verification"
+
 // executeResponder runs one agent session's task. The agent's own loop,
 // guided by `sdo detect`, pursues the alert set; a finish before Recovered is
 // answered with Go's facts, and a returned session is resumed in the same
@@ -64,7 +68,7 @@ func (d KubernetesJobDispatcher) executeResponder(ctx context.Context, executor 
 	}
 	result.UnresolvedFindings = append([]sdk.Finding(nil), verification.Findings...)
 	result.ResponseLoopsUsed = 1
-	result.VerificationEvidence = append(result.VerificationEvidence, VerificationEvidence{Name: "controller-response-verification", Passed: verification.Healthy, Details: verification.Summary, ObservedAt: lifecycleio.Now().UTC()})
+	result.VerificationEvidence = append(result.VerificationEvidence, VerificationEvidence{Name: controllerResponseVerification, Passed: verification.Healthy, Details: verification.Summary, ObservedAt: lifecycleio.Now().UTC()})
 	if verification.Healthy {
 		result.Status = IncidentCompleted
 		result.FinalDetectorStates = verification.DetectorStates
@@ -302,9 +306,13 @@ func (c *Controller) responderVerification(ctx context.Context, incidentID strin
 }
 func (c *Controller) responderResultVerification(ctx context.Context, incidentID string, result *IncidentResult) ToolResponse {
 	defer c.lockObservation("responder_verify")()
-	if c.config.ExternalIncidentsOnly {
-		return ToolResponse{Command: "verify", VerificationStatus: VerificationAwaitingResponderCompletion, Summary: "External incident: declare completion by returning your result. No detector verification is available."}
-	}
+	return c.incidents().verify(ctx, c, incidentID, result)
+}
+
+// detectorVerification is a detected incident's verification: the closure
+// checker on a fresh snapshot (detectedIncidents.verify). Caller holds the
+// observation lock.
+func (c *Controller) detectorVerification(ctx context.Context, incidentID string, result *IncidentResult) ToolResponse {
 	ctx = c.observationPhaseCtx(ctx)
 	endSnapshot := c.observationPhase("snapshot")
 	snapshot, err := c.provider.Snapshot(ctx)

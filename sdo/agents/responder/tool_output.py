@@ -145,9 +145,24 @@ def summarize_response(response: dict[str, Any], details_file: str) -> dict[str,
         summary["report"] = {
             name: _brief(report[name], 128) for name in ("status", "attempt_id", "session_id") if name in report
         }
+    # The playbook catalog's complete, unranked listing (incidents with no findings to rank by): every playbook in
+    # name order with its own description, never cut; the agent picks. Its options are not repeated below.
+    listed: set[str] = set()
+    playbooks = response.get("playbooks")
+    if isinstance(playbooks, list) and playbooks:
+        summary["playbooks"] = [
+            {name: str(item[name]) for name in ("id", "description", "diagnose", "mitigate") if item.get(name)}
+            for item in playbooks
+            if isinstance(item, dict) and item.get("id")
+        ]
+        listed = {item["id"] for item in summary["playbooks"]}
     menu = response.get("menu")
     if isinstance(menu, dict):
-        options = [option for option in menu.get("options", []) if isinstance(option, dict)]
+        options = [
+            option
+            for option in menu.get("options", [])
+            if isinstance(option, dict) and str(option.get("program_id", "")) not in listed
+        ]
         # Playbooks first, then built-in actions; hashes never reach the agent.
         options.sort(key=lambda option: str(option.get("program_id", "")).startswith("action:"))
         summary["option_count"] = len(options)
@@ -188,8 +203,9 @@ def summarize_response(response: dict[str, Any], details_file: str) -> dict[str,
     summary["details"] = "Full findings, options, source and receipts are in details_file; extract only what you need."
     # If several large sections coexist, retain the repair verdict and counts;
     # all per-item evidence is still available in the complete JSON.
+    # The playbook listing is never cut, so it does not count against the other sections.
     for name in ("diagnoses", "options", "still_broken"):
-        if len(json.dumps(summary, ensure_ascii=False)) <= MAX_OUTPUT_CHARS:
+        if len(json.dumps({**summary, "playbooks": []}, ensure_ascii=False)) <= MAX_OUTPUT_CHARS:
             break
         if name in summary:
             count = {"diagnoses": "program_run_count", "options": "option_count", "still_broken": "finding_count"}[name]
@@ -233,6 +249,10 @@ def render_summary(summary: dict[str, Any]) -> str:
     counts = [f"{name.removesuffix('_count')}s={value}" for name, value in summary.items() if name.endswith("_count")]
     if counts:
         lines.append(" ".join(counts))
+    lines.extend(
+        f"{item['id']}: {item.get('description', '')} | {item.get('mitigate') or item.get('diagnose', '')}"
+        for item in summary.get("playbooks", [])
+    )
     for name in ("still_broken", "diagnoses", "options"):
         if name == "options":
             lines.extend(
