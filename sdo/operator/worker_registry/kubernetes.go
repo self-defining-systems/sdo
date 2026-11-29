@@ -89,6 +89,8 @@ type KubernetesExecutor struct {
 	HealthyBaseline        bool
 	CredentialsSecret      string
 	Environment            map[string]string
+	// Seal keeps the Job out of SDO's own stores (control_seal.go); the zero value leaves the Job unchanged.
+	Seal ControlSeal
 	// Clock controls polling; nil uses the Kubernetes wall clock.
 	Clock        clock.WithTicker
 	PollInterval time.Duration
@@ -568,7 +570,9 @@ func (e KubernetesExecutor) ensureJob(ctx context.Context, task *contracts.Agent
 				corev1.VolumeMount{Name: "repository", MountPath: "/sdo/session/tools/responses", SubPath: path.Join(e.SessionPVCSubPath, "tools/responses")},
 			)
 		}
-		if e.CapturedCorpusReadOnly || reflection {
+		if e.Seal.masksCaptures(task) {
+			mounts, volumes = maskCaptures(mounts, volumes)
+		} else if e.CapturedCorpusReadOnly || reflection {
 			mounts = append(mounts, corev1.VolumeMount{Name: "repository", MountPath: "/sdo/session/corpus", SubPath: path.Join(e.SessionPVCSubPath, "corpus"), ReadOnly: true})
 		}
 	}
@@ -662,6 +666,9 @@ func (e KubernetesExecutor) ensureJob(ctx context.Context, task *contracts.Agent
 		return err
 	}
 	if err := e.addAPIHistory(job, task); err != nil {
+		return err
+	}
+	if err := e.Seal.apply(job, resultName); err != nil {
 		return err
 	}
 	if e.standbyMode {

@@ -8,6 +8,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
+	"sdo.dev/operator/memory/layout"
 )
 
 // shownFindings passes SDO's findings to the agent unchanged (response.findings shown). A paged incident's task
@@ -26,6 +27,7 @@ func (shownFindings) AgentTool(response ToolResponse) ToolResponse              
 func (shownFindings) AgentEvidence(request IncidentRequest) IncidentRequest      { return request }
 func (shownFindings) AgentBriefs(briefs []investigatorBrief) []investigatorBrief { return briefs }
 func (shownFindings) AgentReflection(*contracts.ReflectionRequest)               {}
+func (shownFindings) CheckoutExclusions() []string                               { return nil }
 func (shownFindings) RestoreTask(controller *IncidentRequest, task *contracts.IncidentRequest) {
 	controller.InitialProgramRuns = nil
 	for _, run := range task.GetInitialProgramRuns() {
@@ -220,6 +222,13 @@ func (f hiddenFindings) AgentReflection(request *contracts.ReflectionRequest) {
 		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot)
 		request.MemorySnapshot.EarlierAttempts = nil
 	}
+}
+
+// CheckoutExclusions leave past outcomes and captured corpus cases out of the incident checkout: each records
+// SDO's findings of an earlier incident (its opening keys, detector history and each join's alerts), which the
+// task already withholds as earlier attempts and relevant outcomes.
+func (hiddenFindings) CheckoutExclusions() []string {
+	return []string{layout.OutcomesDir + "/", layout.CorpusDir + "/"}
 }
 
 // RestoreTask keeps the controller's copies: a hidden-findings task carries none of them.

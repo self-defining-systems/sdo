@@ -9,6 +9,7 @@ import (
 	"io"
 	kclock "k8s.io/utils/clock"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -361,7 +362,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if options.NativeBroker != nil {
 		options.NativeBroker.FrozenMemory = frozenMemory
 		if options.NativeBroker.Repository != nil {
-			options.NativeBroker.Repository.ProposalCheckoutExclusions = playbooks.CheckoutExclusions()
+			options.NativeBroker.Repository.ProposalCheckoutExclusions = composition.View.CheckoutExclusions()
 		}
 	}
 	if options.NativeBroker != nil && forceReflection {
@@ -629,12 +630,16 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		options.NativeBroker.CodePath = selectedPathConfig
 		options.NativeBroker.ShellReader = shellReader
 	}
-	jobEnvironment[ControllerStateEnvironment] = controllerStateLocation(*controlNamespace)
+	maps.Copy(jobEnvironment, composition.AgentStateEnvironment(*controlNamespace))
+	agentSeal, err := composition.AgentSeal(*controlNamespace, *namespace)
+	if err != nil {
+		return err
+	}
 	if launchConfig != nil {
 		if options.NativeBroker != nil {
 			options.NativeBroker.Programs = options.Programs
 		}
-		if err := attachNativeReflector(options.NativeBroker, launchConfig, policy, bootstrapProvider.Client, registeredWorkers, options.Telemetry); err != nil {
+		if err := attachNativeReflector(options.NativeBroker, launchConfig, policy, agentSeal, bootstrapProvider.Client, registeredWorkers, options.Telemetry); err != nil {
 			return err
 		}
 	}
@@ -825,6 +830,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			Environment: jobEnvironment,
 			Catalog:     catalog, Outcomes: memory.OpenReader(resolvedRoot), RequireMemorySnapshot: options.NativeBroker != nil,
 			View: composition.View,
+			Seal: agentSeal,
 			LoopFactory: func(request IncidentRequest) *ResponderLoop {
 				loop := buildLoop(request)
 				controller.mu.Lock()
@@ -839,7 +845,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if !clientInjected && jobDispatch && isJobDispatcher && policy.Response.Standby && standbyEnabled(jobEnvironment) {
 		d := jobDispatcher
 		standbyEnvironment := standbyWorkerEnvironment(jobEnvironment)
-		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true}, d.AgentID, *application)
+		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true, Seal: d.Seal}, d.AgentID, *application)
 		standbyCtx, stopStandby := context.WithCancel(renewalCtx)
 		if err := pool.Start(standbyCtx); err != nil {
 			stopStandby()

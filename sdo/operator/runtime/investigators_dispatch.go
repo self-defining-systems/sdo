@@ -18,7 +18,6 @@ import (
 	"sdo.dev/operator/contracts/wire"
 	"sdo.dev/operator/memory"
 	"sdo.dev/operator/runtime/internal/lifecycleio"
-	"sdo.dev/operator/worker_registry"
 )
 
 // investigatorStopTimeout bounds the Job deletion of one stop.
@@ -161,15 +160,7 @@ func (d KubernetesJobDispatcher) runInvestigator(ctx context.Context, base *cont
 	environment["SDO_RESPONDER_USAGE_DIR"] = "/sdo/session/usage"
 	environment["SDO_TOOLS_DIR"] = "/sdo/session/tools"
 	environment["SDO_RESPONDER_SESSION"] = "1"
-	executor := worker_registry.KubernetesExecutor{
-		APIProxyImage: d.APIProxyImage, Recording: d.Recording, ToolchainImage: d.ToolchainImage,
-		Client: d.Client, Namespace: d.Namespace, Registry: d.Registry,
-		ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC,
-		RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath,
-		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
-		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
-		TaskPayload:            string(payload),
-	}
+	executor := d.agentExecutor(environment, sessionSubPath, string(payload))
 	result, err := executor.Execute(ctx, task)
 	if err != nil {
 		return "", err

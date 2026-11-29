@@ -67,6 +67,8 @@ type KubernetesJobDispatcher struct {
 	// View is what the agent sees of its task, tools and investigator briefs; the zero value is the default
 	// composition's view.
 	View ResponderView
+	// Seal is how far the agent's Jobs reach SDO's own stores (Composition.AgentSeal); the zero value seals nothing.
+	Seal worker_registry.ControlSeal
 }
 
 // PrepareDispatch freezes the worker task before the controller records its
@@ -304,17 +306,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 		environment["SDO_SESSION_SCRATCH"] = "/sdo/session/scratch"
 		environment["SDO_RESPONDER_USAGE_DIR"] = "/sdo/session/usage"
 	}
-	executor := worker_registry.KubernetesExecutor{
-		APIProxyImage:  d.APIProxyImage,
-		Recording:      d.Recording,
-		ToolchainImage: d.ToolchainImage,
-		Client:         d.Client, Namespace: d.Namespace, Registry: d.Registry,
-		ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC,
-		RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath,
-		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
-		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
-		TaskPayload:            request.PreparedAgentTask,
-	}
+	executor := d.agentExecutor(environment, sessionSubPath, request.PreparedAgentTask)
 	if d.beforeClaim != nil {
 		d.beforeClaim()
 	}
@@ -519,5 +511,21 @@ func dispatchPreparationTiming(incident, phase string) func() {
 	started := lifecycleio.Now()
 	return func() {
 		slog.Info("responder_dispatch_preparation", "incident_id", incident, "phase", phase, "duration_ms", lifecycleio.Since(started).Milliseconds())
+	}
+}
+
+// agentExecutor is the Job executor of one responder or investigator task.
+func (d KubernetesJobDispatcher) agentExecutor(environment map[string]string, sessionSubPath, payload string) worker_registry.KubernetesExecutor {
+	return worker_registry.KubernetesExecutor{
+		APIProxyImage:  d.APIProxyImage,
+		Recording:      d.Recording,
+		ToolchainImage: d.ToolchainImage,
+		Client:         d.Client, Namespace: d.Namespace, Registry: d.Registry,
+		ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC,
+		RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath,
+		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
+		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
+		TaskPayload:            payload,
+		Seal:                   d.Seal,
 	}
 }

@@ -47,6 +47,8 @@ type Config struct {
 	Checkout func() (commit string, dirty bool)
 	// ReadOnly refuses writes and exec, attach and port-forward sessions with 403, recording each refusal.
 	ReadOnly bool
+	// Seal keeps the agent out of one namespace's stores; the zero value seals nothing.
+	Seal Seal
 }
 
 // New forwards request and response bytes through the incident connection pool.
@@ -67,6 +69,16 @@ func NewRecording(upstream *url.URL, readTransport, writeTransport http.RoundTri
 	var told atomic.Value
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e := requestEvent(r)
+		if config.Seal.Namespace != "" {
+			switch config.Seal.admit(r, e) {
+			case sealRefused:
+				refuse(w, recorder, e, "sealed_namespace", "this namespace holds SDO's own state and is sealed at the SDO API proxy")
+				return
+			case sealOwnResult:
+				forwardUnrecorded(upstream, readTransport, w, r)
+				return
+			}
+		}
 		var uncertain atomic.Bool
 		session := e.Subresource == "exec" || e.Subresource == "attach" || e.Subresource == "portforward"
 		write := mutating(r.Method) || session
@@ -79,7 +91,7 @@ func NewRecording(upstream *url.URL, readTransport, writeTransport http.RoundTri
 			}
 		}
 		if write && config.ReadOnly && !nonPersistingReview(e) {
-			refuseReadOnly(w, recorder, e)
+			refuse(w, recorder, e, "scope_read_only", "this agent scope is read-only at the SDO API proxy")
 			return
 		}
 		if write && recorder != nil {
@@ -447,15 +459,16 @@ func certainOnFailure(r *http.Request, e apihistory.Event) bool {
 	}
 }
 
-func refuseReadOnly(w http.ResponseWriter, recorder Recorder, e apihistory.Event) {
+// refuse answers 403 without forwarding and records the refusal, its omission naming the policy that refused it.
+func refuse(w http.ResponseWriter, recorder Recorder, e apihistory.Event, omission, detail string) {
 	if recorder != nil {
 		recorder.Record(e, nil)
 		end := e
-		end.Phase, end.Status, end.Omission = "end", http.StatusForbidden, "scope_read_only"
+		end.Phase, end.Status, end.Omission = "end", http.StatusForbidden, omission
 		end.Finished = proxyio.Now().UTC()
 		recorder.Record(end, nil)
 	}
-	writeStatus(w, http.StatusForbidden, "Forbidden", "scope_read_only", "this agent scope is read-only at the SDO API proxy")
+	writeStatus(w, http.StatusForbidden, "Forbidden", omission, detail)
 }
 
 func writeStatus(w http.ResponseWriter, code int, reason, message, detail string) {

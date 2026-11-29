@@ -91,6 +91,9 @@ type FindingsProvider interface {
 	// RestoreTask copies the evidence a frozen agent task carries back into the controller's request: what the
 	// provider shows comes from the task, and the controller keeps its own copy of what the task never carried.
 	RestoreTask(controller *IncidentRequest, task *contracts.IncidentRequest)
+	// CheckoutExclusions are the repository paths that carry findings and that an incident checkout leaves out of
+	// its working tree (PlaybookCatalog.CheckoutExclusions has the same form). Empty keeps them.
+	CheckoutExclusions() []string
 }
 
 // ResponderView is the one boundary for everything the responder agent sees: its task, every sdo tool output, the
@@ -138,6 +141,19 @@ func (v ResponderView) AgentReflection(request *contracts.ReflectionRequest) {
 	if request.GetClosure().GetRequest() != nil {
 		v.Playbooks.AgentRequest(request.Closure.Request)
 	}
+}
+
+// CheckoutExclusions are the repository paths a responder's incident checkout leaves out of its working tree: the
+// playbook catalog's, then the findings provider's.
+func (v ResponderView) CheckoutExclusions() []string {
+	v = v.resolved()
+	excluded := slices.Clone(v.Playbooks.CheckoutExclusions())
+	for _, pattern := range v.Findings.CheckoutExclusions() {
+		if !slices.Contains(excluded, pattern) {
+			excluded = append(excluded, pattern)
+		}
+	}
+	return excluded
 }
 
 // RestoreTask copies a frozen agent task's evidence back into the controller's request.

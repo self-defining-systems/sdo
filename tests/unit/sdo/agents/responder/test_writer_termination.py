@@ -230,7 +230,7 @@ def test_only_successful_exact_pod_get_notfound_confirms_absence(
     import io
     import urllib.error
 
-    from sdo.agents.responder import writer_termination
+    from sdo.agents.responder import job, writer_termination
 
     # Only the external HTTP boundary is replaced. Exercise the real URL,
     # bounded response parser, HTTP classification and termination observer.
@@ -238,7 +238,7 @@ def test_only_successful_exact_pod_get_notfound_confirms_absence(
     monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
     monkeypatch.setenv("KUBERNETES_SERVICE_PORT_HTTPS", "443")
     monkeypatch.setattr(writer_termination, "SERVICE_ACCOUNT_ROOT", tmp_path)
-    monkeypatch.setattr(writer_termination.ssl, "create_default_context", lambda **_: None)
+    monkeypatch.setattr(job.ssl, "create_default_context", lambda **_: None)
     requests = []
 
     class Opener:
@@ -273,3 +273,25 @@ def test_unknown_owner_uid_cannot_be_released_by_pod_absence(tmp_path: Path) -> 
         SessionOwnership(tmp_path, "codex", timeout_seconds=0.03, termination_observer=observe).claim(
             "session-1", resume=True
         )
+
+
+def test_a_sealed_worker_reads_the_earlier_pod_through_the_api_proxy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+
+    from sdo.agents.responder import writer_termination
+
+    # No token in the agent container: the read goes to SDO's API proxy, which holds it.
+    monkeypatch.setattr(writer_termination, "SERVICE_ACCOUNT_ROOT", tmp_path)
+    monkeypatch.setenv("SDO_API_PROXY_URL", "http://127.0.0.1:18080")
+    requests = []
+
+    class Opener:
+        def open(self, request, *, timeout):
+            requests.append((request.full_url, request.get_header("Authorization")))
+            return io.BytesIO(b'{"metadata": {"namespace": "control", "name": "worker", "uid": "other"}}')
+
+    monkeypatch.setattr(writer_termination.urllib.request, "build_opener", lambda *_: Opener())
+    KubernetesWriterObserver()(WorkerIdentity("control", "worker", "uid-1", "agent"), 1)
+    assert requests == [("http://127.0.0.1:18080/api/v1/namespaces/control/pods/worker", None)]

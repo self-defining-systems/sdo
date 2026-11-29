@@ -34,6 +34,7 @@ func RunStandbyHistory(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("standby-history", flag.ContinueOnError)
 	directory := flags.String("directory", "", "private history directory")
 	recording := flags.Bool("recording", false, "record the agent's Kubernetes calls")
+	sealNamespace := flags.String("seal-namespace", "", "seal SDO's control namespace at the proxy (api-proxy --seal-namespace)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -51,6 +52,14 @@ func RunStandbyHistory(ctx context.Context, args []string) error {
 	proxyArgs := []string{"--scope", "incident:" + request.GetIncidentId(), "--directory", *directory}
 	if *recording {
 		proxyArgs = append(proxyArgs, "--recording")
+	}
+	if *sealNamespace != "" {
+		// The binding writes the task's environment before the task, so its result ConfigMap is known by now.
+		result, err := worker_registry.StandbyResultConfigMap("/sdo/request")
+		if err != nil {
+			return err
+		}
+		proxyArgs = append(proxyArgs, "--seal-namespace", *sealNamespace, "--seal-result", result)
 	}
 	return RunAPIProxy(ctx, proxyArgs)
 }

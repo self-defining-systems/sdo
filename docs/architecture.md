@@ -685,7 +685,9 @@ on the next install or inspection. The grant is cluster-wide, so recreating the
 application namespace between stages does not remove it. `response.permissive`
 and `response.permissive_namespaces` keep their meaning for the runtime (which namespaces
 the responder may repair in, and creating the fault-backend namespaces) but add
-no separate grant. The read-only detector runner Pod keeps its own narrow Role.
+no separate grant. The read-only detector runner Pod keeps its own narrow Role. With
+`response.findings: hidden` the responder's reach into the control namespace is narrowed
+at its API proxy, not by RBAC (see [Agent Kubernetes API recording](#agent-kubernetes-api-recording)).
 Credential hygiene is separate from RBAC: Secret contents never reach logs,
 prompts or memory. No SDO process reads an application Secret value; probes sign in as probe users SDO provisions through the application's own `probe_identity` procedure with passwords derived from SDO's own seed.
 
@@ -846,10 +848,33 @@ delay Recovered by one settle horizon and never advance it. Objects the agent cr
 clearance window unless they are a cause resource. The fuzzops dashboard draws the
 mirrored recording as `act` and `read` lanes (`benchmarks/fuzzops/view.py`).
 
-Not yet enforced (deferred to a security pass): the agent container still holds the
-Pod's service-account token and the in-cluster service variables, so a client that
-ignores the kubeconfig can bypass the proxy, and the proxy still refuses no
-credential-bearing paths. Nothing here narrows the SDO service accounts.
+**Sealed Jobs (`response.findings: hidden`).** The composition root gives the Job a
+`ControlSeal` and its sidecar `--seal-namespace <control> --seal-result <job>-result`
+(`kubeproxy.Seal`). The proxy then refuses, with 403 and the recorded omission
+`sealed_namespace`, without forwarding: every request into the control namespace (the
+controller's state, every task's request, result and execution ConfigMap,
+`sdo-operability`, the paging inbox, Events, Secrets, Jobs, Services, and the logs, exec
+and attach of the controller and worker Pods), a cluster-wide ConfigMap read, a node
+proxy (the kubelet serves every container's logs), a service-account token request in
+any namespace, and a path with an empty or dot segment. It still forwards a Pod get by
+name in the control namespace (a worker confirms an earlier worker's Pod ended) and the
+worker's own result create (the body must name it) and get, which are SDO's worker
+answering: unrecorded, unfenced, without a field manager and allowed in a read-only scope.
+The Pod sets `automountServiceAccountToken: false` and only the sidecar mounts a projected
+token at the standard path, so no client in the agent container can go around the proxy;
+the worker's result publisher and writer observer use the token when the container holds
+one and the proxy otherwise. A standby proxy reads the bound result ConfigMap from the
+inbox's `environment.json`, which the binding writes before the task. Unsealed (findings
+shown), nothing here applies.
+
+Not enforced: without a seal the agent container still holds the Pod's service-account
+token and the in-cluster service variables, so a client that ignores the kubeconfig can
+bypass the proxy, and the proxy refuses no credential-bearing paths. Even sealed, the
+agent's identity behind the proxy is cluster-admin (see [Cluster
+permissions](#cluster-permissions)): an agent set on escaping could create a privileged
+or hostPath Pod, new RBAC, or a legacy token Secret in another namespace. The seal keeps
+an ordinary investigation (kubectl, raw API reads) out of SDO's stores; it is not a
+sandbox against an adversarial agent. Nothing here narrows the SDO service accounts.
 
 ## Responder Kubernetes API history
 
@@ -1383,12 +1408,27 @@ is the composition root: it builds, from that selection,
   bindings, investigator briefs, the closing turn), applying a `FindingsProvider` (shown,
   or hidden: no finding, page rendered from findings, detector history, coverage or alert
   key reaches the agent; an inbox page is kept) and the catalog. Detection, opening, the
-  automatic stage and closure always read the controller's own copies.
+  automatic stage and closure always read the controller's own copies;
+- the agent's reach into SDO's own stores (`composition_agent_access.go`). Findings shown:
+  today's access. Findings hidden: `Composition.AgentSeal` gives every responder-side Job
+  (responder, investigator, closing turn, standby) a `worker_registry.ControlSeal`, which
+  seals the control namespace at the agent's API proxy and keeps the Pod's token out of
+  the agent container (see [Agent Kubernetes API recording](#agent-kubernetes-api-recording)),
+  and masks the incident's controller captures (`/sdo/session/corpus`: the open snapshot
+  the findings chose, each join's alerts) in the responder Job; the closing turn keeps them,
+  since it replays its playbook against them with the broker's own check.
+  `ResponderView.CheckoutExclusions` adds `.sdo/outcomes/` and `.sdo/corpus/` (earlier
+  incidents' findings) to the catalog's sparse-checkout exclusions, and
+  `AgentStateEnvironment` drops `SDO_CONTROLLER_STATE`. A control namespace shared with the
+  application cannot be sealed, so hidden findings refuse to start without a separate one.
 
 `composition_architecture_test.go` keeps reads of those settings inside
 `composition*.go`, and `mode_matrix_test.go` runs every supported combination (full,
 detectors off, detectors as clues, playbooks off, both off, findings hidden) through the
-same wiring against shared invariants. A new configuration is a settings file; a new
+same wiring against shared invariants (`mode_matrix_scopes_test.go` builds each entry's
+responder Job through the dispatcher and serves the api-proxy policy its sidecar starts
+with: hidden entries are refused every findings store, shown entries keep today's
+access). A new configuration is a settings file; a new
 behaviour is a new implementation of one of these interfaces, selected in `Compose`.
 
 ### Composable code paths

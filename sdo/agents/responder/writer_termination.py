@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import ssl
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from libs.agent_cli.session_ownership import SessionHandoffError, WorkerIdentity, WorkerTermination
-from sdo.agents.responder.job import SERVICE_ACCOUNT_ROOT
+from sdo.agents.responder.job import SERVICE_ACCOUNT_ROOT, kubernetes_endpoint
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -94,12 +93,11 @@ class KubernetesWriterObserver:
     def _read_pod(worker: WorkerIdentity, timeout: float) -> dict[str, Any] | None:
         host = os.environ.get("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
         port = os.environ.get("KUBERNETES_SERVICE_PORT_HTTPS", "443")
-        token = (SERVICE_ACCOUNT_ROOT / "token").read_text().strip()
-        context = ssl.create_default_context(cafile=str(SERVICE_ACCOUNT_ROOT / "ca.crt"))
-        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _NoRedirect())
+        endpoint = kubernetes_endpoint(SERVICE_ACCOUNT_ROOT, f"https://{host}:{port}")
+        opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=endpoint.context), _NoRedirect())
         request = urllib.request.Request(
-            f"https://{host}:{port}/api/v1/namespaces/{worker.namespace}/pods/{worker.pod_name}",
-            headers={"Authorization": f"Bearer {token}"},
+            f"{endpoint.base_url}/api/v1/namespaces/{worker.namespace}/pods/{worker.pod_name}",
+            headers=endpoint.headers,
         )
         try:
             with opener.open(request, timeout=timeout) as response:
