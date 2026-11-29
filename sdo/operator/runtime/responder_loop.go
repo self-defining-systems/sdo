@@ -724,7 +724,7 @@ func (l *ResponderLoop) Handle(ctx context.Context, request ToolRequest) (respon
 	defer func() { l.capturePhase = "" }()
 	if l.CurrentEvidence != nil {
 		if current := l.CurrentEvidence(); current != nil && current.IncidentID == l.Request.IncidentID {
-			l.Request.Findings = append([]sdk.Finding(nil), current.Findings...)
+			l.Request.Findings = withLoopOnlyFindings(current.Findings, l.Request.Findings)
 			l.Request.DriftEvents = append([]sdk.DriftEvent(nil), current.DriftEvents...)
 		}
 	}
@@ -2017,4 +2017,23 @@ func (l *ResponderLoop) hasWrites() bool {
 // rejectedReceipt records a mutation SDO refused before it reached the cluster.
 func (l *ResponderLoop) rejectedReceipt(command string, response ToolResponse, started time.Time) *contracts.RepairActionReceipt {
 	return &contracts.RepairActionReceipt{ActionId: "sdo-rejected-" + l.sessionID, Kind: command, Target: "incident/" + l.Request.IncidentID, FailureReason: response.FailureReason, Summary: "incident is closed", Details: "refused before any write: " + response.Error, StartedAt: contractTimestamp(started.UTC()), CompletedAt: contractTimestamp(l.clock().UTC())}
+}
+
+// withLoopOnlyFindings is the controller's current incident evidence plus the
+// findings this loop holds that the controller has not recorded yet: the
+// answer of a learned playbook's detector the automatic stage read on demand
+// (readPlaybookDetectors). The controller's copy wins for a finding both hold,
+// so a later evaluation updates the stage's answer and never drops it.
+func withLoopOnlyFindings(current, held []sdk.Finding) []sdk.Finding {
+	findings := append([]sdk.Finding(nil), current...)
+	known := make(map[string]bool, len(current))
+	for _, finding := range current {
+		known[FindingFingerprint(finding)] = true
+	}
+	for _, finding := range held {
+		if !known[FindingFingerprint(finding)] {
+			findings = append(findings, finding)
+		}
+	}
+	return findings
 }

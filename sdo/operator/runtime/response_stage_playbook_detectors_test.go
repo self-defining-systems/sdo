@@ -325,3 +325,25 @@ func assertNothingApplied(t *testing.T, world *sameWriteWorld, report *contracts
 		t.Fatalf("the opening findings must stand: %v", state.Findings)
 	}
 }
+
+// The stage reads the learned playbook's detector itself, before the
+// controller has evaluated it. That answer is one of the playbook's targets, so
+// planning must accept it even while the controller's incident evidence, which
+// every tool call reads first, does not hold it yet.
+func TestDeterministicStageAppliesOnPlaybookDetectorTheControllerHasNotSeen(t *testing.T) {
+	world, loop, state, instant := playbookDetectorLoop(t, []restartProgram{{id: "aware-restart"}},
+		stateDetector{playbooks: []string{"aware-restart"}})
+	controllerView := state.Request
+	loop.CurrentEvidence = func() *IncidentRequest { return cloneIncidentRequest(&controllerView) }
+	stage := &DeterministicResponseStage{NewLoop: func(IncidentRequest) *ResponderLoop { return loop }, KeepLoop: true, diagnoseWait: instant.wait}
+	report, err := stage.Run(context.Background(), state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Mitigations) != 1 || !report.Mitigations[0].GetApplyReceipt().GetApplied() {
+		t.Fatalf("the learned playbook must apply on its detector's answer: %v", report)
+	}
+	if got := world.restarts.Load(); got != 1 {
+		t.Fatalf("the Deployment was written %d times, want the playbook's one restart", got)
+	}
+}
