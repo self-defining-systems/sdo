@@ -72,6 +72,8 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
   Every mode but --quick also runs memory check --replay off, so no separate memory check is needed: each
   blocking error is a red memory-check line, notes are counted (--verbose lists them), and a rejection
   does not stop the probes. Without SDO_ACTOR, SDO_PHASE and SDO_BASE_COMMIT it prints one line saying it was skipped.
+  Probe users get the installed controller's probe-identity seed once a controller is installed for NS
+  (before any install, the checkout's), so a run never changes their passwords under the controller.
   Exit 0 when nothing is red and
   no journey is missing or failing, 1 otherwise, 2 for usage or infrastructure errors.`
 
@@ -91,7 +93,7 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	quick := flags.Bool("quick", false, "validate memory and run one iteration of the selected scenario")
 	plan := flags.Bool("plan", false, "read the schedule only: send nothing")
 	operatorRoot := flags.String("operator-root", operatorRootDefault(processio.Environment), "operator source tree")
-	seed := flags.String("seed", "", "probe-identity seed file (default: .git/sdo-probe-identity/seed in DIR)")
+	seed := flags.String("seed", "", "probe-identity seed file (default: the installed controller's seed, before any install .git/sdo-probe-identity/seed in DIR)")
 	if err := flags.Parse(args); err != nil {
 		return 0, err
 	}
@@ -113,8 +115,13 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	if !*quick {
 		memoryResults, memoryCheck = journeysMemoryCheck(ctx, *repo, *operatorRoot)
 	}
-	if *seed == "" {
-		*seed = filepath.Join(*repo, ".git", "sdo-probe-identity", "seed")
+	if *seed == "" && !*plan {
+		path, cleanup, err := journeysProbeIdentitySeed(ctx, *kubeconfig, *namespace, *repo)
+		if err != nil {
+			return 0, err
+		}
+		defer cleanup()
+		*seed = path
 	}
 	var parts []string
 	if *only != "" {
@@ -185,6 +192,27 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 		return exitDiagnostics, nil
 	}
 	return exitClean, nil
+}
+
+// journeysProbeIdentitySeed is the seed file the probes provision their users
+// with: hostProbeIdentitySeed, the checkout's file itself before any install
+// (its readiness markers stay beside it), else a private copy of the installed
+// controller's seed that cleanup removes.
+func journeysProbeIdentitySeed(ctx context.Context, kubeconfig, namespace, repo string) (string, func(), error) {
+	client, err := hostKubernetesClient(kubeconfig)
+	if err != nil {
+		return "", nil, err
+	}
+	checkout := checkoutProbeIdentitySeed(repo)
+	seed, installed, err := hostProbeIdentitySeed(ctx, client, namespace, checkout)
+	if err != nil || installed == "" {
+		return checkout, func() {}, err
+	}
+	mount, cleanup, err := hostio.ScratchProbeIdentityMount(seed)
+	if err != nil {
+		return "", nil, err
+	}
+	return hostio.ProbeIdentitySeedPath(mount), cleanup, nil
 }
 
 // onboardingSession reports whether the command runs in an onboarding

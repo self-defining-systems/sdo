@@ -75,10 +75,14 @@ type AcceptedDetectorProbe struct {
 	// that dial them are left out.
 	OutsideCluster bool
 	// Host says the evaluation runs on a host, not in a pod: the probes keep
-	// their identity seed in a directory of the build workspace instead of
-	// /workspace.
-	Host       bool
-	Kubeconfig string
+	// their identity seed under ProbeIdentityMount instead of /workspace.
+	Host bool
+	// ProbeIdentityMount is the host directory whose .sdo-runtime holds the
+	// probe-identity seed of a Host evaluation; the caller puts there the seed
+	// every other writer of the probe users shares. Empty uses a fresh seed
+	// in the build workspace.
+	ProbeIdentityMount string
+	Kubeconfig         string
 	// TelemetryEnvironment is the telemetry environment document the probe's
 	// evaluation reads; the accepted tree's own bindings come from the memory
 	// host built from it. Empty provides no operator source.
@@ -219,9 +223,12 @@ func (c *CompiledProbe) Prepare(namespace string, scope HealthScope) (*PreparedP
 	if probe.Host {
 		// The probes keep their identity seed under the repository mount, which
 		// is /workspace in the cluster and not writable on a host.
-		mount := filepath.Join(workspace.Directory, "repository")
-		if err := os.MkdirAll(mount, 0o700); err != nil {
-			return fail(fmt.Errorf("create probe identity mount: %w", err))
+		mount := probe.ProbeIdentityMount
+		if mount == "" {
+			mount = filepath.Join(workspace.Directory, "repository")
+			if err := os.MkdirAll(mount, 0o700); err != nil {
+				return fail(fmt.Errorf("create probe identity mount: %w", err))
+			}
 		}
 		args = append(args, "--repository-mount-path", mount)
 	}

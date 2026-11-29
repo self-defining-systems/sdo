@@ -1096,6 +1096,15 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	}); err != nil {
 		return fmt.Errorf("load onboarding soak record: %w", err)
 	}
+	if launchConfig != nil {
+		// Host commands (onboarding journeys, onboarding check) provision the
+		// probe users with this seed, never a second one.
+		if err := retryStartup(func() error {
+			return hostio.PublishProbeIdentitySeed(ctx, stateClient, *controlNamespace, hostio.ProbeIdentitySeedPath(*repositoryMountPath))
+		}); err != nil {
+			return fmt.Errorf("publish probe-identity seed: %w", err)
+		}
+	}
 	var acknowledgement *contractsv1alpha1.NamespaceOnboarding
 	err = retryStartup(func() (loadErr error) {
 		acknowledgement, loadErr = onboarding.Load(ctx, bootstrapProvider.Client, *controlNamespace, *namespace)

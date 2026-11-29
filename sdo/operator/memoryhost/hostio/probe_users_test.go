@@ -216,6 +216,40 @@ func TestProbeIdentitySeedIsCreatedOnce(t *testing.T) {
 	}
 }
 
+// The controller's published seed is a copy of its seed file: publishing
+// creates it, leaves it alone while it matches, and replaces a copy that
+// differs, so a reader of the Secret always gets the controller's seed.
+func TestPublishedProbeIdentitySeedFollowsTheControllersSeedFile(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	path := ProbeIdentitySeedPath(t.TempDir())
+	if _, found, err := PublishedProbeIdentitySeed(ctx, client, "control"); found || err != nil {
+		t.Fatalf("nothing is published before the controller starts: %v %v", found, err)
+	}
+	for range 2 {
+		if err := PublishProbeIdentitySeed(ctx, client, "control", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := LoadProbeIdentitySeed(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, found, err := PublishedProbeIdentitySeed(ctx, client, "control"); !found || err != nil || string(got) != string(want) {
+		t.Fatalf("published %v %v, want the seed file", found, err)
+	}
+	stale := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: ProbeIdentitySecret, Namespace: "control"}, Data: map[string][]byte{ProbeIdentitySecretKey: []byte(strings.Repeat("x", probeIdentitySeedBytes))}}
+	if _, err := client.CoreV1().Secrets("control").Update(ctx, stale, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := PublishProbeIdentitySeed(ctx, client, "control", path); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := PublishedProbeIdentitySeed(ctx, client, "control"); string(got) != string(want) {
+		t.Fatal("a stale copy was not replaced by the seed file")
+	}
+}
+
 // A probe user's SSH key is derived from the seed like its password: the
 // same on every host, different per user, served only once the user is
 // provisioned, and its private half is reachable only as a signer.

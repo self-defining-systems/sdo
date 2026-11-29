@@ -457,7 +457,12 @@ func onboardingCheck(ctx context.Context, args []string, stdout io.Writer) (int,
 		}()
 	}
 	if *quietWindow > 0 || *breakItem {
-		probe := deployment.AcceptedDetectorProbe{Settings: *settingsFile, TelemetryEnvironment: *telemetryEnv, Kubeconfig: *kubeconfig, OutsideCluster: !*clusterNetwork, Host: true}
+		identity, cleanupIdentity, err := hostProbeIdentityMount(ctx, cluster.Kube(), *namespace, *repo)
+		if err != nil {
+			return 0, err
+		}
+		defer cleanupIdentity()
+		probe := deployment.AcceptedDetectorProbe{Settings: *settingsFile, TelemetryEnvironment: *telemetryEnv, Kubeconfig: *kubeconfig, OutsideCluster: !*clusterNetwork, Host: true, ProbeIdentityMount: identity}
 		fmt.Fprintln(os.Stderr, "building the memory's detectors ...")
 		tree, cleanupTree, err := preparedTree(ctx, *repo, *telemetryEnv)
 		if err != nil {
