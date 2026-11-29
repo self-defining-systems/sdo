@@ -98,7 +98,7 @@ var (
 	}
 	// Playbooks is the catalog's unranked complete listing: it names no finding.
 	hiddenToolKeptFields = map[string]bool{
-		"Playbooks":          true,
+		"Playbooks": true, "NextCommands": true,
 		"VerificationStatus": true, "MemoryCheckReport": true, "MemoryCheckTimedOut": true, "DataEffects": true,
 		"ActionReports": true, "ProgramRevisions": true, "Provenance": true, "OptionReports": true,
 		"IncidentVerified": true, "FailureReason": true, "Receipt": true, "MitigationRoundsUsed": true,

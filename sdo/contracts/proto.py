@@ -157,6 +157,7 @@ TelemetrySource = messages_pb2.TelemetrySource
 IncidentRequest = messages_pb2.IncidentRequest
 IncidentOpening = messages_pb2.IncidentOpening
 ResponderReturn = messages_pb2.ResponderReturn
+DetectSignal = messages_pb2.DetectSignal
 RootCauseEvidence = messages_pb2.RootCauseEvidence
 ConfirmedRootCause = messages_pb2.ConfirmedRootCause
 EarlierAttempt = messages_pb2.EarlierAttempt
@@ -310,6 +311,7 @@ __all__ = [
     "IncidentRequest",
     "IncidentOpening",
     "ResponderReturn",
+    "DetectSignal",
     "NamespaceOnboarding",
     "SetupNoisyDetector",
     "InstallEnvironmentObject",

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -174,8 +175,12 @@ func TestAppliedFixWithClearedDiagnosisReportsWaitingNotUnresolved(t *testing.T)
 	if response.Report.ReasonCode != AppliedAwaitingRecovery {
 		t.Fatalf("reason = %q, want %q (status %s)", response.Report.ReasonCode, AppliedAwaitingRecovery, response.Report.Status)
 	}
-	if want := "fix applied; waiting for traffic to recover; next: sdo detect --wait 60"; response.Summary != want {
+	if want := "fix applied; waiting for traffic to recover"; response.Summary != want {
 		t.Fatalf("summary = %q, want %q", response.Summary, want)
+	}
+	// With detectors running, the agent-facing answer's next step waits on the fix's effect.
+	if next := (agentTerms{}).nextCommands(response); !slices.Equal(next, []string{"sdo detect --wait 60"}) {
+		t.Fatalf("next commands = %v, want the effect wait", next)
 	}
 	if response.TargetedHealthy {
 		t.Fatal("reporting only: independent verification must still decide recovery")

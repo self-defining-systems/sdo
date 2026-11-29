@@ -39,8 +39,9 @@ type IncidentSource interface {
 	// responderDetectors are the detectors a responder loop of this source evaluates (sdo detect, the candidate
 	// view), given the controller's (Composition.ResponderLoop): none for a paged incident unless clues keep them.
 	responderDetectors(controller []sdk.Detector) []sdk.Detector
-	// candidateView reports whether `sdo detect` can render the candidate view (and so investigator briefs).
-	candidateView() bool
+	// detectSignal is whether any detector reading reaches the responder: `sdo detect` renders the candidate view
+	// (and so investigator briefs) and `sdo detect --wait` can see a change's effect only when it is live.
+	detectSignal() contracts.DetectSignal
 	// holdsStartup reports whether a new install holds incidents until it was seen healthy (response.startup_bound).
 	holdsStartup() bool
 	// stageHandoff reports whether an automatic stage that applied nothing hands the incident to the agent at once.
@@ -82,23 +83,26 @@ func (detectedIncidents) responderAnswer(response ToolResponse) ToolResponse { r
 func (detectedIncidents) responderDetectors(controller []sdk.Detector) []sdk.Detector {
 	return controller
 }
-func (detectedIncidents) candidateView() bool { return true }
-func (detectedIncidents) holdsStartup() bool  { return true }
-func (detectedIncidents) stageHandoff() bool  { return true }
+func (detectedIncidents) detectSignal() contracts.DetectSignal {
+	return contracts.DetectSignal_DETECT_SIGNAL_LIVE
+}
+func (detectedIncidents) holdsStartup() bool { return true }
+func (detectedIncidents) stageHandoff() bool { return true }
 func (detectedIncidents) admitsRequest(request *contracts.IncidentRequest) bool {
 	return request.GetExternalMessage() == ""
 }
 
 // agentTerms: SDO decides Recovered on the alert set, so the agent returns only to give up, unless the incident
 // carries a page, which no detector clears: Recovered is judged after the responder returned.
-func (detectedIncidents) agentTerms(page pageEntry, alerts contracts.IncidentOpening) agentTerms {
+func (d detectedIncidents) agentTerms(page pageEntry, alerts contracts.IncidentOpening) agentTerms {
+	live := d.detectSignal()
 	switch page {
 	case pageOpening:
-		return agentTerms{Opening: contracts.IncidentOpening_INCIDENT_OPENING_PAGE, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED}
+		return agentTerms{Opening: contracts.IncidentOpening_INCIDENT_OPENING_PAGE, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED, Signal: live}
 	case pageJoined:
-		return agentTerms{Opening: alerts, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED}
+		return agentTerms{Opening: alerts, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED, Signal: live}
 	}
-	return agentTerms{Opening: alerts, Return: contracts.ResponderReturn_RESPONDER_RETURN_GIVE_UP}
+	return agentTerms{Opening: alerts, Return: contracts.ResponderReturn_RESPONDER_RETURN_GIVE_UP, Signal: live}
 }
 
 // pagedIncidents opens an incident only on an external page and closes it when the responder returns. Detectors,
@@ -183,16 +187,22 @@ func (p pagedIncidents) responderDetectors(controller []sdk.Detector) []sdk.Dete
 	}
 	return controller
 }
-func (p pagedIncidents) candidateView() bool { return p.clues }
-func (pagedIncidents) holdsStartup() bool    { return false }
-func (pagedIncidents) stageHandoff() bool    { return false }
+func (p pagedIncidents) detectSignal() contracts.DetectSignal {
+	if p.clues {
+		return contracts.DetectSignal_DETECT_SIGNAL_LIVE
+	}
+	return contracts.DetectSignal_DETECT_SIGNAL_NONE
+}
+func (pagedIncidents) holdsStartup() bool { return false }
+func (pagedIncidents) stageHandoff() bool { return false }
 func (pagedIncidents) admitsRequest(request *contracts.IncidentRequest) bool {
 	return request.GetExternalMessage() != ""
 }
 
 // agentTerms: an external alert opened the incident, and the responder's return closes it.
-func (pagedIncidents) agentTerms(pageEntry, contracts.IncidentOpening) agentTerms {
-	return agentTerms{Opening: contracts.IncidentOpening_INCIDENT_OPENING_EXTERNAL, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED}
+func (p pagedIncidents) agentTerms(pageEntry, contracts.IncidentOpening) agentTerms {
+	return agentTerms{Opening: contracts.IncidentOpening_INCIDENT_OPENING_EXTERNAL, Return: contracts.ResponderReturn_RESPONDER_RETURN_WHEN_FIXED,
+		Signal: p.detectSignal()}
 }
 
 // incidents is the controller's incident source.

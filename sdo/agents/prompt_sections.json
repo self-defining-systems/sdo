@@ -64,7 +64,8 @@
     "recent_changes": "template_data.responder-incident_shell-recent_changes",
     "skills_root": "template_data.responder-incident_shell-skills_root",
     "branch_instruction": "template_data.responder-incident_shell-branch_instruction",
-    "return_instruction": "template_data.responder-incident_shell-return_instruction"
+    "return_instruction": "template_data.responder-incident_shell-return_instruction",
+    "detect_instruction": "template_data.responder-incident_shell-detect_instruction"
   },
   "responder/reflection_check_correction": {
     "diagnostics": "template_data.responder-reflection_check_correction-diagnostics"

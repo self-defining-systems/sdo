@@ -18,6 +18,9 @@ from sdo.agents.replay import selected_skills_root
 from sdo.agents.responder import finish, page_only
 from sdo.agents.responder.credentials import SKILLS_ROOT
 from sdo.agents.responder.incident_opening import (
+    NO_DETECTOR_NOTICE,
+    detect_instruction,
+    detect_live,
     earlier_attempts_block,
     learned_playbooks_block,
     page_opened,
@@ -248,6 +251,8 @@ def _incident_result_schema() -> dict[str, object]:
 def recent_changes_block(request: IncidentRequest) -> str:
     """The candidate block Go rendered (the ``recent_changes`` slot), or the commands that show it on demand."""
     lines = list(request.recent_changes)
+    if not detect_live(request):
+        return "\n".join([*lines, NO_DETECTOR_NOTICE])
     if not lines:
         return "Candidates: `sdo detect`; every change: `sdo changes`; signals over time: `sdo timeline`."
     return "\n".join(lines)
@@ -268,6 +273,7 @@ def _responder_prompt(request: IncidentRequest) -> RenderedPrompt:
         + unmatched_playbooks_block(request),
         recent_changes=recent_changes_block(request),
         return_instruction=return_instruction(request),
+        detect_instruction=detect_instruction(request),
         skills_root=selected_skills_root(SKILLS_ROOT),
         branch_instruction=branch_instruction("incident_result"),
     )

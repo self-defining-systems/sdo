@@ -125,7 +125,7 @@ func (v ResponderView) resolved() ResponderView {
 // reads the request's page and opening keys, so it runs before the findings provider edits them.
 func (v ResponderView) stampTerms(request *contracts.IncidentRequest) {
 	terms := v.Incidents.agentTerms(pageEntryOf(request.GetPage(), request.GetOpeningKeys()), v.Findings.AlertOpening())
-	request.Opening, request.ResponderReturn = terms.Opening, terms.Return
+	request.Opening, request.ResponderReturn, request.DetectSignal = terms.Opening, terms.Return, terms.Signal
 }
 
 // AgentRequest is the agent-facing copy of an incident request, edited in place.

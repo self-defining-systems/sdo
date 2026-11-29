@@ -190,16 +190,9 @@ def summarize_response(response: dict[str, Any], details_file: str) -> dict[str,
             for name in ("action_id", "target", "success")
             if name in receipt
         }
-    if response.get("error") or response.get("exit_code"):
-        summary["next_commands"] = ["sdo status", "sdo source", "sdo diagnose"]
-    elif response.get("healthy"):
-        summary["next_commands"] = []
-    elif response.get("command") == "mitigate":
-        summary["next_commands"] = ["sdo detect --wait 60"]
-    elif summary.get("to_fix"):
-        summary["next_commands"] = []
-    else:
-        summary["next_commands"] = ["sdo detect"]
+    # Go chooses the next commands from the incident's terms (ResponderLoop.agentAnswer); a composition without
+    # detectors never suggests a `sdo detect` signal it cannot produce, so the worker adds none of its own.
+    summary["next_commands"] = [str(command) for command in response.get("next_commands") or []]
     summary["details"] = "Full findings, options, source and receipts are in details_file; extract only what you need."
     # If several large sections coexist, retain the repair verdict and counts;
     # all per-item evidence is still available in the complete JSON.

@@ -332,6 +332,18 @@ func (l *ResponderLoop) waitDetect(ctx context.Context, request ToolRequest) Too
 	if request.WaitSeconds < 0 || request.WaitSeconds > detectMaxWaitSeconds {
 		return ToolResponse{Command: request.Command, Error: fmt.Sprintf("--wait must be between 1 and %d seconds", detectMaxWaitSeconds)}
 	}
+	if terms := l.agentTerms(l.Request); !terms.live() {
+		// No detector runs: no read can change, so answer once instead of waiting out the time.
+		poll := request
+		poll.WaitSeconds = 0
+		l.operationMu.RLock()
+		defer l.operationMu.RUnlock()
+		read, response, prepared := l.readOnce(ctx, poll)
+		if response.Error == "" {
+			response.Summary = terms.waitWithoutSignal()
+		}
+		return l.publishRead(ctx, request, read, response, prepared)
+	}
 	clock := timerClock(l.WaitClock)
 	started := clock.Now()
 	deadline := started.Add(time.Duration(request.WaitSeconds * float64(time.Second)))

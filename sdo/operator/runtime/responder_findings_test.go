@@ -144,8 +144,9 @@ func TestShownFindingsTaskIsUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.MemorySnapshot = snapshot
-	// The terms are the only addition: SDO's alerts opened it, and SDO decides recovery.
+	// The terms are the only addition: SDO's alerts opened it, SDO decides recovery, and its detectors run.
 	want.Opening, want.ResponderReturn = contracts.IncidentOpening_INCIDENT_OPENING_ALERTS, contracts.ResponderReturn_RESPONDER_RETURN_GIVE_UP
+	want.DetectSignal = contracts.DetectSignal_DETECT_SIGNAL_LIVE
 	if !proto.Equal(shown, want) {
 		t.Fatalf("shown findings changed the task:\n got %v\nwant %v", shown, want)
 	}
