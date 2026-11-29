@@ -21,7 +21,8 @@ hosts:
       min_node_vcpus: 4             # pod density: a 2 vCPU node holds too few pods
       idle_timeout: 10m             # a free lane's cluster is kept this long when no experiment wants the host
       max_idle_with_waiting: 60m    # hard ceiling when a plan still has waiting work for the lane (default 60m)
-      max_load5_per_core: 4         # load gate of the manager's machine (default 4; 0 switches it off)
+      max_cpu_pressure: 80          # load gate of the manager's machine: CPU PSI "some" avg300, % (default 80; 0 switches it off)
+      max_load5_per_core: 4         # its fallback where the machine has no PSI (default 4; 0 alone switches the whole gate off)
     staging: /mnt/data/lanes/staging
     kubeconfigs: /mnt/data/lanes/kube
     evidence: /mnt/data/lanes/evidence    # evidence is pulled here, not mounted on nodes
@@ -94,34 +95,50 @@ predates eks.
 ## The manager's machine
 
 The clusters are in AWS, but every step of an eks host runs on the manager's machine (the harness, `go run`, kubectl,
-aws, fastloop), so that machine's load is the load of the steps. Under a load of thousands (other tenants' workloads, kind
+aws, fastloop), so a saturated CPU on that machine slows every step. Under CPU contention (other tenants' workloads, kind
 and containerd threads) kubectl, `go run` and the harness calls time out inside rows: rows fail `not-injected`, a series
-driver loses its lane, and the timings of whole rows are not real. `eks.max_load5_per_core` (default
-`DefaultEksMaxLoad5PerCore`, 4; `0` switches the gate off) gates the manager's machine, not the host's `max_load5`, which
-is a load of the host's own cores and does not apply to a host whose nodes are elsewhere:
+driver loses its lane, and the timings of whole rows are not real. The manager's machine therefore has a gate of its own,
+not the host's `max_load5`, which is a load of the host's own cores and does not apply to a host whose nodes are elsewhere:
 
-- While the machine's 5-minute load per core (the manager's probe) is above the limit no build and no run starts; releases,
-  unholds and recovers still do (they undo what exists). Each waiting lane says why in `lanes status` and `bench.log`:
-  `the manager's machine has load5 9.4/core over max_load5_per_core 4 (load5 150 on 16 cores)`, and the host line shows
-  `[NO NEW BUILD OR RUN, ...]`. The host's `max_load5` in `lanes status --json` and the plan alarm `host-pressure` use the
-  same limit times the machine's cores.
-- A step that fails with a timeout (the reason says `timeout` or `timed out`) while the machine was over the limit at any
+- **`eks.max_cpu_pressure`** (default `DefaultEksMaxCPUPressure`, 80; `0` switches it off) is the limit on the machine's
+  CPU pressure: the `some avg300` of `/proc/pressure/cpu`, the share of the last five minutes in which a runnable task
+  waited for a CPU. This is what makes a step late.
+- **`eks.max_load5_per_core`** (default `DefaultEksMaxLoad5PerCore`, 4; `0` switches it off) applies only where the
+  machine reports no CPU pressure (a kernel without PSI, or a remote host whose `lanes` binary predates the reading): the
+  5-minute load average per core, the gate's old measure.
+- Compatibility: an inventory that set `max_load5_per_core: 0` to switch the gate off keeps it off; with
+  `max_cpu_pressure` omitted, that setting switches the CPU pressure gate off too. Set `max_cpu_pressure` explicitly to
+  gate on CPU pressure while keeping no load fallback.
+
+Why not the load average: Linux counts tasks in uninterruptible sleep (`D` state) in it. On a shared machine the kind
+lanes of other experiments park hundreds of NFS kworkers in I/O wait, which put load5 at 300-980 on 32 cores (10-30 per
+core) while few tasks were runnable and CPU and I/O pressure stayed low. The old load gate stayed shut, and flapped,
+for an hour or more while the machine was mostly idle and the EKS lanes, whose work runs in AWS, waited.
+
+- While the machine is over its gate (the manager's probe) no build and no run starts; releases, unholds and recovers
+  still do (they undo what exists). Each waiting lane says why, naming the reading, in `lanes status` and `bench.log`:
+  `the manager's machine has CPU pressure (some avg300) 92.0% over max_cpu_pressure 80 (load5 900 on 32 cores)`, or
+  without PSI `the manager's machine has load5 9.4/core over max_load5_per_core 4 (load5 150 on 16 cores; no CPU
+  pressure reading)`, and the host line shows `[NO NEW BUILD OR RUN, ...]`. With a CPU pressure reading the host line
+  shows `load5 <n>, cpu psi <p>%` and the host has no load budget (`max_load5` 0 in `lanes status --json`), so the plan
+  alarm `host-pressure` does not fire on the load; without one, `max_load5` is `max_load5_per_core` times the cores.
+- A step that fails with a timeout (the reason says `timeout` or `timed out`) while the machine was over its gate at any
   probe since the step started is the machine's failure: a build does not count toward the lane's `max_build_failures`, and
   a first run records no run at all, so its item stays queued with its attempts and retries intact (its lane's cluster is made
   anew), like a step lost to an unreachable host. It is written off at most three times per item; the fourth counts. A
   run past its first position keeps counting (its sequence's memory is on that lane and cannot be rerun).
-- `lanes preflight` runs the check `manager-machine` for every eks host: the machine's load5, cores and free memory, failed
-  above the limit, so a plan is not added to a machine that cannot run it. When it fails, move the manager to a quiet
-  machine rather than trusting timings from an overloaded one.
+- `lanes preflight` runs the check `manager-machine` for every eks host: the machine's load5, cores, free memory and CPU
+  pressure, failed over the gate, so a plan is not added to a machine that cannot run it. When it fails, move the manager
+  to a quiet machine rather than trusting timings from an overloaded one.
 
 ## What is skipped, by design
 
 On EKS there is no host contention: the nodes are the lane's own and autoscale into the account. The host-safety gates of
 [host-safety.md](host-safety.md) therefore do not run for an eks host, and the inventory refuses `reserve`, `lanes` and
 `kernel_minimums` on one instead of ignoring them: no cpuset or core ledger, no memory ledger or hard limit, no kernel
-minimums, no ip-link canary or hung-task gate, no PSI gates, no starvation gate. The crash-loop detector and the churn
-budget (`max_builds`) still apply. Capacity is what the account allows: lanes, vCPUs and dollars; the one machine gate that remains is the load of the
-manager's machine (above).
+minimums, no ip-link canary or hung-task gate, no lane-block or lane PSI gates, no starvation gate. The crash-loop detector and the churn
+budget (`max_builds`) still apply. Capacity is what the account allows: lanes, vCPUs and dollars; the one machine gate that remains is the CPU pressure
+of the manager's machine (above).
 
 ## Tests
 

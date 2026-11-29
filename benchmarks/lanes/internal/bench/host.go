@@ -92,10 +92,13 @@ type Probe struct {
 	Load5 float64 `json:"load5"`
 	// Cores is the host's CPU count (0: not reported); a host whose steps run on the manager's machine is gated by its
 	// load per core.
-	Cores    int               `json:"cores,omitempty"`
-	Free     int64             `json:"free_bytes"`
-	Steps    map[string]string `json:"steps"`
-	Inflight []string          `json:"inflight,omitempty"`
+	Cores int `json:"cores,omitempty"`
+	// CPUPressure is the machine's CPU pressure, "some" avg300 in percent (/proc/pressure/cpu); nil when the kernel has
+	// no PSI (or the host binary predates the reading). It gates an eks host's manager machine (ManagerGate).
+	CPUPressure *float64          `json:"cpu_psi_some_avg300,omitempty"`
+	Free        int64             `json:"free_bytes"`
+	Steps       map[string]string `json:"steps"`
+	Inflight    []string          `json:"inflight,omitempty"`
 	// Phases is the latest phase of each step (phase.json); a host binary from before phases reports none.
 	Phases map[string]*Phase `json:"phases,omitempty"`
 	// Canary is the host health reading (hosthealth.go); nil when the transport takes none.
@@ -104,6 +107,9 @@ type Probe struct {
 
 // startGrace is how long a step that does not hold its lock yet counts as starting, not dead (a var for tests).
 var startGrace = 30 * time.Second
+
+// procDir is where the probe reads the kernel's load and pressure (a var for tests).
+var procDir = "/proc"
 
 // ProbeStaging reads the steps' states under staging on this machine.
 func ProbeStaging(staging string, steps map[string]string, fuzzops []string) Probe {
@@ -132,11 +138,12 @@ func ProbeStaging(staging string, steps map[string]string, fuzzops []string) Pro
 	if err := os.MkdirAll(staging, 0o755); err == nil && syscall.Statfs(staging, &fs) == nil {
 		p.Free = int64(fs.Bavail) * int64(fs.Bsize)
 	}
-	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
+	if b, err := os.ReadFile(filepath.Join(procDir, "loadavg")); err == nil {
 		if f := strings.Fields(string(b)); len(f) >= 2 {
 			p.Load5, _ = strconv.ParseFloat(f[1], 64)
 		}
 	}
+	p.CPUPressure = readCPUPressure(filepath.Join(procDir, "pressure", "cpu"))
 	for _, fz := range fuzzops {
 		ms, _ := filepath.Glob(filepath.Join(fz, "results", "state", "inflight", "*.json"))
 		for _, m := range ms {
@@ -144,6 +151,28 @@ func ProbeStaging(staging string, steps map[string]string, fuzzops []string) Pro
 		}
 	}
 	return p
+}
+
+// readCPUPressure is the "some" avg300 of a PSI file (percent); nil when it cannot be read.
+func readCPUPressure(path string) *float64 {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 || f[0] != "some" {
+			continue
+		}
+		for _, kv := range f[1:] {
+			if v, ok := strings.CutPrefix(kv, "avg300="); ok {
+				if x, err := strconv.ParseFloat(v, 64); err == nil {
+					return &x
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }

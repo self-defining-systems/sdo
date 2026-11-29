@@ -99,39 +99,91 @@ type HostEKS struct {
 	LocalKind bool `json:"local_kind,omitempty"`
 	// LocalRegistryPort is the port of the local registry of a LocalKind host (default 5611).
 	LocalRegistryPort int `json:"local_registry_port,omitempty"`
-	// MaxLoad5PerCore is the load gate of the manager's machine, where every step of the host runs (the harness, `go run`,
-	// kubectl, aws): while its 5-minute load per core is above it no build or run starts and a timeout of a step that ran
-	// while it was above is not counted against the step's item. Omitted: DefaultEksMaxLoad5PerCore; 0: no gate. The host's
-	// max_load5 is a load of the host's own cores and does not apply to a host whose nodes are elsewhere.
+	// MaxCPUPressure is the load gate of the manager's machine, where every step of the host runs (the harness, `go run`,
+	// kubectl, aws): while its CPU pressure (/proc/pressure/cpu, "some" avg300, percent) is above it no build or run
+	// starts and a timeout of a step that ran while it was above is not counted against the step's item. Omitted:
+	// DefaultEksMaxCPUPressure (or 0 when max_load5_per_core is 0, so that setting keeps switching the whole gate off);
+	// 0: no gate. CPU pressure, unlike the load average, does not count tasks in uninterruptible I/O wait (NFS), which
+	// make no step late.
+	MaxCPUPressure *float64 `json:"max_cpu_pressure,omitempty"`
+	// MaxLoad5PerCore is the fallback of the gate on a machine that reports no CPU pressure (a kernel without PSI, or a
+	// host binary older than the reading): the 5-minute load per core above which no build or run starts. Omitted:
+	// DefaultEksMaxLoad5PerCore; 0: no fallback, and with max_cpu_pressure omitted no gate at all. The host's max_load5
+	// is a load of the host's own cores and does not apply to a host whose nodes are elsewhere.
 	MaxLoad5PerCore *float64 `json:"max_load5_per_core,omitempty"`
 }
 
-// DefaultEksMaxLoad5PerCore is the manager machine's load5 per core above which an eks host starts no build or run: a
-// machine with a load of 4 runnable tasks per core runs a `go run` or a kubectl call so late that steps time out.
+// DefaultEksMaxCPUPressure is the manager machine's CPU pressure ("some" avg300, percent) above which an eks host starts
+// no build or run: a runnable task waited for a CPU 80% of the last five minutes, so a `go run` or a kubectl call runs
+// so late that steps time out.
+const DefaultEksMaxCPUPressure = 80.0
+
+// DefaultEksMaxLoad5PerCore is the manager machine's load5 per core above which an eks host starts no build or run when
+// the machine reports no CPU pressure: a load of 4 runnable tasks per core runs a step so late that it times out.
 const DefaultEksMaxLoad5PerCore = 4.0
 
-// ManagerLoadLimit is the load5 per core of the manager's machine above which host h (provider eks) starts no build or
-// run; 0 when the host has no such gate (not an eks host, or max_load5_per_core: 0).
-func (h Host) ManagerLoadLimit() float64 {
-	if !h.IsEks() || h.EKS == nil {
-		return 0
-	}
-	if h.EKS.MaxLoad5PerCore != nil {
-		return *h.EKS.MaxLoad5PerCore
-	}
-	return DefaultEksMaxLoad5PerCore
+// ManagerGate is the load gate of the manager's machine of an eks host: its CPU pressure limit (percent), and the load
+// per core limit that applies only where the machine reports no CPU pressure. A zero limit gates nothing.
+type ManagerGate struct {
+	CPUPressure  float64
+	Load5PerCore float64
 }
 
-// LoadBudget is the highest 5-minute load host h accepts (0: no gate): its max_load5, or for an eks host the per-core
-// limit of the manager's machine times its cores (cores 0: this machine's).
-func (h Host) LoadBudget(cores int) float64 {
-	if !h.IsEks() {
-		return h.MaxLoad5
-	}
+// Off says the gate stops nothing, whatever the machine reports.
+func (g ManagerGate) Off() bool { return g.CPUPressure <= 0 && g.Load5PerCore <= 0 }
+
+// Over is why a machine reading st is over gate g ("" when it is not): the CPU pressure against max_cpu_pressure when
+// the machine reports it, else the load per core against max_load5_per_core (cores 0: this machine's).
+func (g ManagerGate) Over(st HostStatus) string {
+	cores := st.Cores
 	if cores <= 0 {
 		cores = runtime.NumCPU()
 	}
-	return h.ManagerLoadLimit() * float64(cores)
+	if st.CPUPressure != nil {
+		if p := *st.CPUPressure; g.CPUPressure > 0 && p > g.CPUPressure {
+			return fmt.Sprintf("the manager's machine has CPU pressure (some avg300) %.1f%% over max_cpu_pressure %g (load5 %.0f on %d cores)", p, g.CPUPressure, st.Load5, cores)
+		}
+		return ""
+	}
+	if per := st.Load5 / float64(cores); g.Load5PerCore > 0 && per > g.Load5PerCore {
+		return fmt.Sprintf("the manager's machine has load5 %.1f/core over max_load5_per_core %g (load5 %.0f on %d cores; no CPU pressure reading)", per, g.Load5PerCore, st.Load5, cores)
+	}
+	return ""
+}
+
+// ManagerGate is the load gate of the manager's machine of host h (provider eks); the zero gate when the host has none.
+func (h Host) ManagerGate() ManagerGate {
+	if !h.IsEks() || h.EKS == nil {
+		return ManagerGate{}
+	}
+	g := ManagerGate{CPUPressure: DefaultEksMaxCPUPressure, Load5PerCore: DefaultEksMaxLoad5PerCore}
+	if v := h.EKS.MaxLoad5PerCore; v != nil {
+		g.Load5PerCore = *v
+		if *v == 0 {
+			g.CPUPressure = 0 // max_load5_per_core: 0 switched the whole gate off before the CPU pressure gate; it still does
+		}
+	}
+	if v := h.EKS.MaxCPUPressure; v != nil {
+		g.CPUPressure = *v
+	}
+	return g
+}
+
+// LoadBudget is the highest 5-minute load host h accepts (0: no gate): its max_load5, or for an eks host whose machine
+// reports no CPU pressure the per-core limit of the manager's machine times its cores (cores 0: this machine's). With a
+// CPU pressure reading the load of an eks host's machine is not gated, so it has no load budget.
+func (h Host) LoadBudget(st HostStatus) float64 {
+	if !h.IsEks() {
+		return h.MaxLoad5
+	}
+	if st.CPUPressure != nil {
+		return 0
+	}
+	cores := st.Cores
+	if cores <= 0 {
+		cores = runtime.NumCPU()
+	}
+	return h.ManagerGate().Load5PerCore * float64(cores)
 }
 
 // DefaultLocalRegistryPort is the registry port of a LocalKind host.
@@ -255,6 +307,9 @@ func (e *HostEKS) validate(h Host) []string {
 	}
 	if e.MaxLoad5PerCore != nil && *e.MaxLoad5PerCore < 0 {
 		errs = append(errs, "eks.max_load5_per_core must not be negative (0 switches the gate off)")
+	}
+	if e.MaxCPUPressure != nil && (*e.MaxCPUPressure < 0 || *e.MaxCPUPressure > 100) {
+		errs = append(errs, "eks.max_cpu_pressure must be a percentage (0 switches the gate off)")
 	}
 	for _, f := range e.InstanceFamilies {
 		if _, ok := eksFamilies[f]; !ok {

@@ -19,7 +19,8 @@ hosts:
       vcpu_quota: 200               # 8 per lane + 4 per system node, under the account quota
       max_lanes: 6                  # = the lanes in clusters
       idle_timeout: 2h
-      # max_load5_per_core: 4       # manager-machine load gate (default 4)
+      # max_cpu_pressure: 80        # manager-machine gate: CPU PSI some avg300 % (default 80)
+      # max_load5_per_core: 4       # its fallback where the machine has no PSI (default 4)
     staging: /mnt/data/shli/lanes/eks-vc/staging
     kubeconfigs: /mnt/data/shli/lanes/eks-vc/kube
     evidence: /mnt/data/shli/lanes/eks-vc/evidence

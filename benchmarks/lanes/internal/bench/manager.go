@@ -456,7 +456,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 				err = fmt.Errorf("preflight failed, not admitted: %v", perr)
 			}
 		}
-		st := HostStatus{At: m.now().UTC(), Load5: pr.Load5, Cores: pr.Cores, Free: pr.Free, Inflight: pr.Inflight}
+		st := HostStatus{At: m.now().UTC(), Load5: pr.Load5, Cores: pr.Cores, CPUPressure: pr.CPUPressure, Free: pr.Free, Inflight: pr.Inflight}
 		// Only a reading of the host's kernel feeds the health gate. A host that does not answer at all is the
 		// unreachable state (bound.go), which has its own recovery.
 		if pr.Canary != nil {

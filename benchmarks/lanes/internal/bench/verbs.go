@@ -309,16 +309,18 @@ func (m *Manager) consumeRelease(l *LaneFile) { _ = os.Remove(m.Root.releasePath
 
 // HostStatus is what the manager last saw on a host (<root>/hosts.status.json).
 type HostStatus struct {
-	At        time.Time `json:"at"`
-	Load5     float64   `json:"load5"`
-	Cores     int       `json:"cores,omitempty"` // the host's CPU count, when it reports it
-	Builds    int       `json:"builds"`
-	Free      int64     `json:"free_bytes,omitempty"` // free space of the staging filesystem
-	Error     string    `json:"error,omitempty"`
-	DownSince time.Time `json:"down_since,omitempty"`
+	At    time.Time `json:"at"`
+	Load5 float64   `json:"load5"`
+	Cores int       `json:"cores,omitempty"` // the host's CPU count, when it reports it
+	// CPUPressure is the host's CPU pressure ("some" avg300, percent) when it reports one (Probe.CPUPressure).
+	CPUPressure *float64  `json:"cpu_psi_some_avg300,omitempty"`
+	Builds      int       `json:"builds"`
+	Free        int64     `json:"free_bytes,omitempty"` // free space of the staging filesystem
+	Error       string    `json:"error,omitempty"`
+	DownSince   time.Time `json:"down_since,omitempty"`
 	// Unhealthy is why the host gets no new lanes or steps (the health gate, hosthealth.go); "" when it may.
 	Unhealthy string `json:"unhealthy,omitempty"`
-	// Overloaded is why an eks host starts no build or run: its manager's machine is over max_load5_per_core ("" when not).
+	// Overloaded is why an eks host starts no build or run: its manager's machine is over its load gate (ManagerGate; "" when not).
 	Overloaded string `json:"overloaded,omitempty"`
 	// Warnings are findings that stop nothing (a shared RDMA netns).
 	Warnings []string `json:"warnings,omitempty"`
@@ -460,7 +462,7 @@ func StatusOf(root Root, only string) (BenchStatus, error) {
 	}
 	for name, h := range inv.Hosts {
 		hv := HostView{Name: name, HostStatus: hs[name], Lanes: len(h.Clusters), Busy: busy[name], MaxBuilds: h.BuildLimit(),
-			MaxLoad5: h.LoadBudget(hs[name].Cores), MinFree: h.MinFree}
+			MaxLoad5: h.LoadBudget(hs[name]), MinFree: h.MinFree}
 		st.Hosts = append(st.Hosts, hv)
 		st.Inflight = append(st.Inflight, hs[name].Inflight...)
 	}
@@ -527,7 +529,10 @@ func Status(root Root, only string, w io.Writer) error {
 	fmt.Fprint(w, "lanes ")
 	for _, h := range st.Hosts {
 		load := fmt.Sprintf("%.0f/%.0f", h.Load5, h.MaxLoad5)
-		if h.MaxLoad5 <= 0 {
+		switch {
+		case h.CPUPressure != nil && h.MaxLoad5 <= 0:
+			load = fmt.Sprintf("%.0f, cpu psi %.1f%%", h.Load5, *h.CPUPressure) // an eks host's machine gates on the CPU pressure
+		case h.MaxLoad5 <= 0:
 			load = fmt.Sprintf("%.0f, no gate", h.Load5)
 		}
 		fmt.Fprintf(w, " %s %d/%d (builds %d/%d, load5 %s, free %s", h.Name, h.Busy, h.Lanes, h.Builds, h.MaxBuilds, load, size(h.Free))

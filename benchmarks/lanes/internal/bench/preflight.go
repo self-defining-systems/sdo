@@ -262,7 +262,7 @@ func runPreflight(ctx context.Context, inv Inventory, specs []specFile, opt Pref
 				add(7, "eks-account", h, ok, "%s", d)
 				// Every step of the host runs on this machine: a plan must not be added to one that cannot run it.
 				out, err = run(ctx, h, pre+capacityScript(host))
-				ok, d = judgeManagerMachine(out, err, host.ManagerLoadLimit())
+				ok, d = judgeManagerMachine(out, err, host.ManagerGate())
 				add(7, "manager-machine", h, ok, "%s", d)
 				out, err = run(ctx, h, pre+eksNodesScript())
 				ok, d = judgeEksNodes(out, err)
@@ -474,6 +474,7 @@ func judgeTools(out string, err error) (bool, string) {
 func capacityScript(h Host) string {
 	st := shellQuote(h.Staging)
 	return fmt.Sprintf(`mkdir -p %[1]s; echo "load5 $(cut -d' ' -f2 /proc/loadavg)"; echo "cores $(nproc)"; `+
+		`[ -r /proc/pressure/cpu ] && awk '$1=="some"{for(i=2;i<=NF;i++) if($i ~ /^avg300=/){sub("avg300=","",$i); print "cpu_psi_some_avg300 " $i}}' /proc/pressure/cpu; `+
 		`echo "memavail_kb $(awk '/MemAvailable/{print $2}' /proc/meminfo)"; `+
 		`echo "disk_staging_kb $(df -Pk %[1]s | tail -n 1 | awk '{print $4}')"; `+
 		`d=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null); [ -n "$d" ] && [ -d "$d" ] && echo "disk_docker_kb $(df -Pk "$d" 2>/dev/null | tail -n 1 | awk '{print $4}')"; `+
@@ -483,6 +484,7 @@ func capacityScript(h Host) string {
 // capacity is what a host reports.
 type capacity struct {
 	Load5, Cores            float64
+	CPUPressure             *float64 // "some" avg300, percent; nil when the machine has no PSI
 	MemAvail                int64
 	DiskStaging, DiskDocker int64 // free bytes; DiskDocker -1 when unknown
 	Running                 map[string]bool
@@ -511,6 +513,8 @@ func parseCapacity(out string) (capacity, error) {
 			c.Load5 = v
 		case "cores":
 			c.Cores = v
+		case "cpu_psi_some_avg300":
+			c.CPUPressure = &v
 		case "memavail_kb":
 			c.MemAvail = int64(v) * 1024
 		case "disk_staging_kb":
@@ -557,9 +561,10 @@ func (c capacity) judge(toBuild int, maxLoad float64) (bool, string) {
 	return true, d
 }
 
-// judgeManagerMachine judges the machine where an eks host's steps run: its 5-minute load per core must not be over
-// the host's limit (eks.max_load5_per_core; 0: no gate, reported only). Its cores and free memory are reported.
-func judgeManagerMachine(out string, err error, limit float64) (bool, string) {
+// judgeManagerMachine judges the machine where an eks host's steps run against the host's ManagerGate: its CPU pressure
+// must not be over max_cpu_pressure, or, where it reports none, its load per core over max_load5_per_core (0: no gate,
+// reported only). Its cores and free memory are reported.
+func judgeManagerMachine(out string, err error, g ManagerGate) (bool, string) {
 	if err != nil {
 		return false, fmt.Sprintf("probe failed: %v", err)
 	}
@@ -569,13 +574,26 @@ func judgeManagerMachine(out string, err error, limit float64) (bool, string) {
 	}
 	perCore := c.Load5 / c.Cores
 	d := fmt.Sprintf("the manager's machine: load5 %.1f on %.0f cores = %.2f/core, MemAvailable %s", c.Load5, c.Cores, perCore, gb(c.MemAvail))
-	switch {
-	case limit <= 0:
-		return true, d + " (max_load5_per_core 0: no gate)"
-	case perCore > limit:
-		return false, fmt.Sprintf("load5 per core %.2f is over max_load5_per_core %g: every step of the host runs on this machine and would time out; move the manager to a quiet machine [%s]", perCore, limit, d)
+	const advice = "every step of the host runs on this machine and would time out; move the manager to a quiet machine"
+	if c.CPUPressure != nil {
+		p := *c.CPUPressure
+		d = fmt.Sprintf("%s, CPU pressure (some avg300) %.1f%%", d, p)
+		switch {
+		case g.CPUPressure <= 0:
+			return true, d + " (max_cpu_pressure 0: no gate)"
+		case p > g.CPUPressure:
+			return false, fmt.Sprintf("CPU pressure (some avg300) %.1f%% is over max_cpu_pressure %g: %s [%s]", p, g.CPUPressure, advice, d)
+		}
+		return true, fmt.Sprintf("%s, under max_cpu_pressure %g", d, g.CPUPressure)
 	}
-	return true, fmt.Sprintf("%s, under max_load5_per_core %g", d, limit)
+	d += ", no CPU pressure reading"
+	switch {
+	case g.Load5PerCore <= 0:
+		return true, d + " (max_load5_per_core 0: no gate)"
+	case perCore > g.Load5PerCore:
+		return false, fmt.Sprintf("load5 per core %.2f is over max_load5_per_core %g: %s [%s]", perCore, g.Load5PerCore, advice, d)
+	}
+	return true, fmt.Sprintf("%s, under max_load5_per_core %g", d, g.Load5PerCore)
 }
 
 func gb(b int64) string { return fmt.Sprintf("%.0f GB", float64(b)/(1<<30)) }
