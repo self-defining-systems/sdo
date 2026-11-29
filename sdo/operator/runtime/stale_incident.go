@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/runtime/lifecyclecore"
 )
 
@@ -144,6 +145,7 @@ func (c *Controller) retireExpiredIncident(ctx context.Context, now time.Time) e
 	}
 	c.emitLifecycleLocked(&contracts.LifecycleEvent{Event: PhaseClosed, RecordedAt: contractTimestamp(now), IncidentId: request.IncidentID, DispatchError: true,
 		AfterDispatchFindingKeys: afterDispatchKeys(c.timeline)})
+	c.notifyLocked(c.closedNotificationLocked(request, now, notify.OutcomeExpired))
 	failure := cloneClosureFailure(c.closureFailure)
 	c.clearIncidentLocked()
 	c.timeline = nil

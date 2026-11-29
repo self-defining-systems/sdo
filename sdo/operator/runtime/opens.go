@@ -13,6 +13,7 @@ import (
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/memory"
 	"sdo.dev/operator/memory/appmap"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/sdk/requestmetrics"
 	"sdo.dev/operator/sdk/traffic"
@@ -182,6 +183,7 @@ func (c *Controller) joinAlertSet(finding sdk.Finding, now time.Time) bool {
 	if !c.incidentDispatchedAt.IsZero() {
 		c.markLateJoinedLocked(key)
 	}
+	c.notifyLocked(c.alertNotificationLocked(notify.Joined, request, finding, now))
 	c.publishHeldLocked()
 	c.closureStableSince = time.Time{}
 	c.recoverySafetyLost = true
@@ -223,6 +225,7 @@ func (c *Controller) pageLate(finding sdk.Finding, now time.Time) {
 		Event: PhaseAlertPaged, EventId: lifecycleEventID(request.IncidentID, PhaseAlertPaged, key),
 		RecordedAt: contractTimestamp(now), IncidentId: request.IncidentID, FindingKeys: []string{key},
 	})
+	c.notifyLocked(c.alertNotificationLocked(notify.Paged, request, finding, now))
 }
 
 // captureJoinedAlerts stores the open state alerts joined the incident in, or

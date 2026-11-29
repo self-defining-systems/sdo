@@ -69,6 +69,7 @@ The exact declared edge-package list is:
 - `sdo/operator/runtime/internal/h2testio`: test-only HTTP/2 conformance peer configuration with per-server channel pools; no listeners.
 - `sdo/operator/install/internal/installio`: accepted-checkout Git/archive/kubectl processes, installer clock and wait timers, and time-scale environment reads.
 - `sdo/operator/telemetry/prometheus`: Prometheus HTTP adapter (an application-telemetry adapter; each future adapter is listed individually).
+- `sdo/operator/notify/internal/notifyio`: the incident notification webhook's HTTP client (sockets); the queue's backoff uses the controller's injected clock.
 - `sdo/operator/memoryhost/hostio`: memory-host process launcher, Unix socket server/client and read-only network adapter.
 - `sdo/operator/memory/internal/memoryio`: Git reads, isolated-index whitespace checks, shell syntax and toolchain lookup. No process handles escape.
 - `sdo/operator/deployment/internal/deploymentio`: trusted deployment processes, bounded health process execution, and wait timers.

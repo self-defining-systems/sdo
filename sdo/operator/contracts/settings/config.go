@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -83,6 +85,7 @@ type Config struct {
 	Telemetry  Telemetry  `yaml:"telemetry"`
 	Source     Source     `yaml:"source"`
 	Onboarding Onboarding `yaml:"onboarding"`
+	Notify     Notify     `yaml:"notify"`
 }
 
 // Onboarding is what the people running the application owe SDO before it onboards.
@@ -220,6 +223,52 @@ type Telemetry struct {
 	Sources []string `yaml:"sources" doc:"operator-provided external Prometheus-compatible metrics sources as ID=URL; the first becomes the default when the profile has none"`
 }
 
+// Notify is how SDO tells the people on call about incident transitions: an
+// incident opened (with its opening alerts), a user test or failing user
+// traffic joined an open incident, a late page, and the incident closed. Each
+// transition is sent once; delivery never blocks detection or incident
+// handling, and a failed delivery is logged and counted.
+type Notify struct {
+	Events           bool     `yaml:"events" doc:"whether each incident notification is also written as a Kubernetes Event (reason SDOIncidentOpened, SDOAlertJoined, SDOAlertPaged or SDOIncidentClosed) on the sdo-controller-state ConfigMap in the control namespace, so kubectl get events shows it"`
+	WebhookURL       string   `yaml:"webhook_url" doc:"absolute http or https URL each incident notification is POSTed to as one small JSON document (docs/architecture.md, Incident notifications); empty sends none. The URL must not carry credentials: use webhook_token_file"`
+	WebhookTokenFile string   `yaml:"webhook_token_file" doc:"absolute path, inside the controller, of a file whose trimmed content is sent as Authorization: Bearer with every webhook POST, read at each delivery; empty sends no Authorization header. The installer requires a key of the credentials Secret, which the controller mounts at /sdo/credentials (for example /sdo/credentials/NOTIFY_WEBHOOK_TOKEN)"`
+	WebhookTimeout   Duration `yaml:"webhook_timeout" doc:"limit of one webhook POST"`
+	WebhookAttempts  int      `yaml:"webhook_attempts" doc:"how many times one notification is POSTed before it is dropped and counted as failed (1-20); retries back off from 1s, doubling to 30s. A 4xx answer other than 408 and 429 is not retried"`
+}
+
+// WebhookEnabled reports whether notifications are POSTed to a webhook.
+func (n Notify) WebhookEnabled() bool { return n.WebhookURL != "" }
+
+func (n Notify) problems(bad func(key, format string, args ...any)) {
+	if n.WebhookURL != "" {
+		parsed, err := url.Parse(n.WebhookURL)
+		switch {
+		case err != nil:
+			bad("notify.webhook_url", "%v", err)
+		case parsed.Scheme != "http" && parsed.Scheme != "https":
+			bad("notify.webhook_url", "%q must be an absolute http or https URL", n.WebhookURL)
+		case parsed.Host == "":
+			bad("notify.webhook_url", "%q names no host", n.WebhookURL)
+		case parsed.User != nil:
+			bad("notify.webhook_url", "must not carry credentials; use notify.webhook_token_file")
+		}
+	}
+	if n.WebhookTokenFile != "" {
+		if n.WebhookURL == "" {
+			bad("notify.webhook_token_file", "requires notify.webhook_url")
+		}
+		if !path.IsAbs(n.WebhookTokenFile) {
+			bad("notify.webhook_token_file", "%q must be an absolute path", n.WebhookTokenFile)
+		}
+	}
+	if n.WebhookTimeout <= 0 {
+		bad("notify.webhook_timeout", "%s must be positive", n.WebhookTimeout)
+	}
+	if n.WebhookAttempts < 1 || n.WebhookAttempts > 20 {
+		bad("notify.webhook_attempts", "%d must be between 1 and 20", n.WebhookAttempts)
+	}
+}
+
 // Default is the only place operator defaults are written.
 func Default() Config {
 	return Config{
@@ -246,6 +295,7 @@ func Default() Config {
 		Telemetry:  Telemetry{Profile: "prometheus-default"},
 		Source:     Source{PollInterval: Duration(30 * time.Second)},
 		Onboarding: Onboarding{JourneysRequired: true, Soak: Duration(5 * time.Minute)},
+		Notify:     Notify{Events: true, WebhookTimeout: Duration(5 * time.Second), WebhookAttempts: 5},
 	}
 }
 
@@ -373,6 +423,7 @@ func (c Config) Validate() error {
 	if c.Evidence.HostPath == "" && c.Evidence.Volume == "" && c.Evidence.RunID != "" {
 		bad("evidence.run_id", "requires an evidence sink (host_path or volume)")
 	}
+	c.Notify.problems(bad)
 	for _, source := range c.Telemetry.Sources {
 		if id, endpoint, ok := strings.Cut(source, "="); !ok || id == "" || endpoint == "" {
 			bad("telemetry.sources", "%q must be ID=URL", source)

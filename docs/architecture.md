@@ -679,6 +679,47 @@ Typed structured plans preserve rollback preimages and patches alongside object 
 
 Incident responders never merge directly into the operational branch. The broker creates isolated worktrees, checks path ownership and append-only rules, runs repository and detector validation, and accepts only attributable commits. Two repair-evidence policies are supported. `commit` retains a proposal commit for every response, including an empty attribution commit; a source repair (a responder patch) is a source commit plus a redeploy, so an accepted change to deployment inputs is deployed and verified by the trusted Deployer at closure (`lifecycle.RepairDeployer`, below) before the broker accepts it, and a repair the cluster or detectors refuse is not accepted (`source_repair_held`; fatal under `commit`, absent from the outcome under `recorded-actions`). `recorded-actions` permits a live-only repair without a proposal commit when the responder returns a structured, successful action receipt; any repository changes are still validated and committed. In both modes the controller commits the authoritative outcome and reflection, and independently owned health detectors must verify recovery. The source-deployment worker separately proposes attributable deployment commits during the initial lifecycle. Health detectors remain designer-owned. Responders can edit playbook/helper drafts during response; only validated reflection publishes those drafts and learned detectors after closure.
 
+### Incident notifications
+
+SDO tells the people on call what its incident transitions decided, and nothing else: it changes no transition and
+never reaches the agent. The controller (`runtime/incident_notifications.go`) emits one `notify.Event` for each of:
+
+| `kind` | When | `alerts` |
+|---|---|---|
+| `incident_opened` | an incident opened: after the save that holds it is durable, with the `incident_opened` lifecycle event; repeated with the same `id` after a restart that restored it open | the opening alerts (empty, with `page`, for an incident a page opened) |
+| `alert_joined` | a user test or failing user traffic joined the open incident's alert set (`joinAlertSet`), once per key | the joiner |
+| `alert_paged` | a late page (`pageLate`, `late_pages`), once per key | the late alert |
+| `incident_closed` | the incident closed: `outcome` is `recovered` (Recovered held), `unverified`, `expired` or `reset` | the whole alert set |
+
+Kubernetes conditions and clues never join or page late, so they notify nothing while an incident is open; a member of
+the alert set that flaps withdraws recovery and notifies nothing. SDO never escalates, so there is no escalation
+notification. Each event names the incident, its kind and `status` (`firing`, or `resolved` for `incident_closed`),
+each alert's key, detector, rule, one-line description, user journey (probe scenario) or route, primary object and
+first-failure time, and `incident_page`, the controller state ConfigMap (`<control namespace>/sdo-controller-state`)
+that publishes the open incident's view. `id` is stable per (incident, kind, key), so a receiver can drop a repeat.
+Example (`schema` `sdo.dev/incident-notification/v1`):
+
+```json
+{"schema": "sdo.dev/incident-notification/v1", "id": "4be1c0d2a7f39e1b55c0", "kind": "alert_joined",
+ "status": "firing", "incident_id": "incident-example-1", "application": "shop", "namespace": "shop",
+ "at": "2026-11-29T10:16:10Z", "detected_at": "2026-11-29T10:15:00Z",
+ "summary": "alert joined incident incident-example-1: user test checkout: synthetic scenario checkout violates its SLO: error rate 0.40 > 0.05",
+ "alerts": [{"key": "traffic-probe-checkout\u0000...", "detector": "traffic-probe-checkout",
+   "rule": "scenario-slo:checkout", "description": "synthetic scenario checkout violates its SLO: error rate 0.40 > 0.05",
+   "journey": "checkout", "resource": "Service/frontend", "first_failure_at": "2026-11-29T10:15:52Z"}],
+ "incident_page": "shop-sdo/sdo-controller-state"}
+```
+
+Transports are configured under `notify:` ([config](config.md)): `notify.events` (on by default) writes each event as
+a Kubernetes Event on the state ConfigMap (`Warning` while firing, `Normal` when closed; reasons `SDOIncidentOpened`,
+`SDOAlertJoined`, `SDOAlertPaged`, `SDOIncidentClosed`; the name derives from `id`, so a repeat is one Event), and
+`notify.webhook_url` POSTs it as JSON, with `Authorization: Bearer` from `notify.webhook_token_file` (a key of the
+credentials Secret the controller mounts at `/sdo/credentials`, read at each delivery). Each route has a bounded queue
+and its own goroutine: `Notify` never blocks, a full queue drops and counts, an attempt is retried from 1 s doubling to
+30 s up to `notify.webhook_attempts` (a 4xx other than 408 and 429 is not), and a failure is logged
+(`incident_notification_failed`) and counted, never fatal. Delivery is at least once per controller lifetime for
+`incident_opened` and at most once for the others (a queued retry does not survive a restart).
+
 ## Cluster permissions
 
 SDO does not limit its identities through Kubernetes RBAC. The installer creates
@@ -1033,6 +1074,7 @@ and executor checks govern execution; the benchmark adapter owns strict experime
 | Run evidence sink | `sdo/operator/evidencesink/`, `install/evidence_sink.go`, `operatorcli/evidence_sink.go` | Active, opt-in at install | A native sidecar mirrors allowlisted runtime evidence and broker ledgers into a runner-owned volume as structured files with an append-only index and per-unit seals; outlives the control namespace. Structured files only; no database sink yet. |
 | Operator configuration | `sdo/operator/contracts/settings/`, `install/settings.go`, `operatorcli/settings_flags.go`, `operatorcli/config_cmd.go`, `cmd/configdoc/` | Active | One typed `settings.Config` (`Default()`, `Validate()`, `Resolve()`) is resolved by `host` and `install-existing` from defaults, each `--config` file, then `SDO_<SECTION>_<KEY>` environment; the installer renders it as the `sdo-config` ConfigMap mounted at `/etc/sdo/config.yaml` in the operate and controller Jobs, which refuse to start without it, and its hash is part of the install fingerprint, so re-running `install-existing` with a changed configuration replaces the controller (no hot reload). No knob has a CLI flag: the parsers of `host`, `install-existing`, `operate` and `controller` take identity and wiring only, and no policy value crosses a Job's argv. The controller parent records the file as `.sdo-runtime/config.yaml`; its compiled child reads that record through `ControllerConfig.settings_path` (the launch config is wiring: namespaces, images, PVC, commits, paths), `--evaluate-once` reads it through `--settings`, and every `runtime.NewController` caller takes its timing and policy from `settings.Default()` or `settings.Read` (`ControllerConfig.WithSettings`). Worker Jobs always receive the agent section (`SDO_AGENT_PROVIDER`, the model variables, `SDO_AGENT_EFFORT`, `SDO_LIFECYCLE_TIMEOUT_SECONDS`, `SDO_MEMORY_CHECK_TIMEOUT_SECONDS`). Generated reference: `docs/config.md`; drift fails `check_errors.sh`. It carries timing and policy only; app memory still decides what counts as broken. |
 | Composition root | `contracts/settings/components.go`, `runtime/composition*.go`, `runtime/incident_sources.go`, `runtime/playbook_catalog.go`, `runtime/responder_findings.go` | Active | `Compose` builds the incident source, stage list, playbook catalog, responder view and every responder loop from validated settings; AST ratchets keep the selecting settings out of every other runtime file and every main-module package, and keep mode decisions off request shape; mode-matrix tests run every supported combination through the same wiring. |
+| Incident notifications | `runtime/incident_notifications.go`, `notify/` (types and queue), `notify/sinks/` (webhook, Kubernetes Events), `notify/internal/notifyio` | Active; Events on, webhook when `notify.webhook_url` is set | The controller emits one typed `notify.Event` per incident transition a person on call must hear about (opened, alert joined, late page, closed); the composition root injects the transports (`RuntimeOptions.Notifiers`), so `runtime` links none. Delivery runs on the queue's goroutines with retries and backoff and never blocks detection; failures are logged and counted. See [Incident notifications](#incident-notifications). |
 | External incident admission | `runtime/external_incident.go`, `runtime/page.go`, `internal/lifecycleio/external_incident.go` | Active; external mode, and pages in detector mode | Generic namespace alerts use durable dispatch; external-mode completion has no detector health assertion. In detector mode the inbox is a page: it opens or joins an incident that is Recovered only after the responder returned. The benchmark owns alert timing (including the eval's fallback page) and oracle grading. |
 | Public lifecycle | `sdo/operator/operatorcli/`, `lifecycle/`, `deployment/`, `artifacts/` | Active | Go host and in-cluster operate coordinate sequential role-owned proposals with trusted deployment and health evidence. |
 | Lifecycle decisions | `sdo/operator/lifecycle/`, `artifacts/`, `deployment/` | Active | Source receipt binds the candidate tree, observed immutable images, the `DeploymentSource`, and the render and environment digests of what it rendered; architecture cites the broker-accepted source commit. The deployment is the accepted tree's files; the optional override `.sdo/deployment/plan.yaml` (source and image declarations only) is committed by a human or the deployer, never written by Go. `Broker.AcceptedSourceEvidence` returns the newest deployment's evidence with the override read from the accepted HEAD tree, and broker source evidence (`<broker workspace>/source-evidence/`, not `.sdo/`) keeps digests only; records from before deployment sources, or that still carry a plan, fail with a reinstall message. Restart re-verification re-renders the source and reports a digest mismatch as a renderer change, not drift. The controller and the `--evaluate-once` probe read the deployment source from the override of the tree they are given, else derive it from its files (accepted checkout or candidate root); the install adapter passes the controller no source flag. |

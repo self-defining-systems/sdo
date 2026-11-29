@@ -26,6 +26,7 @@ import (
 	"sdo.dev/operator/internal/programread"
 	"sdo.dev/operator/memory/observation"
 	"sdo.dev/operator/memoryhost"
+	"sdo.dev/operator/notify"
 	"sdo.dev/operator/runtime/sim"
 	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/sdk/sdktest"
@@ -478,6 +479,7 @@ func (h *harness) runController(ctx context.Context) {
 			Programs: remote.Programs, InformerSync: fastSyncPolicy(), InformerResync: 10 * time.Minute,
 			Wired: func(c *Controller) {
 				c.SetLifecycleSink(tapSink{h, inc})
+				c.SetNotifier(tapNotifier{h, inc}, harnessControlNamespace+"/"+controllerStateConfigMap)
 				h.mu.Lock()
 				defer h.mu.Unlock()
 				h.ctl = c
@@ -638,6 +640,19 @@ func (s tapSink) RecordLifecycle(e *pb.LifecycleEvent) error {
 		s.h.kill(s.inc, "incident opened")
 	}
 	return err
+}
+
+// tapNotifier records the incident notifications of a live incarnation.
+type tapNotifier struct {
+	h   *harness
+	inc *incarnation
+}
+
+func (s tapNotifier) Notify(event notify.Event) {
+	if s.inc.dead.Load() {
+		return // a dead process sends nothing
+	}
+	s.h.rec.Notify(event)
 }
 
 // lineLog keeps the controller's stdout and stderr lines.

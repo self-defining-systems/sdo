@@ -205,3 +205,35 @@ func TestRepositoryClaimIsBoundToTheVolumeNodeWhenOneIsGiven(t *testing.T) {
 		t.Fatalf("selected-node = %q, want node-7 (a node-local volume must sit with the lane's other claims)", got)
 	}
 }
+
+// The controller reads the webhook token from the credentials Secret it
+// mounts; a token file anywhere else would never exist in the Pod.
+func TestWebhookTokenFileMustNameACredentialsSecretKey(t *testing.T) {
+	webhook := func(token string) Config {
+		return settingsConfig(t, func(c *settings.Config) {
+			c.Notify.WebhookURL, c.Notify.WebhookTokenFile = "http://alert-inbox.alerts.svc.cluster.local/", token
+		})
+	}
+	if _, err := Resources(webhook(CredentialsDir + "/NOTIFY_WEBHOOK_TOKEN")); err != nil {
+		t.Fatalf("a credentials key must be accepted: %v", err)
+	}
+	if _, err := Resources(webhook("")); err != nil {
+		t.Fatalf("a webhook without a token must be accepted: %v", err)
+	}
+	for _, bad := range []string{"/etc/token", CredentialsDir + "/", CredentialsDir + "/nested/key"} {
+		if _, err := Resources(webhook(bad)); err == nil || !strings.Contains(err.Error(), "notify.webhook_token_file") {
+			t.Errorf("token file %q: want a refusal naming notify.webhook_token_file, got %v", bad, err)
+		}
+	}
+	plan, err := Resources(webhook(CredentialsDir + "/NOTIFY_WEBHOOK_TOKEN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mounted := false
+	for _, mount := range plan.Job.Spec.Template.Spec.Containers[0].VolumeMounts {
+		mounted = mounted || (mount.Name == "credentials" && mount.MountPath == CredentialsDir && mount.ReadOnly)
+	}
+	if !mounted || !strings.Contains(plan.Settings.Data[SettingsFileName], "webhook_url: http://alert-inbox.alerts.svc.cluster.local/") {
+		t.Fatalf("the controller must mount the credentials Secret and carry the webhook in sdo-config: mounted=%v\n%s", mounted, plan.Settings.Data[SettingsFileName])
+	}
+}
