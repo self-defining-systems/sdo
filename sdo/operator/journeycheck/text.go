@@ -49,7 +49,7 @@ func (r Report) Text() string {
 		line := get(id)
 		if result.Status == Red {
 			line.failures = append(line.failures, item+": "+strings.ReplaceAll(result.Detail, "\n", " "))
-		} else if result.Item == ItemPasses {
+		} else if result.Item == ItemPasses || result.Item == ItemSoak {
 			line.passed = true
 		}
 	}

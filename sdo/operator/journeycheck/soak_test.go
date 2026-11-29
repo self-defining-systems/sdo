@@ -152,3 +152,92 @@ func TestSoakCalibratesTheLatencyBoundsTheAuthorLeftOut(t *testing.T) {
 		t.Fatalf("calibrated = %v, want simulate at 3x its slowest 2.74s", bounds)
 	}
 }
+
+// rateLimitedWindows is a healthy run in which the application refused one
+// probe's request with HTTP 429 at its scheduled cadence: the probe then waits
+// before it sends to that target again, so every other probe of the target
+// records samples it did not send.
+func rateLimitedWindows() map[string]traffic.Window {
+	began := time.Date(2026, 11, 29, 18, 0, 0, 0, time.UTC)
+	at := func(i int) time.Time { return began.Add(time.Duration(i) * 20 * time.Second) }
+	limited := traffic.Sample{Outcome: traffic.OutcomeInvalid, Status: 429, Defect: traffic.DefectRateLimited, Step: "test-hook",
+		Request: "POST /api/hooks/7/test", Error: `rate_limited: step "test-hook" was refused with HTTP 429; the probe waits 1m0s`}
+	paused := traffic.Sample{Outcome: traffic.OutcomeInvalid, Defect: traffic.DefectRateLimited, Step: "list",
+		Request: "GET /api/items", Error: "rate_limited: not sent; the application asked the probe to wait (HTTP 429)"}
+	ok := traffic.Sample{Outcome: traffic.OutcomeOK}
+	series := func(samples ...traffic.Sample) []traffic.Sample {
+		for i := range samples {
+			samples[i].At, samples[i].Iteration = at(i), uint64(i+1)
+		}
+		return samples
+	}
+	window := traffic.Window{Workload: traffic.Workload{Name: "probe-call", Purpose: traffic.PurposeHealthProbe}.WithDefaults(), Scenarios: []traffic.ScenarioObservations{
+		{Scenario: traffic.Descriptor{ID: "hooks"}, Qualified: true, Samples: series(ok, ok, limited, paused, ok, limited)},
+		{Scenario: traffic.Descriptor{ID: "items"}, Qualified: true, Samples: series(ok, ok, ok, paused, paused, ok)},
+	}}
+	return map[string]traffic.Window{"probe-call": window}
+}
+
+// A request the application rate-limits at the probes' cadence is red with
+// what to do about it, naming the step and request it refused, though a later
+// sample of the same scenario was only paused.
+func TestHealthyRunNamesTheRequestTheApplicationRateLimited(t *testing.T) {
+	got := map[string]Result{}
+	for _, r := range Soaked(rateLimitedWindows()) {
+		got[r.Subject] = r
+	}
+	hooks := got["probe-call/hooks"]
+	for _, want := range []string{"HTTP 429", "test-hook", "POST /api/hooks/7/test", "rate limit", "--cadence"} {
+		if hooks.Status != Red || !strings.Contains(hooks.Detail, want) {
+			t.Fatalf("hooks: want red naming %q: %+v", want, hooks)
+		}
+	}
+}
+
+// A probe that only waited out another probe's 429 is red too, but names the
+// probe to fix instead of its own unsent request.
+func TestHealthyRunBlamesAPausedProbeOnTheRateLimitedOne(t *testing.T) {
+	for _, r := range Soaked(rateLimitedWindows()) {
+		if r.Subject != "probe-call/items" {
+			continue
+		}
+		if r.Status != Red || !strings.Contains(r.Detail, "hooks") || !strings.Contains(r.Detail, "test-hook") || !strings.Contains(r.Detail, "not sent") {
+			t.Fatalf("items: want red blaming hooks/test-hook: %+v", r)
+		}
+		return
+	}
+	t.Fatal("no verdict for items")
+}
+
+// Failures that only begin after a while at the scheduled cadence and keep
+// coming are what a request-rate or quota limit looks like even without a 429:
+// the verdict says so.
+func TestHealthyRunSaysFailuresThatGrowAtTheCadenceLookLikeALimit(t *testing.T) {
+	began := time.Date(2026, 11, 29, 18, 0, 0, 0, time.UTC)
+	var samples []traffic.Sample
+	for i := range 10 {
+		s := traffic.Sample{At: began.Add(time.Duration(i) * 12 * time.Second), Iteration: uint64(i + 1), Outcome: traffic.OutcomeOK}
+		if i >= 6 {
+			s = traffic.Sample{At: s.At, Iteration: s.Iteration, Outcome: traffic.OutcomeError, Status: 403, Step: "create", Request: "POST /api/items", Error: "HTTP 403"}
+		}
+		samples = append(samples, s)
+	}
+	window := traffic.Window{Workload: traffic.Workload{Name: "probe-call"}.WithDefaults(), Scenarios: []traffic.ScenarioObservations{
+		{Scenario: traffic.Descriptor{ID: "items"}, Qualified: true, Samples: samples}}}
+	got := Soaked(map[string]traffic.Window{"probe-call": window})
+	if len(got) != 1 || got[0].Status != Red || !strings.Contains(got[0].Detail, "limit") {
+		t.Fatalf("want a red that names a rate or quota limit: %+v", got)
+	}
+	// Failures spread over the whole run are not called a limit.
+	for i := range samples {
+		if i%3 == 0 {
+			samples[i].Outcome = traffic.OutcomeError
+		} else {
+			samples[i].Outcome = traffic.OutcomeOK
+		}
+	}
+	window.Scenarios[0].Samples = samples
+	if got := Soaked(map[string]traffic.Window{"probe-call": window}); len(got) != 1 || strings.Contains(got[0].Detail, "limit") {
+		t.Fatalf("spread failures are not a limit: %+v", got)
+	}
+}

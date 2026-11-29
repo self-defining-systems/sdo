@@ -51,6 +51,29 @@ func Run(ctx context.Context, catalog traffic.Catalog, documents map[string][]by
 	check.Only, check.Alter, check.Once = options.Only, options.Alter, options.Once
 	check.Client, check.BaseURL, check.Passwords, check.Exec = prober.NewHTTPClient(), forwards.BaseURL, users, ssh
 	check.Progress, check.Wait = say, hostio.Pause
+	if options.Cadence {
+		// The schedule's budget and plan only; the run itself is the prober's.
+		check.Plan = true
+		report := journeycheck.Run(ctx, check)
+		report.Plan, report.Cadence = false, true
+		workloads := journeycheck.CadenceWorkloads(workloads, report)
+		if len(workloads) == 0 {
+			return json.NewEncoder(out).Encode(report)
+		}
+		say("waiting for the probe users")
+		journeycheck.ProvisionUsers(ctx, catalog, users, hostio.Pause)
+		say(fmt.Sprintf("running every probe on its schedule for %s", journeycheck.CadenceRun))
+		runCtx, stop := context.WithTimeout(ctx, journeycheck.CadenceRun)
+		defer stop()
+		p, err := prober.New(prober.Config{Namespace: options.Namespace, Catalog: catalog, Workloads: workloads, BaseURL: forwards.BaseURL, Passwords: users, Exec: ssh, Signer: users.SSHSigner})
+		if err != nil {
+			return err
+		}
+		// No early stop: a limit is reached only after enough requests.
+		p.Run(runCtx)
+		report.Results = append(report.Results, journeycheck.Soaked(p.Windows())...)
+		return json.NewEncoder(out).Encode(report)
+	}
 	report := journeycheck.Run(ctx, check)
 	if options.Soak > 0 {
 		workloads := journeycheck.SoakWorkloads(workloads, report)

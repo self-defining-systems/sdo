@@ -2,6 +2,7 @@ package journeycheck
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -56,10 +57,12 @@ func SoakWorkloads(workloads []traffic.Workload, report Report) []traffic.Worklo
 // with a failed sample, or that never qualified, is red.
 func Soaked(windows map[string]traffic.Window) []Result {
 	var out []Result
+	limiter := rateLimitedProbe(windows)
 	for name, window := range windows {
 		for _, o := range window.Scenarios {
 			id := o.Scenario.ID
 			failed, worst := 0, ""
+			var limited, paused, failures []traffic.Sample
 			// An unset bound is calibrated from the soak, not judged by the default.
 			budget := time.Duration(0)
 			if window.Workload.LatencyBoundAuthored(id) {
@@ -68,7 +71,14 @@ func Soaked(windows map[string]traffic.Window) []Result {
 			samples := slices.Concat(o.Samples, o.Confirming)
 			for _, s := range samples {
 				switch {
+				case s.Defect == traffic.DefectRateLimited && s.Status == http.StatusTooManyRequests:
+					limited = append(limited, s)
+					worst = describe(s)
+				case s.Defect == traffic.DefectRateLimited:
+					paused = append(paused, s)
+					worst = describe(s)
 				case s.Outcome != traffic.OutcomeOK:
+					failures = append(failures, s)
 					worst = describe(s)
 				case s.CleanupError != "":
 					worst = "cleanup: " + s.CleanupError
@@ -82,8 +92,12 @@ func Soaked(windows map[string]traffic.Window) []Result {
 			r := Result{ItemSoak, name + "/" + id, Green, fmt.Sprintf("%d samples, none failed", len(o.Samples))}
 			first, last, listed := markedSpan(o.Samples)
 			switch {
+			case len(limited) > 0:
+				r.Status, r.Detail = Red, fmt.Sprintf("%d of %d samples failed while healthy: %s; %s", failed, len(samples), describe(limited[len(limited)-1]), rateLimitAdvice(window.Workload, id))
+			case len(paused) > 0 && limiter != "":
+				r.Status, r.Detail = Red, fmt.Sprintf("%d of %d samples failed while healthy: %d not sent while the application rate-limited %s (HTTP 429), so every probe of that target waited; fix that probe and this one passes", failed, len(samples), len(paused), limiter)
 			case failed > 0:
-				r.Status, r.Detail = Red, fmt.Sprintf("%d of %d samples failed while healthy: %s", failed, len(samples), worst)
+				r.Status, r.Detail = Red, fmt.Sprintf("%d of %d samples failed while healthy: %s%s", failed, len(samples), worst, growing(samples, failures))
 			case !o.Qualified:
 				r.Status, r.Detail = Red, strings.TrimSpace("never qualified: too few usable samples in the run "+o.LastInvalid)
 			case listed && last-first > maxMarkedGrowth:
@@ -94,6 +108,62 @@ func Soaked(windows map[string]traffic.Window) []Result {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Subject < out[j].Subject })
 	return out
+}
+
+// rateLimitedProbe names the latest probe request the application refused
+// with HTTP 429 in the run, as "workload/scenario step S (REQUEST)"; "" when
+// none was.
+func rateLimitedProbe(windows map[string]traffic.Window) string {
+	var latest traffic.Sample
+	name := ""
+	for workload, window := range windows {
+		for _, o := range window.Scenarios {
+			for _, s := range slices.Concat(o.Samples, o.Confirming) {
+				if s.Defect == traffic.DefectRateLimited && s.Status == http.StatusTooManyRequests && (name == "" || s.At.After(latest.At)) {
+					latest, name = s, fmt.Sprintf("%s/%s step %s (%s)", workload, o.Scenario.ID, s.Step, s.Request)
+				}
+			}
+		}
+	}
+	return name
+}
+
+// rateLimitAdvice is what to do about a request the application refused with
+// HTTP 429 at the probes' scheduled cadence.
+func rateLimitAdvice(workload traffic.Workload, scenario string) string {
+	return fmt.Sprintf("the application's rate limit refused this request at the probes' cadence (every %s), and while it waits every probe of that target pauses: "+
+		"drop that request from the probe (admin, test and token endpoints are often limited per user per minute), "+
+		"or sample it less often, then run `onboarding journeys --cadence` again", workload.ScenarioArrival(scenario).Round(time.Second))
+}
+
+// growing explains failures that began only after the first half of the run
+// at the scheduled cadence and kept coming, as a request-rate or quota limit
+// does; "" for failures spread over the run.
+func growing(samples, failures []traffic.Sample) string {
+	if len(failures) < 2 || len(samples) < 4 {
+		return ""
+	}
+	first, last := samples[0].At, samples[0].At
+	for _, s := range samples {
+		if s.At.Before(first) {
+			first = s.At
+		}
+		if s.At.After(last) {
+			last = s.At
+		}
+	}
+	middle := first.Add(last.Sub(first) / 2)
+	onset := failures[0].At
+	for _, s := range failures {
+		if !s.At.After(middle) {
+			return ""
+		}
+		if s.At.Before(onset) {
+			onset = s.At
+		}
+	}
+	return fmt.Sprintf("; failures began only %s into the run at the scheduled cadence and kept coming, as a request-rate or quota limit does: "+
+		"find the application's limit and keep the probe under it (fewer requests per iteration, a less limited request, or a longer sampleInterval)", onset.Sub(first).Round(time.Second))
 }
 
 // maxMarkedGrowth is how many more probe-marked records a users' list may show

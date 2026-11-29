@@ -13,7 +13,7 @@ the [worked example](references/example.md), [probe design](references/probe-des
 1. Read the manifests, README and API: how users enter, sign in and tell a result is correct. Try requests with curl.
 2. Run `sdo-operator onboarding init --repo DIR --namespace NS`; fill in routes, paths and exact assertions.
 3. Write one scenario at a time; run `onboarding journeys --only ID --quick` after each edit (one pass, every
-   request and answer). SDO runs the full checks after the session.
+   request and answer).
 4. Only if `init` found request counters: `onboarding check --metrics`
    ([example](../sdo-operations-map/references/request-metrics.md)).
 
@@ -94,6 +94,6 @@ Map evidence: `config`, `manifest`, `observed`. Use `config` for application sou
 
 ## Finish line
 
-Do not soak or run the full set: SDO runs both after you finish and sends one follow-up if a probe fails.
-As an ordinary user, check default lists show no probe records. With ten minutes left, remove edits still red and
-report uncovered journeys. Commit, run `onboarding journeys --plan`, fix rejections and commit again.
+Do not soak or run the full set; SDO does after you finish. Once probes pass, run `journeys --cadence` (2 min on
+the schedule, like the soak) and fix its reds, such as a rate limit. As an ordinary user, check default lists show no
+probe records. With ten minutes left, remove edits still red, report uncovered journeys, commit, run `journeys --plan`, fix rejections, commit.

@@ -201,3 +201,58 @@ func TestMemoryFlagErrorsAreOneShortLine(t *testing.T) {
 		t.Fatalf("an unknown command does not print the whole usage: %q", &errOut)
 	}
 }
+
+// The cadence run is what the installed soak sees first (the application's
+// rate limits), so an onboarding session runs it before it finishes; it runs
+// the whole schedule as installed, alone.
+func TestJourneysCadenceRunsInAnOnboardingSessionOverTheWholeSchedule(t *testing.T) {
+	t.Setenv("SDO_ACTOR", "health_judge")
+	t.Setenv("SDO_PHASE", "initial")
+	repo := t.TempDir()
+	var stderr bytes.Buffer
+	RunOnboarding(context.Background(), []string{"journeys", "--repo", repo, "--namespace", "example", "--cadence"}, io.Discard, &stderr)
+	if strings.Contains(stderr.String(), "after this session") || strings.Contains(stderr.String(), "--cadence ") {
+		t.Fatalf("--cadence is refused in a session: %q", &stderr)
+	}
+	for _, args := range [][]string{{"--only", "a"}, {"--plan"}, {"--alter"}, {"--soak", "1m"}, {"--quick", "--only", "a"}} {
+		_, err := onboardingJourneys(context.Background(), append([]string{"--repo", repo, "--namespace", "example", "--cadence"}, args...), io.Discard, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "--cadence runs") {
+			t.Errorf("%v: got %v", args, err)
+		}
+	}
+}
+
+// A session's --plan says when the probes changed since their last clean
+// cadence run, so the session runs it before it finishes; a clean run on the
+// same probes silences it, and any probe or workload edit brings it back.
+func TestJourneysPlanSaysWhenTheCadenceRunIsDue(t *testing.T) {
+	repo := journeysRepo(t)
+	diagnostics := filepath.Join(repo, ".sdo", "diagnostics")
+	if due := cadenceDue(repo, diagnostics); !strings.Contains(due, "--cadence") {
+		t.Fatalf("no clean cadence run yet: %q", due)
+	}
+	recordCadence(repo, diagnostics)
+	if due := cadenceDue(repo, diagnostics); due != "" {
+		t.Fatalf("a clean run on these probes: %q", due)
+	}
+	workload := filepath.Join(diagnostics, "traffic", "workloads", "probe-read.yaml")
+	data, err := os.ReadFile(workload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(workload, append(data, []byte("# faster\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if due := cadenceDue(repo, diagnostics); !strings.Contains(due, "--cadence") {
+		t.Fatalf("a workload edit makes the run due again: %q", due)
+	}
+
+	t.Setenv("SDO_ACTOR", "health_judge")
+	t.Setenv("SDO_PHASE", "initial")
+	t.Setenv("SDO_BASE_COMMIT", "HEAD")
+	var out bytes.Buffer
+	RunOnboarding(context.Background(), []string{"journeys", "--repo", repo, "--namespace", "example", "--plan", "--operator-root", operatorSourceRoot(t)}, &out, io.Discard)
+	if !strings.Contains(out.String(), "cadence: the probes changed") {
+		t.Fatalf("a session's plan names the due cadence run:\n%s", &out)
+	}
+}

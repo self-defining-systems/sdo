@@ -38,6 +38,7 @@ for core paths when their planned time is too long.
 |---|---|
 | `sdo-operator onboarding journeys --repo DIR --namespace NS --plan` | first, and after each map or workload edit (no cluster) |
 | `sdo-operator onboarding journeys --repo DIR --namespace NS --only ID --quick` | after each edit of one probe: one iteration, each request and answer printed |
+| `sdo-operator onboarding journeys --repo DIR --namespace NS --cadence` | once the probes pass, before you finish: every probe on its schedule for two minutes (rate limits) |
 | `--only ID`, with `--alter` for an altered-answers red | in the follow-up, to re-check a scenario SDO named red |
 | `sdo-operator onboarding check --metrics --repo DIR --namespace NS` | once, when a request counter is mapped |
 
