@@ -141,6 +141,9 @@ type Response struct {
 	Header      http.Header
 	Body        []byte
 	credentials State
+	// setup marks the answer to a setup step, whose ExactSet selects rather
+	// than judges (selectInSetup).
+	setup bool
 }
 
 // Verdict is an Endpoint's judgement of one response.

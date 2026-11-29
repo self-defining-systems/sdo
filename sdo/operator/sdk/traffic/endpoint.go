@@ -247,6 +247,9 @@ type HTTPEndpoint struct {
 	existing []existingAnswer
 	// jsonChecks are the exact-content checks of JSONEquals, ExactSet and Each.
 	jsonChecks []func(document any, state State) error
+	// setupSelections are the ExactSet checks as a setup step runs them
+	// (selectInSetup), by their index in jsonChecks.
+	setupSelections map[int]func(document any, state State) (any, error)
 	// cookies maps State keys to the response cookies SaveCookie stores.
 	cookies map[string]string
 	// basicUser and basicPassword are the WithBasicAuth templates.
@@ -371,8 +374,17 @@ func (e *HTTPEndpoint) JSONEquals(path string, want string) *HTTPEndpoint {
 // duplicates. field is the dotted path of each member's value inside an
 // array element ("" when the elements are the values). Each {key} in want is
 // filled from State. Use it when the probe owns the data, so the healthy set
-// is known exactly.
+// is known exactly. In a Setup step it selects instead of judging: it keeps
+// the wanted members of the array, drops the rest (a record a killed
+// iteration left behind), and the step's SaveJSON reads that selection; a
+// wanted member missing or answered more than once still fails.
 func (e *HTTPEndpoint) ExactSet(path string, field string, want ...string) *HTTPEndpoint {
+	if e.setupSelections == nil {
+		e.setupSelections = map[int]func(any, State) (any, error){}
+	}
+	e.setupSelections[len(e.jsonChecks)] = func(document any, state State) (any, error) {
+		return selectInSetup(document, state, path, field, want)
+	}
 	e.jsonChecks = append(e.jsonChecks, func(document any, state State) error {
 		members, err := jsonMembers(document, path, field)
 		if err != nil {
@@ -407,6 +419,88 @@ func (e *HTTPEndpoint) ExactSet(path string, field string, want ...string) *HTTP
 		return nil
 	})
 	return e
+}
+
+// selectInSetup is ExactSet in a setup step. Setup finds or creates the
+// scenario's fixtures and judges nothing, while the records around a shared
+// fixture are not the probe's alone: a record an iteration created and never
+// deleted because it was killed first, or another prober's record, can answer
+// the same search. So setup keeps exactly the wanted members of the array, in
+// order, and drops the others; the saves after it read that selection (a
+// SaveJSON of "0.id" names the wanted record, never a leftover sorted before
+// it). A wanted member that is missing or answered twice still fails: the
+// selection is never a guess.
+func selectInSetup(document any, state State, path string, field string, want []string) (any, error) {
+	value, found := jsonLookup(document, path)
+	array, isArray := value.([]any)
+	if !found || !isArray {
+		return nil, fmt.Errorf("%q is not an array", path)
+	}
+	wanted := map[string]int{}
+	for _, template := range want {
+		expected, err := fillState(template, state)
+		if err != nil {
+			return nil, err
+		}
+		wanted[expected]++
+	}
+	seen := map[string]int{}
+	selected := make([]any, 0, len(want))
+	for _, element := range array {
+		member, scalar := jsonScalar(lookupOrNil(element, field))
+		if !scalar || wanted[member] == 0 {
+			continue
+		}
+		seen[member]++
+		selected = append(selected, element)
+	}
+	var missing, repeated []string
+	for member, count := range wanted {
+		switch {
+		case seen[member] < count:
+			missing = append(missing, member)
+		case seen[member] > count:
+			repeated = append(repeated, member)
+		}
+	}
+	sort.Strings(missing)
+	sort.Strings(repeated)
+	if len(missing) > 0 || len(repeated) > 0 {
+		return nil, fmt.Errorf("%q does not hold each wanted member once: missing %s, answered more than once %s", path, bounded(fmt.Sprint(missing)), bounded(fmt.Sprint(repeated)))
+	}
+	return replaceAt(document, path, selected), nil
+}
+
+func lookupOrNil(element any, field string) any {
+	value, _ := jsonLookup(element, field)
+	return value
+}
+
+// replaceAt returns document with the value at dotted path replaced; the
+// document itself is not changed.
+func replaceAt(document any, path string, value any) any {
+	if path == "" {
+		return value
+	}
+	head, rest, _ := strings.Cut(path, ".")
+	switch node := document.(type) {
+	case map[string]any:
+		copied := make(map[string]any, len(node))
+		for key, child := range node {
+			copied[key] = child
+		}
+		copied[head] = replaceAt(node[head], rest, value)
+		return copied
+	case []any:
+		index, err := strconv.Atoi(head)
+		if err != nil || index < 0 || index >= len(node) {
+			return document
+		}
+		copied := append([]any(nil), node...)
+		copied[index] = replaceAt(node[index], rest, value)
+		return copied
+	}
+	return document
 }
 
 // Each requires the JSON array at dotted path ("" for the whole body) to be
@@ -738,7 +832,15 @@ func (e *HTTPEndpoint) Check(response Response, state State) Verdict {
 	if err := json.Unmarshal(response.Body, &document); err != nil {
 		return Fail("HTTP %d body is not JSON: %s", response.Status, bodyExcerpt(response.Body, response.Status))
 	}
-	for _, check := range e.jsonChecks {
+	for index, check := range e.jsonChecks {
+		if selection := e.setupSelections[index]; response.setup && selection != nil {
+			selected, err := selection(document, state)
+			if err != nil {
+				return Fail("HTTP %d body: %v", response.Status, err)
+			}
+			document = selected
+			continue
+		}
 		if err := check(document, state); err != nil {
 			return Fail("HTTP %d body: %v", response.Status, err)
 		}
