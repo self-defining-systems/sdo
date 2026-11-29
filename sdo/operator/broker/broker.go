@@ -130,6 +130,12 @@ type Broker struct {
 	// decoded against by the shared check. Unset, only the structural decode runs.
 	PlanCatalogs planfile.Catalogs
 
+	// ProposalCheckoutExclusions are repository-rooted, gitignore-style patterns under .sdo/ of files a responder's
+	// incident checkout (ProposalPhase) leaves out of its working tree; a pattern starting with "!" keeps what an
+	// earlier one left out. The files stay in the checkout's commits and index (git sparse checkout), so publication
+	// treats them as untouched, never deleted. Empty keeps the full checkout.
+	ProposalCheckoutExclusions []string
+
 	// Renderers is the renderer catalog the shared check renders the committed
 	// deployment source through to derive the manifest inventory. Unset, the
 	// check reads the arch.md section.
@@ -295,6 +301,11 @@ func (b *Broker) createProposal(ctx context.Context, incidentID string, phase Ph
 		if err := cloneGit(ctx, b.target, checkout, "--no-checkout"); err != nil {
 			return err
 		}
+		if phase == ProposalPhase {
+			if err := sparseCheckout(ctx, checkout, b.ProposalCheckoutExclusions); err != nil {
+				return err
+			}
+		}
 		if _, err := runGit(ctx, checkout, "checkout", "--quiet", "--detach", base); err != nil {
 			return err
 		}
@@ -317,6 +328,28 @@ func (b *Broker) createProposal(ctx context.Context, incidentID string, phase Ph
 		return os.WriteFile(filepath.Join(parent, "proposal.json"), data, 0o600)
 	})
 	return proposal, err
+}
+
+// sparseCheckout leaves the excluded memory files out of a fresh clone's working tree before its first checkout.
+func sparseCheckout(ctx context.Context, checkout string, exclusions []string) error {
+	if len(exclusions) == 0 {
+		return nil
+	}
+	patterns := []string{"/*"}
+	for _, exclusion := range exclusions {
+		keep := strings.HasPrefix(exclusion, "!")
+		path := strings.TrimPrefix(exclusion, "!")
+		if !layout.IsMemoryPath(path) || path == layout.Dir || strings.Contains(path, "..") {
+			return fmt.Errorf("checkout exclusion %q is not below %s/", exclusion, layout.Dir)
+		}
+		if keep {
+			patterns = append(patterns, "/"+path)
+		} else {
+			patterns = append(patterns, "!/"+path)
+		}
+	}
+	_, err := runGit(ctx, checkout, append([]string{"sparse-checkout", "set", "--no-cone", "--"}, patterns...)...)
+	return err
 }
 
 func (b *Broker) Publish(ctx context.Context, incidentID string, actor Actor, phase Phase) (Receipt, error) {

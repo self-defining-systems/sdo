@@ -1,10 +1,15 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"k8s.io/apimachinery/pkg/types"
+	"os"
+	"path/filepath"
+	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/runtime/internal/lifecycleio"
 	"sort"
 	"strings"
@@ -143,6 +148,40 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 	l.menuEntries.advertise(entries)
 	response.Menu = proto.Clone(menu).(*contracts.MitigationMenu)
 	response.Summary = fmt.Sprintf("%d mitigation options; apply several independent options in one call; overlapping object write sets are refused before writes", len(menu.Options))
+	if request.ProgramID == "" {
+		response.Playbooks = l.playbookCatalog().Listing(l.Programs, l.playbookDescription)
+	}
+	if len(response.Playbooks) > 0 {
+		response.Summary += fmt.Sprintf("; %d playbooks listed by name, unranked: diagnose the ones that fit what you observe", len(response.Playbooks))
+	}
+}
+
+// playbookCatalog is the loop's playbook catalog; a loop built without one uses the learned catalog.
+func (l *ResponderLoop) playbookCatalog() PlaybookCatalog {
+	if l.Playbooks == nil {
+		return learnedPlaybookCatalog{}
+	}
+	return l.Playbooks
+}
+
+// playbookDescription is a playbook's own one-line description, read from its README in the responder's checkout;
+// empty when the checkout has none.
+func (l *ResponderLoop) playbookDescription(id string) string {
+	readme, err := layout.PlaybookPath(id)
+	checkout := cmp.Or(l.WorkingProgramRoot, l.readCheckout)
+	if err != nil || checkout == "" {
+		return ""
+	}
+	file, err := os.Open(filepath.Join(checkout, filepath.FromSlash(readme)))
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, layout.MaxArtifactBytes))
+	if err != nil {
+		return ""
+	}
+	return layout.PlaybookDescription(data)
 }
 
 // Invoke the ordinary plan executor, under its existing credentials. Selection

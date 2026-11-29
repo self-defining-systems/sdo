@@ -315,6 +315,9 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if selectedCodePath.Selection.Coverage == "none" {
 		options.Programs = nil
 	}
+	// Every program registry the response uses goes through the playbook catalog, at each place it is built or swapped.
+	playbooks := Compose(policy).Playbooks
+	options.Programs = playbooks.Programs(options.Programs)
 	if externalQuiet {
 		detectors = nil
 	}
@@ -353,7 +356,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			return err
 		}
 		hostio.SetRecovery(hostManager, hostio.LaunchConfig{Namespace: *namespace, ProtectedNamespace: hostProtectedNamespace(*controlNamespace, *namespace), DisableSyntheticTraffic: !syntheticTraffic, ProbeIdentitySeed: hostio.ProbeIdentitySeedPath(*repositoryMountPath), Binary: *memoryHostBinary, Digest: *memoryHostDigest, Commit: launchConfig.GetControllerRevision(), MemoryBytes: 512 << 20, Output: stderr})
-		detectors, options.Programs, initialTelemetrySources = remote.Detectors, remote.Programs, remote.TelemetrySources
+		detectors, options.Programs, initialTelemetrySources = remote.Detectors, playbooks.Programs(remote.Programs), remote.TelemetrySources
 		if externalQuiet {
 			detectors = nil
 		}
@@ -363,6 +366,9 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	}
 	if options.NativeBroker != nil {
 		options.NativeBroker.FrozenMemory = frozenMemory
+		if options.NativeBroker.Repository != nil {
+			options.NativeBroker.Repository.ProposalCheckoutExclusions = playbooks.CheckoutExclusions()
+		}
 	}
 	if options.NativeBroker != nil && forceReflection {
 		options.NativeBroker.ForceReflection = true
@@ -707,6 +713,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 				loop.Traffic = proberAPI
 			}
 			loop.WorkingProgramRoot = request.RepositoryWorktree
+			loop.Playbooks = playbooks
 			if policy.Response.ExternalClues && request.ExternalMessage != "" {
 				loop.Detectors, loop.ExternalClues = detectors, true
 			}
@@ -814,6 +821,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			AcceptedRepository: resolvedRoot,
 			OnUsageProblem:     func(err error) { fmt.Fprintln(stderr, "responder usage dropped:", err) },
 			CoverageProvider:   selectedCodePath.Coverage,
+			Playbooks:          playbooks,
 			APIProxyImage:      apiProxyImage,
 			Recording:          policy.Agent.Recording,
 			Investigators:      investigatorRegistry(policy.Response.Investigators, time.Duration(policy.Response.InvestigatorDelay)),
@@ -1004,7 +1012,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 				return err
 			}
 			memoryCatalogMu.Lock()
-			detectors, options.Programs, snapshotProvider, metricsObserver = remote.Detectors, remote.Programs, next, nextMetrics
+			detectors, options.Programs, snapshotProvider, metricsObserver = remote.Detectors, playbooks.Programs(remote.Programs), next, nextMetrics
 			memoryCatalogMu.Unlock()
 			_ = json.NewEncoder(stdout).Encode(map[string]any{"memory_host_activation": candidate.commit, "binary_digest": candidate.digest, "activation_latency_ms": clock.Now().Sub(candidate.started).Milliseconds(), "controller_revision": launchConfig.GetControllerRevision()})
 			hostio.SetRecovery(hostManager, hostio.LaunchConfig{Namespace: *namespace, ProtectedNamespace: hostProtectedNamespace(*controlNamespace, *namespace), DisableSyntheticTraffic: !syntheticTraffic, ProbeIdentitySeed: hostio.ProbeIdentitySeedPath(*repositoryMountPath), Binary: candidate.binary, Digest: candidate.digest, Commit: candidate.commit, MemoryBytes: 512 << 20, Output: stderr})

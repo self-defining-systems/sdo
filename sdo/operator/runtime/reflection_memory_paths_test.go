@@ -148,7 +148,7 @@ func TestIncidentTaskAcceptsPriorProseNamingMemoryPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := &contracts.OperationalMemorySnapshot{AcceptedCommit: syntheticPathsBase}
-	task, _, err := encodeIncidentAgentTask(request, registry, agentID, snapshot)
+	task, _, err := encodeIncidentAgentTask(request, registry, agentID, nil, snapshot)
 	if err != nil {
 		t.Fatalf("encode incident task: %v", err)
 	}
@@ -157,7 +157,7 @@ func TestIncidentTaskAcceptsPriorProseNamingMemoryPaths(t *testing.T) {
 		t.Fatalf("incident task does not carry the logical reference: %s", text)
 	}
 	leaking := &contracts.OperationalMemorySnapshot{AcceptedCommit: syntheticPathsBase, ArchitectureMarkdown: "see .sdo/architecture/map.yaml"}
-	if _, _, err := encodeIncidentAgentTask(request, registry, agentID, leaking); err == nil {
+	if _, _, err := encodeIncidentAgentTask(request, registry, agentID, nil, leaking); err == nil {
 		t.Fatal("incident task accepted a memory snapshot that names a physical path")
 	}
 }

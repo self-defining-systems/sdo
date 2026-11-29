@@ -66,6 +66,10 @@ type PlaybookCatalog interface {
 	AgentRequest(*contracts.IncidentRequest)
 	// AgentTool removes learned-playbook evidence from a tool response the agent reads.
 	AgentTool(ToolResponse) ToolResponse
+	// Listing is the complete playbook list sdo menu shows, given the response's registry and each playbook's own
+	// description: every playbook, sorted by name, unranked. Nil when the menu's options, bound from the incident's
+	// findings, are the list.
+	Listing(registry program.ProgramRegistry, describe func(id string) string) []PlaybookListing
 }
 
 // FindingsProvider decides which of SDO's detector findings reach the agent.
@@ -98,26 +102,21 @@ func newResponderView(components settings.Components, catalog PlaybookCatalog) R
 	return ResponderView{Findings: newFindingsProvider(components), Playbooks: catalog}
 }
 
-// newPlaybookCatalog is replaced by the catalog implementations (playbook_catalog.go).
-func newPlaybookCatalog(settings.Components) PlaybookCatalog { return learnedPlaybookCatalog{} }
+// newPlaybookCatalog is the catalog the selection makes (implementations in playbook_catalog.go): none with
+// response.playbooks none; with learned playbooks, the unranked complete listing for paged incidents, which carry no
+// findings to rank playbooks by, and the finding-ranked learned catalog otherwise.
+func newPlaybookCatalog(components settings.Components) PlaybookCatalog {
+	switch {
+	case !components.LearnedPlaybooks:
+		return noPlaybookCatalog{}
+	case components.Incidents == settings.IncidentsPaged:
+		return listedPlaybookCatalog{}
+	}
+	return learnedPlaybookCatalog{}
+}
 
 // newFindingsProvider is replaced by the findings implementations (responder_findings.go).
 func newFindingsProvider(settings.Components) FindingsProvider { return shownFindings{} }
-
-// learnedPlaybookCatalog passes accepted memory through unchanged.
-type learnedPlaybookCatalog struct{}
-
-func (learnedPlaybookCatalog) Programs(accepted program.ProgramRegistry) program.ProgramRegistry {
-	return accepted
-}
-func (learnedPlaybookCatalog) Snapshot(accepted *contracts.OperationalMemorySnapshot) *contracts.OperationalMemorySnapshot {
-	return accepted
-}
-func (learnedPlaybookCatalog) CheckoutExclusions() []string            { return nil }
-func (learnedPlaybookCatalog) AgentRequest(*contracts.IncidentRequest) {}
-func (learnedPlaybookCatalog) AgentTool(response ToolResponse) ToolResponse {
-	return response
-}
 
 // shownFindings passes findings through unchanged.
 type shownFindings struct{}

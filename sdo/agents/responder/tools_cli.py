@@ -575,7 +575,9 @@ def _print_response(response: dict[str, Any], *, full_json: bool) -> None:
         print(cap_text(text, budget_for("tool_stdout." + str(response["command"])) - 1))
         return
     text = json.dumps(response, ensure_ascii=False, sort_keys=True) if full_json else render_summary(output)
-    limit = budget_for("tool_stdout." + str(response["command"]))
+    # A complete playbook listing is the agent's whole choice of playbooks; it gets the reply budget, not the menu's.
+    budget = "tool_stdout.playbook_listing" if output.get("playbooks") else "tool_stdout." + str(response["command"])
+    limit = budget_for(budget)
     print(cap_text(text, limit - 1, json_output=full_json))
 
 

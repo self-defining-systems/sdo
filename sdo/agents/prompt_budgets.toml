@@ -172,6 +172,10 @@ reason = "sdo map prints at most 30 component and 30 operation lines of about 10
 max_chars = 1800
 reason = "Lists copy-pasteable commands (up to ten for menu, three fix commands for diagnose) instead of hash identifiers; sized for those lines plus bounded controller/client errors."
 
+[tool_stdout.playbook_listing]
+max_chars = 8192
+reason = "sdo menu for an incident with no findings to rank playbooks by lists every learned playbook, one line each with its own description and fix command, unranked and never cut by the summary; the reply byte budget (MAX_TOOL_REPLY_BYTES) bounds it, beyond which cap_text saves the full text to a context file."
+
 [tool_stdout.mitigate]
 max_chars = 2048
 reason = "User decisions 130/134 require action/incident progress, the full-report path and generated schema within a 2 KiB emitted UTF-8 cap, including JSON framing; separately tested at the CLI boundary."

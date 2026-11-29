@@ -24,7 +24,10 @@ func incidentResultToProto(result IncidentResult) (*contracts.IncidentResult, er
 // encodeIncidentAgentTask builds the validated AgentTask for one incident. The
 // task type is whatever the selected agent's registration declares for the
 // incident request message.
-func encodeIncidentAgentTask(request IncidentRequest, registry *worker_registry.Registry, agentID string, snapshots ...*contracts.OperationalMemorySnapshot) (*contracts.AgentTask, []byte, error) {
+//
+// agentView edits the agent-facing proto copy of the request (nil leaves it as the controller built it); the
+// controller's own request is never edited.
+func encodeIncidentAgentTask(request IncidentRequest, registry *worker_registry.Registry, agentID string, agentView func(*contracts.IncidentRequest), snapshots ...*contracts.OperationalMemorySnapshot) (*contracts.AgentTask, []byte, error) {
 	typedRequest, err := incidentRequestToProto(request)
 	if err != nil {
 		return nil, nil, err
@@ -47,6 +50,9 @@ func encodeIncidentAgentTask(request IncidentRequest, registry *worker_registry.
 			typedRequest.MemorySnapshot = proto.Clone(snapshots[0]).(*contracts.OperationalMemorySnapshot)
 			typedRequest.MemorySnapshot.Detectors = nil
 		}
+	}
+	if agentView != nil {
+		agentView(typedRequest)
 	}
 	taskType, err := registry.TaskType(agentID, typedRequest)
 	if err != nil {

@@ -34,6 +34,9 @@ type KubernetesJobDispatcher struct {
 	OnUsageProblem func(error)
 
 	CoverageProvider CoverageProvider
+	// Playbooks is the playbook catalog the agent task's memory snapshot and fields go through; nil is the learned
+	// catalog.
+	Playbooks PlaybookCatalog
 
 	Standby *worker_registry.StandbyPool
 	// AcceptedRepository is the durable broker-owned checkout used for trust.
@@ -160,14 +163,21 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 		if snapshot, err = d.withEarlierAttempts(ctx, snapshot, request); err != nil {
 			return IncidentRequest{}, err
 		}
-		snapshots = append(snapshots, snapshot)
+		snapshots = append(snapshots, d.playbooks().Snapshot(snapshot))
 	}
-	_, payload, err := encodeIncidentAgentTask(request, d.Registry, d.AgentID, snapshots...)
+	_, payload, err := encodeIncidentAgentTask(request, d.Registry, d.AgentID, d.playbooks().AgentRequest, snapshots...)
 	if err != nil {
 		return IncidentRequest{}, fmt.Errorf("%w: %w", ErrDispatchPermanent, err)
 	}
 	request.PreparedAgentTask = string(payload)
 	return request, nil
+}
+
+func (d KubernetesJobDispatcher) playbooks() PlaybookCatalog {
+	if d.Playbooks == nil {
+		return learnedPlaybookCatalog{}
+	}
+	return d.Playbooks
 }
 
 // prepareDispatch snapshots diagnosis and its coverage together; the factory

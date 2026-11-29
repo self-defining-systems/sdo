@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"sdo.dev/operator/provenance"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -188,6 +189,8 @@ type ToolResponse struct {
 	Healthy                     bool                    `json:"healthy"`
 	Unresolved                  bool                    `json:"unresolved"`
 	Trust                       map[string]ProgramTrust `json:"trust,omitempty"`
+	// Playbooks is the playbook catalog's complete, unranked listing on sdo menu; empty when the options are the list.
+	Playbooks []PlaybookListing `json:"playbooks,omitempty"`
 }
 
 type ToolCall struct {
@@ -243,6 +246,10 @@ type ResponderLoop struct {
 	dataWorkloads       dataHolders
 	dataWorkloadsRead   bool
 	applicationBindings map[string][]recoveryBinding
+	// Playbooks is the playbook catalog sdo menu lists through; nil is the learned catalog.
+	Playbooks PlaybookCatalog
+	// readCheckout is the WorkingProgramRoot of the loop a concurrent read copies, for reading playbook files only.
+	readCheckout string
 	// WorkingProgramRoot is set by the production loop factory to the mounted
 	// proposal checkout. Embedders with an in-memory registry may leave it empty.
 	WorkingProgramRoot string
@@ -671,6 +678,14 @@ func (l *ResponderLoop) Handle(ctx context.Context, request ToolRequest) (respon
 	if l.Request.ExternalMessage != "" && (request.Command == "check" || request.Command == "verify" || request.Command == "detect" && !l.ExternalClues) {
 		response.VerificationStatus = VerificationAwaitingResponderCompletion
 		response.Summary = "External incident: detectors are disabled. Investigate with live reads and return your completed result when done."
+		if request.Command == "verify" {
+			runs, err := l.appliedPlaybookDiagnoses(ctx)
+			if err != nil {
+				response.Error = "diagnose the applied playbooks: " + err.Error()
+			}
+			response.ProgramRuns = runs
+			response.Summary += appliedPlaybookSummary(runs)
+		}
 		return response
 	}
 	if l.Request.MaxResponseLoops > 0 {
@@ -1374,6 +1389,57 @@ func (l *ResponderLoop) recoveryWithdrawn() string {
 	}
 	reason, _ := l.MutationGate.Withdrawn()
 	return reason
+}
+
+// appliedPlaybookDiagnoses re-runs on a fresh view the Diagnose of every playbook the agent applied this incident,
+// with the bindings it applied (rolled back applications excluded), and returns the verdicts: what an incident with no
+// detector has to verify against. The caller holds the loop's locks.
+func (l *ResponderLoop) appliedPlaybookDiagnoses(ctx context.Context) ([]ProgramRun, error) {
+	var applied []recoveryBinding
+	seen := map[string]bool{}
+	for _, entry := range l.applicationsLog {
+		if entry.RolledBack {
+			continue
+		}
+		for _, binding := range l.applicationBindings[entry.ID] {
+			if key := matchedViewKey(binding.ProgramID, binding.Bindings); !seen[key] {
+				seen[key] = true
+				applied = append(applied, binding)
+			}
+		}
+	}
+	if len(applied) == 0 || l.Programs == nil {
+		return nil, nil
+	}
+	view, err := l.snapshotView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var runs []ProgramRun
+	for _, binding := range applied {
+		diagnoser, ok := l.Programs.Diagnoser(binding.ProgramID)
+		if !ok {
+			continue
+		}
+		started := l.clock()
+		verdict := program.RunDiagnose(ctx, diagnoser, view, binding.Bindings, l.deadline())
+		runs = append(runs, ProgramRun{ProgramID: binding.ProgramID, ProgramRevision: binding.ProgramRevision, Bindings: cloneProgramBindings(binding.Bindings), Verdict: verdict, Duration: l.clock().Sub(started)})
+	}
+	l.stampProgramRuns(runs)
+	l.runs = append(l.runs, runs...)
+	return runs, nil
+}
+
+// appliedPlaybookSummary names each applied playbook's verdict for a summary line; empty with none.
+func appliedPlaybookSummary(runs []ProgramRun) string {
+	if len(runs) == 0 {
+		return ""
+	}
+	verdicts := make([]string, 0, len(runs))
+	for _, run := range runs {
+		verdicts = append(verdicts, run.ProgramID+" "+string(run.Verdict.Result))
+	}
+	return " Applied playbooks diagnosed again (NoMatch: the condition it fixes is gone): " + strings.Join(verdicts, ", ") + "."
 }
 
 func logicalToolResponse(response ToolResponse) ToolResponse {

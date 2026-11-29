@@ -2,10 +2,16 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
+	"sdo.dev/operator/contracts/settings"
+	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/sdk/program"
 )
 
@@ -180,5 +186,76 @@ func TestAppliedFixWhoseDiagnosisStillMatchesStaysAFailure(t *testing.T) {
 	response := mitigateReport(t, "blind-restart")
 	if response.Report.ReasonCode == AppliedAwaitingRecovery || strings.Contains(response.Summary, "waiting for traffic") {
 		t.Fatalf("a diagnosis that still matches after writes must not read as waiting: %+v", response.Report)
+	}
+}
+
+// With no findings to rank by (paged incidents) sdo menu lists every playbook, sorted by name, each with its own
+// description from its README, with no ranking; with the finding-ranked catalog the options are the list.
+func TestMenuWithNoFindingsListsEveryPlaybookUnranked(t *testing.T) {
+	_, loop := targetLoop(t)
+	loop.Request.Findings, loop.Request.PlaybookCoverage = nil, nil
+	if response := loop.Handle(context.Background(), ToolRequest{Command: "menu"}); response.Error != "" || response.Playbooks != nil {
+		t.Fatalf("the learned catalog lists nothing beside its options: %+v", response.Playbooks)
+	}
+	root := t.TempDir()
+	for id, readme := range map[string]string{
+		"aware-restart": "---\nschema_version: 1\ndescription: Restart a deployment that holds a stale connection.\n---\n\nBody.\n",
+		"blind-restart": "---\nschema_version: 1\n---\n\n# Restart without looking\n",
+	} {
+		path := filepath.Join(root, layout.PlaybookDir(id), layout.PlaybookFileName)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(readme), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loop.WorkingProgramRoot = root
+	loop.Playbooks = composeComponents(func() settings.Components {
+		components := DefaultComposition().Selected
+		components.Incidents, components.Detectors, components.FrozenMemory = settings.IncidentsPaged, settings.DetectorsOff, true
+		return components
+	}()).Playbooks
+	response := loop.Handle(context.Background(), ToolRequest{Command: "menu"})
+	if response.Error != "" {
+		t.Fatal(response.Error)
+	}
+	want := []PlaybookListing{
+		{ID: "aware-restart", Description: "Restart a deployment that holds a stale connection.", Diagnose: "sdo diagnose aware-restart", Mitigate: "sdo mitigate aware-restart --bind deployment=..."},
+		{ID: "blind-restart", Description: "Restart without looking", Diagnose: "sdo diagnose blind-restart", Mitigate: "sdo mitigate blind-restart --bind deployment=..."},
+	}
+	if !reflect.DeepEqual(response.Playbooks, want) {
+		t.Fatalf("listing = %+v, want %+v", response.Playbooks, want)
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"playbooks":[{"id":"aware-restart"`) {
+		t.Fatalf("the tool output carries no listing: %s", encoded)
+	}
+}
+
+// A paged incident has no detector to verify against: sdo verify re-runs the Diagnose of each playbook the agent
+// applied this incident, with the bindings it applied, and reports the verdicts.
+func TestExternalVerifyReportsTheAppliedPlaybooksDiagnoses(t *testing.T) {
+	world, loop := targetLoop(t)
+	loop.Request.ExternalMessage = "checkout is failing"
+	if response := loop.Handle(context.Background(), ToolRequest{Command: "verify"}); len(response.ProgramRuns) != 0 {
+		t.Fatalf("verify before any application diagnosed %v", response.ProgramRuns)
+	}
+	response := loop.Handle(context.Background(), ToolRequest{Command: "mitigate", Targets: []MitigateTarget{{Name: "aware-restart", Parameters: map[string]BindValues{"deployment": {apiBinding}}}}})
+	if response.Error != "" || world.restarts.Load() != 1 {
+		t.Fatalf("mitigate: writes=%d error=%q", world.restarts.Load(), response.Error)
+	}
+	verify := loop.Handle(context.Background(), ToolRequest{Command: "verify"})
+	if verify.VerificationStatus != VerificationAwaitingResponderCompletion {
+		t.Fatalf("an external verify still awaits the responder's completion: %q", verify.VerificationStatus)
+	}
+	if len(verify.ProgramRuns) != 1 || verify.ProgramRuns[0].ProgramID != "aware-restart" || verify.ProgramRuns[0].Bindings.Objects["deployment"].Name != "api" {
+		t.Fatalf("verify program runs = %+v, want the applied playbook re-diagnosed", verify.ProgramRuns)
+	}
+	if !strings.Contains(verify.Summary, "aware-restart") || !strings.Contains(verify.Summary, string(verify.ProgramRuns[0].Verdict.Result)) {
+		t.Fatalf("summary = %q, want the applied playbook and its verdict", verify.Summary)
 	}
 }
