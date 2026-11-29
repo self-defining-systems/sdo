@@ -1398,8 +1398,9 @@ The parts an ablation swaps are chosen in one place. `settings.Config.Components
 `response.external_clues`, `response.playbooks`, `response.findings` and
 `response.page_only`; `Validate`
 refuses combinations that cannot work (`response.playbooks: none` while the closing turn
-learns in `operate` mode; a `deterministic` stage override with paged incidents, in
-watch-only, or with no playbook to apply). `runtime.Compose` (`runtime/composition*.go`)
+learns in `operate` mode; `response.playbooks: listed` with `response.builtin_restore_auto` on;
+a `deterministic` stage override with paged incidents, in watch-only, with listed playbooks,
+or with no playbook to apply). `runtime.Compose` (`runtime/composition*.go`)
 is the composition root: it builds, from that selection (and `Composition.ResponderLoop`
 builds every responder loop with its parts; a concurrent read copies its parent's),
 
@@ -1409,14 +1410,18 @@ builds every responder loop with its parts; a concurrent read copies its parent'
   Detectors off means the detector source is not wired: no detectors, synthetic traffic,
   state baseline or drift. Watch-only wraps the dispatcher;
 - the response stage list (`Composition.ResponseStages`): the code path's stages without
-  `deterministic` when it has no findings to diagnose or no playbook to apply;
+  `deterministic` when it has no findings to diagnose or no playbook to apply automatically
+  (`response.playbooks: listed` applies none);
 - a `PlaybookCatalog` (`playbook_catalog.go`): learned (today), none (built-in source
   restore and the designer-owned health objective only; the program registry, the task's
   memory snapshot and fields, sdo tool output and the responder checkout carry no learned
   playbook, note or reference; see "Playbook-free isolation" below), or listed (learned, plus the
   unranked, name-sorted, described, untruncated listing `sdo menu` shows for a paged
   incident, which has no findings to rank by; its `sdo verify` re-runs the Diagnose of the
-  playbooks the agent applied);
+  playbooks the agent applied). `response.playbooks: listed` selects the listed catalog for
+  detected incidents too, beside the findings-bound menu, and no automatic stage: the
+  "playbooks available, not auto-applied" ablation arm (detectors open incidents, the agent
+  sees and may apply every learned playbook, SDO applies none);
 - a `ResponderView` (`composition.go`, `responder_findings.go`): the one boundary for what
   the responder agent sees (task, every sdo tool answer at the session server, menu
   bindings, investigator briefs, the closing turn), applying a `FindingsProvider` (shown,

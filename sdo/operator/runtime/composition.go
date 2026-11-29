@@ -192,12 +192,13 @@ func newResponderView(components settings.Components, catalog PlaybookCatalog, i
 
 // newPlaybookCatalog is the catalog the selection makes (implementations in playbook_catalog.go): none with
 // response.playbooks none; with learned playbooks, the unranked complete listing for paged incidents, which carry no
-// findings to rank playbooks by, and the finding-ranked learned catalog otherwise.
+// findings to rank playbooks by, and for response.playbooks listed, whose playbooks only the agent applies; the
+// finding-ranked learned catalog otherwise.
 func newPlaybookCatalog(components settings.Components) PlaybookCatalog {
 	switch {
 	case !components.LearnedPlaybooks:
 		return noPlaybookCatalog{}
-	case components.Incidents == settings.IncidentsPaged:
+	case components.Incidents == settings.IncidentsPaged || components.ListedPlaybooks:
 		return listedPlaybookCatalog{}
 	}
 	return learnedPlaybookCatalog{}

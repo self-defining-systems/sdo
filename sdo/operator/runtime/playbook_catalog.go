@@ -48,7 +48,8 @@ func (learnedPlaybookCatalog) Listing(program.ProgramRegistry, func(string) stri
 }
 
 // listedPlaybookCatalog is the learned catalog for incidents that carry no findings to rank playbooks by (paged
-// incidents): sdo menu lists every playbook, sorted by name, each with its own description, and the agent picks.
+// incidents) and for response.playbooks listed: sdo menu lists every playbook, sorted by name, each with its own
+// description, and the agent picks.
 type listedPlaybookCatalog struct{ learnedPlaybookCatalog }
 
 func (listedPlaybookCatalog) Listing(registry program.ProgramRegistry, describe func(id string) string) []PlaybookListing {
