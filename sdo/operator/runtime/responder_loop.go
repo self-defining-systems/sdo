@@ -864,10 +864,7 @@ func (l *ResponderLoop) Handle(ctx context.Context, request ToolRequest) (respon
 	case "menu":
 		l.listMenu(ctx, request, &response)
 	case "mitigate":
-		if err := l.validateFindingTargets(request.FindingFingerprints); err != nil {
-			l.refuseSelection(&response, "invalid_selection", err.Error())
-			break
-		}
+		request.FindingFingerprints = l.liveFindingTargets(request.FindingFingerprints)
 		l.mitigateSelection(ctx, request, &response)
 	case "session-open":
 		l.openMenuSession(ctx, &response)
@@ -1507,10 +1504,7 @@ func logicalToolResponse(response ToolResponse) ToolResponse {
 }
 
 func (l *ResponderLoop) plan(ctx context.Context, request ToolRequest, response *ToolResponse) {
-	if err := l.validateFindingTargets(request.FindingFingerprints); err != nil {
-		response.Error = err.Error()
-		return
-	}
+	request.FindingFingerprints = l.liveFindingTargets(request.FindingFingerprints)
 	if l.Programs == nil {
 		response.Error = "no programs are compiled"
 		return
