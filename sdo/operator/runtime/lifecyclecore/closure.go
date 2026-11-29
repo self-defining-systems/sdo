@@ -53,6 +53,12 @@ const (
 	// between problems (sdo-operator incidents reset). It is archived as a
 	// failed closure: no outcome, no learning credit.
 	Reset
+	// Preempted ends a closure the broker refused and that waits for its next
+	// retry, because a new incident is ready to open. A retry never holds
+	// detection: the closure is archived as failed with its evidence, as an
+	// exhausted one is. A closure being processed, or committed, is never
+	// preempted.
+	Preempted
 )
 
 type RetryPolicy struct {
@@ -111,6 +117,14 @@ func BlocksNext(phase contracts.ClosureState, pending bool) bool {
 	return phase == contracts.ClosureState_CLOSURE_STATE_COMMITTED || phase == contracts.ClosureState_CLOSURE_STATE_ACKNOWLEDGING || (pending && phase != contracts.ClosureState_CLOSURE_STATE_FAILED)
 }
 
+// Retrying reports a pending closure the broker refused that waits for its
+// next attempt: the one closure state a new incident preempts.
+func Retrying(state *contracts.ControllerState) bool {
+	failure := state.GetClosureFailure()
+	return state.GetPendingClosure() != nil && state.GetClosureState() == contracts.ClosureState_CLOSURE_STATE_PENDING &&
+		failure != nil && !failure.GetPermanent() && failure.GetAttempts() > 0
+}
+
 // Step is the implementation, not a separate model of the driver. It owns
 // closure retry/commit/ack decisions and preserves all unrelated state fields.
 // Inputs are never mutated, including event payloads retained by a transition.
@@ -151,6 +165,17 @@ func Step(state *contracts.ControllerState, event Event) (*contracts.ControllerS
 		case contracts.ClosureState_CLOSURE_STATE_ACKNOWLEDGING:
 			next.ClosureState = contracts.ClosureState_CLOSURE_STATE_COMMITTED
 		}
+		return next, nil
+	}
+	if event.Kind == Preempted {
+		if !Retrying(next) {
+			return next, nil
+		}
+		failure := next.ClosureFailure
+		failure.Permanent, failure.NextAttemptAt = true, nil
+		failure.Action = "a new incident opened while this closure waited to retry; closure evidence is archived per incident; inspect the broker ledger and failed-closure ConfigMap"
+		next.ClosureState = contracts.ClosureState_CLOSURE_STATE_FAILED
+		next.FailedClosures = append(next.FailedClosures, &contracts.FailedIncidentClosure{Closure: proto.Clone(pending).(*contracts.IncidentClosure), Failure: proto.Clone(failure).(*contracts.ClosureFailure)})
 		return next, nil
 	}
 	if event.Kind == ArchivesPersisted {

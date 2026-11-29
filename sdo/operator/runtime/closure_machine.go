@@ -3,6 +3,8 @@ package runtime
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
@@ -87,4 +89,20 @@ func cloneFailedClosures(records []*contracts.FailedIncidentClosure) []*contract
 		cloned[i] = proto.Clone(record).(*contracts.FailedIncidentClosure)
 	}
 	return cloned
+}
+
+// preemptRetryingClosureLocked archives a closure that waits to retry a broker
+// refusal as failed, so the incident ready to open is not held by it. It
+// reports whether nothing blocks the next incident afterwards.
+func (c *Controller) preemptRetryingClosureLocked(now time.Time) bool {
+	state, err := c.closureCoreStateLocked()
+	if err != nil || !lifecyclecore.Retrying(state) {
+		return false
+	}
+	incident := c.pendingClosure.Request.IncidentID
+	if _, err := c.stepClosureLocked(lifecyclecore.Event{Kind: lifecyclecore.Preempted, At: now}); err != nil {
+		return false
+	}
+	slog.Warn("closure_preempted", "incident_id", incident, "reason", "a new incident is ready while the closure waits to retry a broker refusal")
+	return !c.closureBlocksNextLocked()
 }

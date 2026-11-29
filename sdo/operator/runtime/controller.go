@@ -1194,15 +1194,22 @@ func (c *Controller) dispatchReady(ctx context.Context, now time.Time, snapshot 
 		}
 		return nil
 	}
-	if closurePending {
-		return nil
-	}
 	// The startup period holds detector-opened incidents.
 	if c.startupHolds(now) {
 		return nil
 	}
 	if !c.batcher.Ready(now) {
 		return nil
+	}
+	if closurePending {
+		// A closure waiting to retry a broker refusal never holds the next
+		// incident: it is archived as failed and the incident opens.
+		c.mu.Lock()
+		preempted := c.preemptRetryingClosureLocked(now)
+		c.mu.Unlock()
+		if !preempted {
+			return nil
+		}
 	}
 	if snapshot == nil {
 		var err error

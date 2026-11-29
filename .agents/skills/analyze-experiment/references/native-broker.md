@@ -26,6 +26,8 @@ complete authoring reflection. The closure's `request.state_changes` (absent in 
 
 `IncidentClosure.frozen` is set when the controller persisted the closure, with the recheck's notes folded in, before the first broker attempt. The ledger's `closure` and the controller state's `pending_closure` must then be byte-identical; a retry withholds publication on active health and never rewrites the frozen payload or downgrades it to unconfirmed. `closure differs from persisted broker evidence in <fields>` names the differing top-level closure fields and fails the closure on its first attempt (non-retryable, reason `BROKER_ERROR`); with frozen closures it is a real controller defect, not live drift. In older runs (no `frozen` key), retries recomputed notes from later live state and hit this error after any interrupted attempt.
 
+A failed closure whose `ClosureFailure.action` starts "a new incident opened while this closure waited to retry" was preempted: the broker refused it, and a new opener was ready before its next attempt, so it was archived as failed and the next incident opened. Its `last_error` is the refusal. A ledger with the `proposal_lost` phase, `source_detail` naming a lost proposal checkout and `reflection_skipped_reason: proposal_lost` closed after a reinstall (or a lost workspace volume) removed the incident's checkout. Its outcome is committed and nothing from the lost checkout was published. Before this, such closures failed eight times with `prepared proposal is missing` and ended `controller_closure_failed`.
+
 
 
 ### Deployment plan (`.sdo/deployment/plan.yaml`)
