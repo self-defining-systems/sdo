@@ -292,9 +292,28 @@ type counts struct{ total, server, client float64 }
 
 // minus removes o from c, never below zero; the total keeps at least the
 // failures that remain.
-func (c counts) minus(o counts) counts {
+// minus is what the application counted beyond SDO's own requests o. The
+// application's counts come from increase() over the window, which
+// extrapolates, and its window is aligned to SDO's only to a step, so they
+// differ from SDO's exact count by up to a step's worth of its requests plus
+// one (slack is step/window). A residue within that error is not anyone's
+// request: without this a route only SDO's prober calls is never quiet, never
+// has enough requests to confirm recovery, and reads its probes' routine
+// errors, extrapolated, as users' errors.
+func (c counts) minus(o counts, slack float64) counts {
+	noise := func(own float64) float64 { return own*slack + 1 }
 	server, client := math.Max(0, c.server-o.server), math.Max(0, c.client-o.client)
-	return counts{total: math.Max(c.total-o.total, server+client), server: server, client: client}
+	if server < noise(o.server) {
+		server = 0
+	}
+	if client < noise(o.client) {
+		client = 0
+	}
+	total := math.Max(0, c.total-o.total)
+	if total < noise(o.total) {
+		total = 0
+	}
+	return counts{total: math.Max(total, server+client), server: server, client: client}
 }
 
 func (c counts) add(o counts) counts {
@@ -813,9 +832,12 @@ func (d *detector) judge(ctx sdk.DetectionContext, op Operation, plan entryPlan,
 	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
 	// SDO's own probe requests are never evidence about users: the scenarios
 	// judge them. What the application counted is judged without them.
-	ownFailed := 0.0
+	ownFailed, slack := 0.0, 0.0
+	if r.Window > 0 {
+		slack = float64(r.Step) / float64(r.Window)
+	}
 	for t, own := range plan.ownPerStep(op, traffic.SentFrom(ctx), times, r.Window) {
-		steps[t] = steps[t].minus(own)
+		steps[t] = steps[t].minus(own, slack)
 		if len(times) > 0 && t.Equal(times[len(times)-1]) {
 			ownFailed = own.server + own.client
 		}
@@ -988,11 +1010,20 @@ func (d *detector) judge(ctx sdk.DetectionContext, op Operation, plan entryPlan,
 	if unjudged {
 		summary = fmt.Sprintf("operation %s: insufficient baseline to judge a client-error jump (%.0f of %.0f requests failed in %s)", op.ID, best.failed, best.total, window)
 	}
+	evidence := fmt.Sprintf("operation %s (route %q, method %s) had %.0f failed of %.0f requests over %s, %.1f%%%s (%s), on %d consecutive %s steps; newest step at %s.",
+		op.ID, op.Route, method, best.failed, best.total, window, best.share*100, against, best.class, r.Consecutive, r.Step, onset.UTC().Format(time.RFC3339))
+	if heldUnconfirmed != "" {
+		// No failure holds now: report what the newest window answered, not
+		// a verdict of zero requests.
+		newest := steps[times[len(times)-1]]
+		summary = fmt.Sprintf("operation %s: recovery not confirmed (newest %s window: %.0f requests, %.0f server and %.0f client errors)", op.ID, window, newest.total, newest.server, newest.client)
+		evidence = fmt.Sprintf("operation %s (route %q, method %s) failed while its incident is open; its newest %s window at %s had %.0f requests beyond SDO's own, %.0f with server errors and %.0f with client errors.",
+			op.ID, op.Route, method, window, onset.UTC().Format(time.RFC3339), newest.total, newest.server, newest.client)
+	}
 	f := sdk.Finding{
 		DetectorID: d.cfg.Spec.ID, RuleID: rule, Status: sdk.FindingActive, Severity: severity,
-		Summary: summary,
-		Evidence: fmt.Sprintf("operation %s (route %q, method %s) had %.0f failed of %.0f requests over %s, %.1f%%%s (%s), on %d consecutive %s steps; newest step at %s.",
-			op.ID, op.Route, method, best.failed, best.total, window, best.share*100, against, best.class, r.Consecutive, r.Step, onset.UTC().Format(time.RFC3339)) + note + samples.text(),
+		Summary:         summary,
+		Evidence:        evidence + note + samples.text(),
 		PrimaryResource: sdk.ObjectRef{Kind: "Service", Namespace: ctx.Namespace(), Name: op.Service},
 		Playbooks:       append([]string(nil), d.cfg.Spec.Playbooks...),
 		Fingerprint:     fingerprint,
