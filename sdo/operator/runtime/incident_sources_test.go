@@ -103,7 +103,7 @@ func TestClueSourceEvaluatesDetectorsButNeverOpens(t *testing.T) {
 	if c.incidentOpen || c.pendingClosure != nil {
 		t.Fatal("a clue opened an incident")
 	}
-	if !(&ResponderLoop{Incidents: composition.Incidents}).hasCandidateView(IncidentRequest{ExternalMessage: "page"}) {
+	if !(&ResponderLoop{Incidents: composition.Incidents}).hasCandidateView() {
 		t.Fatal("clues give a paged incident the candidate view")
 	}
 }

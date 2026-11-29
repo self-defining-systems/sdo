@@ -241,6 +241,7 @@ func TestMenuWithNoFindingsListsEveryPlaybookUnranked(t *testing.T) {
 func TestExternalVerifyReportsTheAppliedPlaybooksDiagnoses(t *testing.T) {
 	world, loop := targetLoop(t)
 	loop.Request.ExternalMessage = "checkout is failing"
+	loop.Incidents = composeComponents(pagedComponents).Incidents
 	if response := loop.Handle(context.Background(), ToolRequest{Command: "verify"}); len(response.ProgramRuns) != 0 {
 		t.Fatalf("verify before any application diagnosed %v", response.ProgramRuns)
 	}

@@ -10,18 +10,10 @@ import (
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 )
 
-// shownFindings passes SDO's findings to the agent unchanged (response.findings shown). A paged incident's task
-// withholds the detector source: its detectors never open, join or close it.
-type shownFindings struct {
-	withholdDetectorSource bool
-}
+// shownFindings passes SDO's findings to the agent unchanged (response.findings shown).
+type shownFindings struct{}
 
-func (f shownFindings) AgentRequest(request *contracts.IncidentRequest) {
-	if f.withholdDetectorSource && request.GetMemorySnapshot() != nil {
-		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot)
-		request.MemorySnapshot.Detectors = nil
-	}
-}
+func (shownFindings) AgentRequest(*contracts.IncidentRequest)                    {}
 func (shownFindings) AgentTool(response ToolResponse) ToolResponse               { return response }
 func (shownFindings) AgentEvidence(request IncidentRequest) IncidentRequest      { return request }
 func (shownFindings) AgentBriefs(briefs []investigatorBrief) []investigatorBrief { return briefs }
@@ -34,6 +26,18 @@ func (shownFindings) RestoreTask(controller *IncidentRequest, task *contracts.In
 	controller.PlaybookCoverage = cloneCoverage(task.GetPlaybookCoverage())
 	controller.PriorStages = cloneStageReports(task.GetPriorStages())
 	controller.Findings = findingsState(task.GetFindings())
+}
+
+// withoutDetectorSource is a findings provider whose task also withholds the detector source: a paged incident's
+// detectors never open, join or close it, whichever findings its agent sees.
+type withoutDetectorSource struct{ FindingsProvider }
+
+func (f withoutDetectorSource) AgentRequest(request *contracts.IncidentRequest) {
+	f.FindingsProvider.AgentRequest(request)
+	if request.GetMemorySnapshot() != nil {
+		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot) //assertcheck:ok proto.Clone of a T returns a T
+		request.MemorySnapshot.Detectors = nil
+	}
 }
 
 // hiddenFindings keeps every detector finding from the agent (response.findings hidden): the agent learns only

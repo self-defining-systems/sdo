@@ -122,7 +122,7 @@ func TestHeadAcceptanceRebindsSourceRepairWithoutRestart(t *testing.T) {
 		t.Fatalf("adoption recorded memory as the source: %+v", c.ownershipAdoption)
 	}
 	executor := PlanExecutor{Source: source}
-	loop := ResponderLoop{Request: request, Executor: executor, Now: func() time.Time { return now }}
+	loop := ResponderLoop{Incidents: DefaultComposition().Incidents, Request: request, Executor: executor, Now: func() time.Time { return now }}
 	resp := loop.Handle(ctx, ToolRequest{Command: "source", Ref: &ref})
 	if resp.Error != "" || !planValuesEqual(resp.Source, source["v2"].Object) {
 		t.Fatalf("sdo source read stale source: %v, %v", resp.Source, resp.Error)

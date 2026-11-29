@@ -63,12 +63,6 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 			plan := program.Plan{Actions: []program.Action{program.DeleteObject{Ref: removal.Ref, Reason: "remove current source-absent unexplained object"}}}
 			entries["remove-unexplained-"+menuDigest(removal)] = menuEntry{programID: unexplainedRemovalProgramID, bindings: program.Bindings{Objects: program.ObjectBindings{"resource": removal.Ref}}, plan: &plan, removal: &selected}
 		}
-	} else {
-		for _, finding := range evidence.Findings {
-			if finding.DetectorID == "drift.unexplained" {
-				response.UnexplainedRemovalBlockers = append(response.UnexplainedRemovalBlockers, UnexplainedRemovalBlocker{FindingFingerprint: FindingFingerprint(finding), Ref: finding.PrimaryResource, Reason: RemovalUnavailable})
-			}
-		}
 	}
 	if l.Programs != nil {
 		for _, spec := range l.Programs.List() {
@@ -154,7 +148,7 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 	response.Menu = proto.Clone(menu).(*contracts.MitigationMenu)
 	response.Summary = fmt.Sprintf("%d mitigation options; apply several independent options in one call; overlapping object write sets are refused before writes", len(menu.Options))
 	if request.ProgramID == "" {
-		response.Playbooks = l.View.resolved().Playbooks.Listing(l.Programs, l.playbookDescription)
+		response.Playbooks = l.view().Playbooks.Listing(l.Programs, l.playbookDescription)
 	}
 	if len(response.Playbooks) > 0 {
 		response.Summary += fmt.Sprintf("; %d playbooks listed by name, unranked: diagnose the ones that fit what you observe", len(response.Playbooks))

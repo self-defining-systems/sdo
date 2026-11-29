@@ -163,10 +163,14 @@ func newPlaybookCatalog(components settings.Components) PlaybookCatalog {
 }
 
 // newFindingsProvider selects the findings implementation (responder_findings.go). A paged incident's detectors
-// never open, join or close it, so its task carries no detector source either.
+// never open, join or close it, so its task carries no detector source either, whichever findings it shows.
 func newFindingsProvider(components settings.Components) FindingsProvider {
+	var provider FindingsProvider = shownFindings{}
 	if !components.FindingsVisible {
-		return hiddenFindings{}
+		provider = hiddenFindings{}
 	}
-	return shownFindings{withholdDetectorSource: components.Incidents == settings.IncidentsPaged}
+	if components.Incidents == settings.IncidentsPaged {
+		provider = withoutDetectorSource{provider}
+	}
+	return provider
 }

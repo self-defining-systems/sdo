@@ -34,8 +34,10 @@ type IncidentSource interface {
 	verify(ctx context.Context, c *Controller, incidentID string, result *IncidentResult) ToolResponse
 	// responderTool answers a responder tool the source owns; ok is false when the loop handles the command.
 	responderTool(ctx context.Context, l *ResponderLoop, command string, response ToolResponse) (ToolResponse, bool)
+	// responderAnswer bounds what any responder tool answer claims about detectors (Handle applies it to every answer).
+	responderAnswer(ToolResponse) ToolResponse
 	// responderDetectors are the detectors a responder loop of this source evaluates (sdo detect, the candidate
-	// view), given the controller's. NewResponderLoop withholds them from a paged request; clues give them back.
+	// view), given the controller's (Composition.ResponderLoop): none for a paged incident unless clues keep them.
 	responderDetectors(controller []sdk.Detector) []sdk.Detector
 	// candidateView reports whether `sdo detect` can render the candidate view (and so investigator briefs).
 	candidateView() bool
@@ -72,6 +74,7 @@ func (detectedIncidents) verify(ctx context.Context, c *Controller, incidentID s
 func (detectedIncidents) responderTool(_ context.Context, _ *ResponderLoop, _ string, response ToolResponse) (ToolResponse, bool) {
 	return response, false
 }
+func (detectedIncidents) responderAnswer(response ToolResponse) ToolResponse { return response }
 func (detectedIncidents) responderDetectors(controller []sdk.Detector) []sdk.Detector {
 	return controller
 }
@@ -151,6 +154,13 @@ func (p pagedIncidents) responderTool(ctx context.Context, l *ResponderLoop, com
 	}
 	return response, true
 }
+
+// responderAnswer withholds detector authority from every answer: no detector verifies a page.
+func (pagedIncidents) responderAnswer(response ToolResponse) ToolResponse {
+	response.Healthy, response.DetectorStates, response.IncidentVerified = false, nil, nil
+	response.VerificationStatus = VerificationAwaitingResponderCompletion
+	return response
+}
 func (p pagedIncidents) responderDetectors(controller []sdk.Detector) []sdk.Detector {
 	if !p.clues {
 		return nil
@@ -166,16 +176,3 @@ func (pagedIncidents) admitsRequest(request *contracts.IncidentRequest) bool {
 
 // incidents is the controller's incident source.
 func (c *Controller) incidents() IncidentSource { return c.config.Composition.Incidents }
-
-// incidentSource is the loop's incident source. A loop built without one (a test or a tool replay) takes its
-// request's: a paged request without clues, otherwise detected, so a paged request never gains detector authority.
-func (l *ResponderLoop) incidentSource(request IncidentRequest) IncidentSource {
-	switch {
-	case l.Incidents != nil:
-		return l.Incidents
-	case request.ExternalMessage != "":
-		return pagedIncidents{}
-	default:
-		return detectedIncidents{pages: true}
-	}
-}

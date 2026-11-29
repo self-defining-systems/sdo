@@ -11,7 +11,9 @@ import (
 
 // ResponderMenuConfig enables a convenience catalog over the ordinary executor.
 type ResponderMenuConfig struct {
-	Plans             []ResponderMenuPlan
+	Plans []ResponderMenuPlan
+	// Unexplained is the controller's assessment of unexplained objects the menu may remove (its removals and
+	// blockers); nil offers no removal and names no blocker.
 	Unexplained       func(context.Context) (UnexplainedRemovalAssessment, error)
 	RemoveUnexplained func(context.Context, UnexplainedRemoval, PlanLifecycleClient, sdk.ObjectRef, types.UID, string) error
 }

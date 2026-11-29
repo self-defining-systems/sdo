@@ -210,7 +210,7 @@ func attachNativeReflector(native *NativeIncidentBroker, config *contracts.Contr
 	native.Reflector = worker
 	native.Cleaner = worker
 	native.CleanupTurns = policy.Response.CleanupTurns
-	native.PageOnly = policy.Response.PageOnly
+	native.PageOnly = Compose(policy).PlainResponder()
 	if native.PageOnly || native.ClosingTurnOff {
 		native.CleanupTurns = 0
 	}
@@ -238,7 +238,7 @@ func AgentWorkerEnvironment(config *contracts.ControllerConfig, policy settings.
 	for name, value := range telemetryPolicy {
 		environment[name] = value
 	}
-	if policy.Response.PageOnly {
+	if Compose(policy).PlainResponder() {
 		environment[PageOnlyEnvironment] = "1"
 	}
 	selected, err := codePathFromContract(config.GetCodePath())

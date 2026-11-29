@@ -106,6 +106,6 @@ func (l *ResponderLoop) responderProgressed() bool {
 // hasCandidateView reports whether the incident can show the candidate view the briefs come from: every
 // detected incident can, and a paged one only when its source keeps detectors as clues (otherwise `sdo detect` is
 // disabled for it and no brief can be rendered).
-func (l *ResponderLoop) hasCandidateView(request IncidentRequest) bool {
-	return l != nil && l.incidentSource(request).candidateView()
+func (l *ResponderLoop) hasCandidateView() bool {
+	return l != nil && l.Incidents.candidateView()
 }

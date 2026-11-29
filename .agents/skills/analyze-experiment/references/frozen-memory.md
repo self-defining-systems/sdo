@@ -30,7 +30,12 @@ Frozen receipts name an existing base, so they do not require a new memory-host
 activation. Activation continuity remains required for published-memory commits.
 
 Playbooks-only uses `IncidentRequest.external_message`, with no findings/history,
-health catalog or automatic stage. `ControllerObservation.completed_external_incident_id`
+health catalog or automatic stage. Those are `mode: external` decisions (the paged
+incident source), not readings of the request: every `sdo` tool answer in that mode
+reports `verification_status: awaiting_responder_completion` with `healthy: false`
+and no detector states or `incident_verified`, and the task withholds the detector
+catalog under either `response.findings` value (builds before this held it back only
+with findings shown). `ControllerObservation.completed_external_incident_id`
 is completion, not verified health (also preserved after ACK). The frozen broker
 outcome remains `unconfirmed`; strict receipts accept this only with explicit external
 completion, a completed responder, no detector authority and unchanged accepted base.

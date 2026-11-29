@@ -238,8 +238,8 @@ type ResponderLoop struct {
 	View ResponderView
 	// restoreEvidence is what the built-in source-restore playbook classifies with.
 	restoreEvidence *sourceRestoreEvidence
-	// Incidents is the controller's incident source; it answers the tools a
-	// paged incident has no detector authority for (incidentSource).
+	// Incidents is the composition's incident source (Composition.ResponderLoop): it
+	// answers the tools it owns and bounds what every answer claims about detectors.
 	Incidents IncidentSource
 	// BuiltinRestoreAuto lets the automatic stage apply the built-in
 	// source-restore playbook (response.builtin_restore_auto, on by default); off, the responder decides.
@@ -385,16 +385,9 @@ type ResponderLoopOptions struct {
 	NewSessionID func() (string, error)
 }
 
-func NewResponderLoop(request IncidentRequest, programs program.ProgramRegistry, provider SnapshotProvider, detectors []sdk.Detector, executor PlanExecutor, maxBatches int) *ResponderLoop {
-	loop, err := NewResponderLoopWithOptions(request, programs, provider, detectors, executor, maxBatches, ResponderLoopOptions{})
-	if err != nil {
-		panic(err)
-	}
-	return loop
-}
-
-// NewResponderLoopWithOptions creates one incident's replayable tool namespace.
-func NewResponderLoopWithOptions(request IncidentRequest, programs program.ProgramRegistry, provider SnapshotProvider, detectors []sdk.Detector, executor PlanExecutor, maxBatches int, options ResponderLoopOptions) (*ResponderLoop, error) {
+// newResponderLoop creates one incident's replayable tool namespace without its composition's parts; every loop is
+// built by Composition.ResponderLoop (or copied from one), which adds its incident source, detectors and view.
+func newResponderLoop(request IncidentRequest, programs program.ProgramRegistry, provider SnapshotProvider, executor PlanExecutor, maxBatches int, options ResponderLoopOptions) (*ResponderLoop, error) {
 	if maxBatches <= 0 {
 		maxBatches = DefaultMaxResponseLoops
 	}
@@ -410,12 +403,9 @@ func NewResponderLoopWithOptions(request IncidentRequest, programs program.Progr
 	if err != nil || len(decoded) != 16 || hex.EncodeToString(decoded) != session {
 		return nil, fmt.Errorf("responder session ID must be 32 lowercase hexadecimal characters")
 	}
-	if request.ExternalMessage != "" {
-		detectors = nil
-	}
 	restoreEvidence := &sourceRestoreEvidence{}
 	restoreEvidence.set(request)
-	loop := &ResponderLoop{sessionID: session, Request: request, Programs: withSourceRestore(programs, restoreEvidence), restoreEvidence: restoreEvidence, Provider: provider, Detectors: detectors, Executor: executor, MaxBatches: maxBatches, plans: map[string]selectedPlan{}, applications: map[string]PlanApplicationResult{}, matchedViews: map[string]program.ReadView{}, matchedPlans: map[string]PlanApplicationResult{}, findings: append([]sdk.Finding(nil), request.Findings...)}
+	loop := &ResponderLoop{sessionID: session, Request: request, Programs: withSourceRestore(programs, restoreEvidence), restoreEvidence: restoreEvidence, Provider: provider, Executor: executor, MaxBatches: maxBatches, plans: map[string]selectedPlan{}, applications: map[string]PlanApplicationResult{}, matchedViews: map[string]program.ReadView{}, matchedPlans: map[string]PlanApplicationResult{}, findings: append([]sdk.Finding(nil), request.Findings...)}
 	priorRecorder := executor.RecordPrimitive
 	loop.Executor.RecordPrimitive = func(call sdktest.PrimitiveCall) error {
 		if priorRecorder != nil {
@@ -684,7 +674,7 @@ func (l *ResponderLoop) Handle(ctx context.Context, request ToolRequest) (respon
 	}
 	response = ToolResponse{Command: request.Command, LoopsUsed: l.batches, LoopsAllowed: l.batchLimit(),
 		MitigationRoundsUsed: l.batches, MitigationRoundsAllowed: l.batchLimit(), ResponseLoopsUsed: l.continuation.Attempts, ResponseLoopsAllowed: l.MaxBatches}
-	if answered, ok := l.incidentSource(l.Request).responderTool(ctx, l, request.Command, response); ok {
+	if answered, ok := l.Incidents.responderTool(ctx, l, request.Command, response); ok {
 		return answered
 	}
 	if l.Request.MaxResponseLoops > 0 {
@@ -712,13 +702,7 @@ func (l *ResponderLoop) Handle(ctx context.Context, request ToolRequest) (respon
 			response.Summary = response.Error
 		}
 		requestJSON, _ := json.Marshal(request)
-		if l.Request.ExternalMessage != "" {
-			response.Healthy = false
-			response.DetectorStates = nil
-			response.IncidentVerified = nil
-			response.VerificationStatus = VerificationAwaitingResponderCompletion
-		}
-		response = logicalToolResponse(response)
+		response = logicalToolResponse(l.Incidents.responderAnswer(response))
 		var applied []selectedPlan
 		if request.Command == "apply" {
 			for _, id := range request.PlanIDs {

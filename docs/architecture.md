@@ -72,8 +72,14 @@ The Kubernetes edge reads a single-slot `sdo-external-incident` ConfigMap with t
 controller uses its existing workspace/dispatch/closure state machine and preserves
 external completion identity across ACK/restart. Completion carries no independent
 health assertion and currently requires frozen memory: evidence stays private and
-never grants learned trust or changes accepted source. Worker snapshots omit the
-detector catalog and detector tools report awaiting responder completion.
+never grants learned trust or changes accepted source. Every such decision is the
+paged source's (`IncidentSource`), never a test of whether a request carries page text:
+the responder loop's source answers `sdo check`/`verify` (and `detect` without clues),
+bounds every tool answer to no detector health, states or verification, and keeps no
+detector unless clues do; dispatch skips diagnosis, program trust and earlier attempts
+because the source owns no findings (`admitsFindings`); the view withholds the detector
+catalog from the task, whichever findings it shows. The request's page text is data:
+the page the agent reads, and the provenance `admitsRequest` checks on restore.
 
 In detector mode the same inbox is a page (`runtime/page.go`): a person's or
 on-call system's report, the one opener that is not a detector alert. Detectors
@@ -296,8 +302,11 @@ declared object and value parameters, and registered raw plan actions as generic
 comes from program and action registries, so adding an action requires no menu-specific execution case.
 The menu adds no selection ledger, fences, quiescence, provenance, health-reader or credential-delta
 preconditions. Direct commands and recorded `act` remain available in the same responder session.
+Program options bind only to the evidence the responder view shows (`ResponderView.AgentEvidence`), and whether
+the menu adds the complete unranked playbook listing is the playbook catalog's choice (`PlaybookCatalog.Listing`,
+Composable configurations); the menu itself tests no setting or request shape.
 
-Current source-absent `drift.unexplained` findings also expose a `remove-unexplained` option bound to the exact UID/resourceVersion. At the API delete boundary Go rechecks the current accepted-source inventory, onboarding acknowledgements, SDO ownership and control namespace. The controller executes and audits the conditional delete; the installer assigns discovered non-secret get/delete grants to the non-workload user `sdo-unexplained-removal:<control-namespace>`. Only the checked callback uses a separate transport impersonating that identity; generic menu/program actions retain the controller identity and its original grants. Controller impersonation is restricted to that exact user; no removal ServiceAccount or token is created. Generic object, raw API and exec clients, including diagnosis read views and observations, reject control-namespace access so plans cannot create controller-identity workloads or acquire controller credentials. Added removal authority is disabled when application and control namespaces coincide. Worker RBAC is unchanged. Cluster bindings require exclusively application ServiceAccount subjects. Cluster roles require every referencing binding to be removable and exclude bootstrap, built-in, system and exported aggregate roles. A separate complete RBAC ownership graph includes foreign RoleBindings; live ownership reads repeat the check before conditional deletion. Shared authorization receives a `shared_ownership` removal blocker in the menu and is never offered for removal. Failed actions retain typed reasons. Source-absent inventory objects are drift information: they are listed in `drift[]` and recorded on the outcome, never held against verification or closure, so they cannot stop a response early. The menu lists typed `unexplained_removal_blockers` for current findings that cannot be offered. Typed launch initializes the ordinary exec/dynamic transports even after constructing its own Kubernetes client; only explicitly caller-injected clients skip ambient credential setup. Go persists its terminal findings; health windows and pending rollouts retain the verification grace. Raw DELETE resolves its named whole-object path through discovery, rejects conflicting references, and requires confirmed absence; pending or unavailable readback reports `delete_not_confirmed`. Tool output counts mitigation rounds inside the responder's single task. Supplied Kubernetes clients retain authenticated generic API transport and unsupported typed object kinds resolve through discovery. Unavailable API/exec actions are omitted from the menu.
+Current source-absent `drift.unexplained` findings also expose a `remove-unexplained` option bound to the exact UID/resourceVersion. At the API delete boundary Go rechecks the current accepted-source inventory, onboarding acknowledgements, SDO ownership and control namespace. The controller executes and audits the conditional delete; the installer assigns discovered non-secret get/delete grants to the non-workload user `sdo-unexplained-removal:<control-namespace>`. Only the checked callback uses a separate transport impersonating that identity; generic menu/program actions retain the controller identity and its original grants. Controller impersonation is restricted to that exact user; no removal ServiceAccount or token is created. Generic object, raw API and exec clients, including diagnosis read views and observations, reject control-namespace access so plans cannot create controller-identity workloads or acquire controller credentials. Added removal authority is disabled when application and control namespaces coincide. Worker RBAC is unchanged. Cluster bindings require exclusively application ServiceAccount subjects. Cluster roles require every referencing binding to be removable and exclude bootstrap, built-in, system and exported aggregate roles. A separate complete RBAC ownership graph includes foreign RoleBindings; live ownership reads repeat the check before conditional deletion. Shared authorization receives a `shared_ownership` removal blocker in the menu and is never offered for removal. Failed actions retain typed reasons. Source-absent inventory objects are drift information: they are listed in `drift[]` and recorded on the outcome, never held against verification or closure, so they cannot stop a response early. The menu lists typed `unexplained_removal_blockers`, from the controller's unexplained-object assessment, for current findings that cannot be offered; a loop without that assessment offers no removal and names no blocker. Typed launch initializes the ordinary exec/dynamic transports even after constructing its own Kubernetes client; only explicitly caller-injected clients skip ambient credential setup. Go persists its terminal findings; health windows and pending rollouts retain the verification grace. Raw DELETE resolves its named whole-object path through discovery, rejects conflicting references, and requires confirmed absence; pending or unavailable readback reports `delete_not_confirmed`. Tool output counts mitigation rounds inside the responder's single task. Supplied Kubernetes clients retain authenticated generic API transport and unsupported typed object kinds resolve through discovery. Unavailable API/exec actions are omitted from the menu.
 
 Versioned generated menu/report contracts carry session, attempt, round and action identities.
 The tool response includes parameter schemas, what ran, per-action results, each value's provenance,
@@ -993,7 +1002,7 @@ and executor checks govern execution; the benchmark adapter owns strict experime
 |---|---|---|---|
 | Run evidence sink | `sdo/operator/evidencesink/`, `install/evidence_sink.go`, `operatorcli/evidence_sink.go` | Active, opt-in at install | A native sidecar mirrors allowlisted runtime evidence and broker ledgers into a runner-owned volume as structured files with an append-only index and per-unit seals; outlives the control namespace. Structured files only; no database sink yet. |
 | Operator configuration | `sdo/operator/contracts/settings/`, `install/settings.go`, `operatorcli/settings_flags.go`, `operatorcli/config_cmd.go`, `cmd/configdoc/` | Active | One typed `settings.Config` (`Default()`, `Validate()`, `Resolve()`) is resolved by `host` and `install-existing` from defaults, each `--config` file, then `SDO_<SECTION>_<KEY>` environment; the installer renders it as the `sdo-config` ConfigMap mounted at `/etc/sdo/config.yaml` in the operate and controller Jobs, which refuse to start without it, and its hash is part of the install fingerprint, so re-running `install-existing` with a changed configuration replaces the controller (no hot reload). No knob has a CLI flag: the parsers of `host`, `install-existing`, `operate` and `controller` take identity and wiring only, and no policy value crosses a Job's argv. The controller parent records the file as `.sdo-runtime/config.yaml`; its compiled child reads that record through `ControllerConfig.settings_path` (the launch config is wiring: namespaces, images, PVC, commits, paths), `--evaluate-once` reads it through `--settings`, and every `runtime.NewController` caller takes its timing and policy from `settings.Default()` or `settings.Read` (`ControllerConfig.WithSettings`). Worker Jobs always receive the agent section (`SDO_AGENT_PROVIDER`, the model variables, `SDO_AGENT_EFFORT`, `SDO_LIFECYCLE_TIMEOUT_SECONDS`, `SDO_MEMORY_CHECK_TIMEOUT_SECONDS`). Generated reference: `docs/config.md`; drift fails `check_errors.sh`. It carries timing and policy only; app memory still decides what counts as broken. |
-| Composition root | `contracts/settings/components.go`, `runtime/composition*.go`, `runtime/incident_sources.go`, `runtime/playbook_catalog.go`, `runtime/responder_findings.go` | Active | `Compose` builds the incident source, stage list, playbook catalog and responder view from validated settings; an AST ratchet keeps the selecting settings out of every other runtime file, and a mode-matrix test runs every supported combination through the same wiring. |
+| Composition root | `contracts/settings/components.go`, `runtime/composition*.go`, `runtime/incident_sources.go`, `runtime/playbook_catalog.go`, `runtime/responder_findings.go` | Active | `Compose` builds the incident source, stage list, playbook catalog, responder view and every responder loop from validated settings; AST ratchets keep the selecting settings out of every other runtime file and every main-module package, and keep mode decisions off request shape; mode-matrix tests run every supported combination through the same wiring. |
 | External incident admission | `runtime/external_incident.go`, `runtime/page.go`, `internal/lifecycleio/external_incident.go` | Active; external mode, and pages in detector mode | Generic namespace alerts use durable dispatch; external-mode completion has no detector health assertion. In detector mode the inbox is a page: it opens or joins an incident that is Recovered only after the responder returned. The benchmark owns alert timing (including the eval's fallback page) and oracle grading. |
 | Public lifecycle | `sdo/operator/operatorcli/`, `lifecycle/`, `deployment/`, `artifacts/` | Active | Go host and in-cluster operate coordinate sequential role-owned proposals with trusted deployment and health evidence. |
 | Lifecycle decisions | `sdo/operator/lifecycle/`, `artifacts/`, `deployment/` | Active | Source receipt binds the candidate tree, observed immutable images, the `DeploymentSource`, and the render and environment digests of what it rendered; architecture cites the broker-accepted source commit. The deployment is the accepted tree's files; the optional override `.sdo/deployment/plan.yaml` (source and image declarations only) is committed by a human or the deployer, never written by Go. `Broker.AcceptedSourceEvidence` returns the newest deployment's evidence with the override read from the accepted HEAD tree, and broker source evidence (`<broker workspace>/source-evidence/`, not `.sdo/`) keeps digests only; records from before deployment sources, or that still carry a plan, fail with a reinstall message. Restart re-verification re-renders the source and reports a digest mismatch as a renderer change, not drift. The controller and the `--evaluate-once` probe read the deployment source from the override of the tree they are given, else derive it from its files (accepted checkout or candidate root); the install adapter passes the controller no source flag. |
@@ -1356,11 +1365,13 @@ The operator configuration's `response.standby: false` forces cold responder Job
 
 The parts an ablation swaps are chosen in one place. `settings.Config.Components()`
 (`contracts/settings/components.go`) is the only reading of `mode`,
-`response.external_clues`, `response.playbooks` and `response.findings`; `Validate`
+`response.external_clues`, `response.playbooks`, `response.findings` and
+`response.page_only`; `Validate`
 refuses combinations that cannot work (`response.playbooks: none` while the closing turn
 learns in `operate` mode; a `deterministic` stage override with paged incidents, in
 watch-only, or with no playbook to apply). `runtime.Compose` (`runtime/composition*.go`)
-is the composition root: it builds, from that selection,
+is the composition root: it builds, from that selection (and `Composition.ResponderLoop`
+builds every responder loop with its parts; a concurrent read copies its parent's),
 
 - an `IncidentSource` (`incident_sources.go`): `detectedIncidents` (detector openers open,
   pages join, the recovered alert set closes) or `pagedIncidents` (only a page opens, the
@@ -1382,13 +1393,21 @@ is the composition root: it builds, from that selection,
   the responder agent sees (task, every sdo tool answer at the session server, menu
   bindings, investigator briefs, the closing turn), applying a `FindingsProvider` (shown,
   or hidden: no finding, page rendered from findings, detector history, coverage or alert
-  key reaches the agent; an inbox page is kept) and the catalog. Detection, opening, the
+  key reaches the agent; an inbox page is kept; for paged incidents either one is wrapped
+  to withhold the detector catalog from the task) and the catalog. Detection, opening, the
   automatic stage and closure always read the controller's own copies.
 
-`composition_architecture_test.go` keeps reads of those settings inside
-`composition*.go`, and `mode_matrix_test.go` runs every supported combination (full,
-detectors off, detectors as clues, playbooks off, both off, findings hidden) through the
-same wiring against shared invariants. A new configuration is a settings file; a new
+`Components` also carries `response.page_only` (`Composition.PlainResponder`: the worker
+environment and the broker's closing and cleanup turns). `composition_architecture_test.go`
+keeps reads of those settings inside `composition*.go` and, with an explicit allowlist of
+data reads (page text, persisted-record provenance), keeps every comparison of a request's
+page text against empty inside the composition root and `incident_sources.go`, so no mode
+is decided on request shape; `contracts/settings/components_readers_test.go` keeps the
+main module (`operatorcli`, `install`, the broker and the rest) on `Config.Components`.
+`mode_matrix_test.go` runs every supported combination (full, detectors off, detectors as
+clues, playbooks off, both off, findings hidden) through the same wiring against shared
+invariants; `mode_matrix_leftovers_test.go` builds each one's responder loop and dispatch
+with both request shapes and checks that its source, not the request, decides. A new configuration is a settings file; a new
 behaviour is a new implementation of one of these interfaces, selected in `Compose`.
 
 ### Composable code paths

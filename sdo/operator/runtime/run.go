@@ -698,18 +698,18 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		buildLoop := func(request IncidentRequest) *ResponderLoop {
 			memoryCatalogMu.RLock()
 			defer memoryCatalogMu.RUnlock()
-			loop := NewResponderLoop(request, options.Programs, snapshotProvider, detectors, PlanExecutor{
+			loop, err := composition.ResponderLoop(request, options.Programs, snapshotProvider, detectors, PlanExecutor{
 				Client: GenericPlanClient{TypedPlanClient: TypedPlanClient{Client: bootstrapProvider.Client, ExecConfig: planExecConfig, ProtectedNamespace: protectedNamespace, ScriptImage: scriptJobImage, ScriptNamespace: *controlNamespace, ScriptNode: lifecycleio.Getenv("SDO_CONTROLLER_NODE"), ScriptRepositoryMount: *repositoryMountPath, ScriptRepositoryPVC: *repositoryPVC, ScriptRepositorySubPath: *repositoryPVCSubPath}, Objects: genericCapture}, Source: planSource,
 
 				Now: clock.Now, Sleep: func(ctx context.Context, delay time.Duration) error { return waitOnClock(ctx, clock, delay) }, Rollouts: KubernetesPlanRollouts{Client: bootstrapProvider.Client, Clock: clock}, Verifier: PlanHealthVerifier{Detectors: detectors, Provider: snapshotProvider, Timeout: time.Duration(policy.Response.VerificationTimeout), PollInterval: time.Second}, Observer: kubernetesCache,
-			}, policy.Response.MaxLoops)
+			}, policy.Response.MaxLoops, ResponderLoopOptions{})
+			if err != nil {
+				panic(err)
+			}
 			if len(TrafficWorkloadNames(detectors)) > 0 {
 				loop.Traffic = proberAPI
 			}
 			loop.WorkingProgramRoot = request.RepositoryWorktree
-			loop.Incidents = composition.Incidents
-			loop.Detectors = composition.Incidents.responderDetectors(detectors)
-			loop.View = composition.View
 			// Backups live on the repository volume beside the other
 			// controller state, outside the published .sdo/ tree.
 			loop.Executor.Stores = &StoreAccess{Read: loop.gitRead(), Snapshot: snapshotProvider, Backups: FileBackupStore{Root: filepath.Join(*repositoryMountPath, ".sdo-runtime", "backups")}, Payloads: storePayloads}

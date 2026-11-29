@@ -132,9 +132,14 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 			if err := d.reopenWithdrawnRecovery(ctx, request, loop); err != nil {
 				return IncidentRequest{}, err
 			}
-			trust, credits, err := d.programLearning(ctx, request)
-			if err != nil {
-				return IncidentRequest{}, err
+			// Trust and credits rank the incident's findings at dispatch; a source that owns none (paged) needs neither.
+			var trust map[string]ProgramTrust
+			var credits ProgramCredits
+			if loop.Incidents.admitsFindings() {
+				var err error
+				if trust, credits, err = d.programLearning(ctx, request); err != nil {
+					return IncidentRequest{}, err
+				}
 			}
 			loop.setCredits(credits)
 			request = loop.prepareDispatch(ctx, request, trust, coverage)
@@ -176,9 +181,10 @@ func (l *ResponderLoop) prepareDispatch(ctx context.Context, request IncidentReq
 	defer l.mu.Unlock()
 	l.Trust = trust
 	request.MaxResponseLoops = l.MaxBatches
-	if request.ExternalMessage != "" || pageOpened(&request) || deterministicStageReport(request.PriorStages).GetHandoffSelected() {
-		// Pages and handoffs already have a dispatch decision. The responder
-		// can request live diagnosis after it starts.
+	if !l.Incidents.admitsFindings() || pageOpened(&request) || deterministicStageReport(request.PriorStages).GetHandoffSelected() {
+		// An incident whose source owns no findings (paged), a page and a
+		// handoff already have a dispatch decision. The responder can request
+		// live diagnosis after it starts.
 		return request
 	}
 	// The automatic stage and the controller already stored open@detect; only a
@@ -364,7 +370,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 		}
 	}
 
-	if d.Investigators.Enabled() && sessionSubPath != "" && loop.hasCandidateView(request) {
+	if d.Investigators.Enabled() && sessionSubPath != "" && loop.hasCandidateView() {
 		reportDir := ""
 		if relative, pathErr := filepath.Rel(cmp.Or(d.RepositoryPVCSubPath, "."), sessionSubPath); pathErr == nil && !strings.HasPrefix(relative, "..") {
 			reportDir = filepath.Join(d.RepositoryMountPath, relative, investigationsDirName)
@@ -418,20 +424,11 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 	return result, nil
 }
 
-func (d KubernetesJobDispatcher) programTrust(ctx context.Context, request IncidentRequest) (map[string]ProgramTrust, error) {
-	trust, _, err := d.programLearning(ctx, request)
-	return trust, err
-}
-
 // programLearning derives, from one read of the durable outcomes, what each
 // learned playbook has earned: trust counters and the credited (symptom,
 // component) pairs its key is built from.
 func (d KubernetesJobDispatcher) programLearning(ctx context.Context, request IncidentRequest) (map[string]ProgramTrust, ProgramCredits, error) {
-	// External alerts deliberately carry no Go detector/coverage authority.
-	// Trust is only diagnostic metadata for that coverage, not an execution gate.
-	// Do not walk all outcomes and executable corpus history twice before
-	// claiming a worker that cannot consume that evidence.
-	if request.ExternalMessage != "" || d.Outcomes == nil {
+	if d.Outcomes == nil {
 		return nil, nil, nil
 	}
 	defer dispatchPreparationTiming(request.IncidentID, "program_trust")()
