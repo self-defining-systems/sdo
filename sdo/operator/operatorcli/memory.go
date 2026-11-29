@@ -308,7 +308,12 @@ func memoryCheck(ctx context.Context, args []string, getenv func(string) string,
 		if err != nil {
 			return exitInfra, err
 		}
-		diagnostics, err := validate.CheckAccepted(ctx, validate.Request{Telemetry: acceptedPolicy, TelemetryRegistry: telemetryRegistry(), Root: absolute, OperatorRoot: operatorRootDefault(getenv), Replay: replay, CodePath: memoryValidationCodePath(getenv), PlanCatalogs: planCatalogs(), Renderers: renderers.Catalog()}, validate.CompileCandidate)
+		audited, cleanup, err := acceptedAuditTree(ctx, absolute)
+		if err != nil {
+			return exitInfra, err
+		}
+		defer cleanup()
+		diagnostics, err := validate.CheckAccepted(ctx, validate.Request{Telemetry: acceptedPolicy, TelemetryRegistry: telemetryRegistry(), Root: audited, OperatorRoot: operatorRootDefault(getenv), Replay: replay, CodePath: memoryValidationCodePath(getenv), PlanCatalogs: planCatalogs(), Renderers: renderers.Catalog()}, validate.CompileCandidate)
 		if err != nil {
 			return exitInfra, err
 		}

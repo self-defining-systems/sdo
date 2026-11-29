@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sdo.dev/operator/broker"
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sort"
 
+	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/operatorcli/catalog/renderers"
 	"sdo.dev/operator/operatorcli/internal/processio"
 	"sdo.dev/operator/planfile"
@@ -103,11 +103,14 @@ func deploymentRender(ctx context.Context, args []string, stdout, stderr io.Writ
 		return exitInfra, err
 	}
 	explicit := *planPath != ""
-	if !explicit {
-		*planPath = filepath.Join(absolute, ".sdo", "deployment", "plan.yaml")
-	}
 	plan := &contracts.DeploymentPlan{}
-	data, err := os.ReadFile(*planPath)
+	var data []byte
+	if explicit {
+		data, err = os.ReadFile(*planPath)
+	} else {
+		// The checkout's override, read as its Upkeep migration will leave it.
+		data, err = layout.ReadDeploymentPlan(absolute)
+	}
 	switch {
 	case errors.Is(err, os.ErrNotExist) && !explicit:
 		// No override: the source is derived from the committed files.

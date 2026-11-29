@@ -1,6 +1,8 @@
 package planfile
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/imagesrc"
 	"sdo.dev/operator/imagesrc/prebuilt"
+	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/render"
 	"sdo.dev/operator/render/raw"
 )
@@ -97,5 +100,34 @@ func TestParseWithoutCatalogsStillDecodesStrictly(t *testing.T) {
 	}
 	if _, err := Parse([]byte(strings.Replace(goodPlan, "paths:", "pathz:", 1)), Catalogs{}); err == nil {
 		t.Fatal("unknown config field accepted without catalogs")
+	}
+}
+
+// Read parses a repository Upkeep has not migrated yet as the migration will
+// leave it, and a current repository strictly: the parser stays the current
+// schema's.
+func TestReadParsesAnUnmigratedOverrideAsMigrated(t *testing.T) {
+	write := func(version string) string {
+		root := t.TempDir()
+		for rel, text := range map[string]string{
+			layout.SchemaVersionFile:  version,
+			layout.DeploymentPlanFile: goodPlan + "expectedWorkloadIds: [Deployment/app/api]\n",
+		} {
+			path := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return root
+	}
+	plan, err := Read(write("14\n"), catalogs(t))
+	if err != nil || plan.GetSource().GetRendererId() != "raw" {
+		t.Fatalf("schema-14 override = %v, %v", plan, err)
+	}
+	if _, err := Read(write("15\n"), catalogs(t)); err == nil || !strings.Contains(err.Error(), "expectedWorkloadIds") {
+		t.Fatalf("a current override with a retired field must be refused: %v", err)
 	}
 }

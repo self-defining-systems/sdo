@@ -49,10 +49,8 @@ func RunController(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	// The optional override must parse when it exists; without one the
-	// source is derived from the accepted tree's files.
-	if _, err := planfile.Read(run.Controller.GetAppRoot(), planCatalogs()); err != nil && !errors.Is(err, planfile.ErrAbsent) {
-		return fmt.Errorf("controller cannot start: %w", err)
+	if err := checkControllerStartPlan(run.Controller.GetAppRoot()); err != nil {
+		return err
 	}
 	// The child and every wiring read below see the values the parent started with.
 	if err := publishResolvedSettings(policy, run.Controller.GetRepositoryMountPath()); err != nil {
@@ -72,6 +70,17 @@ func RunController(ctx context.Context, args []string) error {
 	signalled := parent.Err() == nil && ctx.Err() != nil
 	cancel()
 	return terminationResult(signalled, err)
+}
+
+// checkControllerStartPlan refuses a start on an override that does not
+// parse; without one the source is derived from the accepted tree's files. An
+// older repository's override is read as the startup Upkeep migration will
+// write it (planfile.Read), so the check never stops the start that migrates it.
+func checkControllerStartPlan(appRoot string) error {
+	if _, err := planfile.Read(appRoot, planCatalogs()); err != nil && !errors.Is(err, planfile.ErrAbsent) {
+		return fmt.Errorf("controller cannot start: %w", err)
+	}
+	return nil
 }
 
 // ErrTerminated reports a controller stopped by a signal. The process exits

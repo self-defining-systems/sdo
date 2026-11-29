@@ -1,9 +1,6 @@
 package validate
 
 import (
-	"os"
-	"path/filepath"
-
 	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/planfile"
 )
@@ -12,7 +9,9 @@ import (
 // deployment pipeline uses, so a candidate that passes here is one the
 // deployer can read.
 func (s *run) deploymentRules() {
-	data, err := os.ReadFile(filepath.Join(s.req.Root, filepath.FromSlash(layout.DeploymentPlanFile)))
+	// A candidate of an older schema is read as its migration leaves it: its
+	// schema-version diagnostic already names the one thing to do.
+	data, err := layout.ReadDeploymentPlan(s.req.Root)
 	if err != nil {
 		return
 	}

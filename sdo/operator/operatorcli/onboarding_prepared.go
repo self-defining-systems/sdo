@@ -10,6 +10,7 @@ import (
 
 	"sdo.dev/operator/broker"
 	"sdo.dev/operator/memory"
+	"sdo.dev/operator/memory/layout"
 	"sdo.dev/operator/memory/validate"
 	"sdo.dev/operator/operatorcli/catalog/telemetrysources"
 	"sdo.dev/operator/operatorcli/internal/processio"
@@ -117,4 +118,37 @@ func prepareInstallTree(ctx context.Context, repo string, derived broker.Telemet
 		}
 	}
 	return acceptedHead(ctx, repo)
+}
+
+// acceptedAuditTree is the tree the accepted audit checks: the checkout itself
+// when it holds the current schema, else a scratch clone carrying the change
+// the controller's startup Upkeep migration commits (memory.WriteSchema), so
+// the audit reports what the controller will run and leaves the checkout as it
+// was. The returned function removes the clone.
+func acceptedAuditTree(ctx context.Context, root string) (string, func(), error) {
+	older, err := layout.NeedsMigration(root)
+	if err != nil || !older {
+		return root, func() {}, err
+	}
+	dir, err := os.MkdirTemp("", "sdo-accepted-audit-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	fail := func(err error) (string, func(), error) {
+		cleanup()
+		return "", nil, fmt.Errorf("audit the accepted tree as Upkeep migrates it: %w", err)
+	}
+	if _, err := processio.Git(ctx, "clone", "-q", root, dir); err != nil {
+		return fail(err)
+	}
+	if err := memory.WriteSchema(dir); err != nil {
+		return fail(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "--allow-empty", "-m", "sdo: upkeep schema migration (audit)"}} {
+		if _, err := processio.Git(ctx, append([]string{"-c", "user.name=sdo", "-c", "user.email=sdo@invalid", "-C", dir}, args...)...); err != nil {
+			return fail(err)
+		}
+	}
+	return dir, cleanup, nil
 }
