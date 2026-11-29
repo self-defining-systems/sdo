@@ -241,6 +241,30 @@ _EXEC_WRITE = re.compile(
     r"|\bredis-cli\b[^;&|]*?\s(?i:del|unlink|set|setex|mset|expire|persist|flushdb|flushall|sadd|srem|hset|hdel"
     r"|lpush|rpush|lrem|zadd|zrem|rename)\s"
 )
+#: Document-store, cache and registry clients changing state: a mongo shell write, rename, index or lock change, an
+#: aggregation that writes a collection, a memcached flush or keyed write, or a Consul registration or KV change.
+_MONGO_WRITE = re.compile(
+    r"\.(?:insert(?:One|Many)?|update(?:One|Many|User)?|replaceOne|delete(?:One|Many)|remove|bulkWrite"
+    r"|drop(?:Database|Indexes|Index|User)?|renameCollection|create(?:Collection|Indexes|Index|User|Role)"
+    r"|findOneAnd(?:Update|Replace|Delete)|findAndModify|fsync(?:Lock|Unlock)|(?:grant|revoke)\w+)\s*\("
+    r"|\$(?:out|merge)\b|\b(?:renameCollection|collMod)\b"
+)
+_STORE_WRITE = re.compile(
+    r"\b(?:flush_all|memcflush)\b"
+    r"|\b(?:set|add|replace|delete|incr|decr|touch|append|prepend)\s+\S+[^|]*\|\s*(?:nc|ncat|telnet)\b"
+    r"|\bconsul\s+(?:services\s+(?:register|deregister)|kv\s+(?:put|delete)|catalog\s+deregister)\b"
+)
+#: A shell redirection of the local command's output: not part of what runs in the container.
+_REDIRECT = re.compile(r"^(?:\d*|&)>{1,2}")
+#: The store a client in the container reached over the network (a helper Pod writing to a cache or database).
+_HOST = r"(\$?\{?[A-Za-z][-\w.]*\}?)"
+_PEER = re.compile(
+    rf"\b(?:nc|ncat|telnet)\s+(?:-\S+\s+)*{_HOST}\s+\d+"
+    rf"|\bredis-cli\b[^;&|]*?\s-h\s*{_HOST}"
+    rf"|--host[= ]{_HOST}"
+    rf"|\b(?:mongodb|redis|https?)://(?:[^@/\s]*@)?{_HOST}"
+)
+_NAME = re.compile(r"[a-z0-9](?:[-a-z0-9.]*[a-z0-9])?")
 _NO_EFFECT = re.compile(
     r"(?im)^\s*(?:UPDATE|DELETE|INSERT\s+0)\s+0\s*$|"
     r"^\s*error:|^\s*ERROR\s*:|^.*\bError from server\b"
@@ -331,9 +355,9 @@ def _positionals(args: list[str]) -> list[str]:
     for arg in args:
         if skip:
             skip = False
-        elif arg in _KUBE_FLAGS_WITH_VALUE:
+        elif arg in _KUBE_FLAGS_WITH_VALUE or arg in {">", ">>", "2>", "2>>", "&>"}:
             skip = True
-        elif not arg.startswith("-"):
+        elif not arg.startswith("-") and not _REDIRECT.match(arg):
             out.append(arg)
     return out
 
@@ -350,20 +374,35 @@ def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
         exe, *args = segment
         exe = Path(exe).name
         if exe in {"sdo", "sdo-operator"} and _positionals(args)[:1] in (["mitigate"], ["apply"]):
-            targets.append("")
+            # A bound object (`--bind ref=Kind/namespace/name`) is the action's target; a named program has none.
+            bound = [m for arg in args if (m := re.fullmatch(r"\w+=([A-Za-z]+)/(?:[\w.-]+/)?([\w.-]+)", arg))]
+            targets.extend([_target(m[1], m[2]) for m in bound] or [""])
         if exe != "kubectl" or any(arg.startswith("--dry-run") and arg != "--dry-run=none" for arg in args):
             continue
         cut = args.index("--") if "--" in args else len(args)
         verb, *objects = _positionals(args[:cut]) or [""]
-        if verb == "exec":
-            payload = " ".join(args[cut + 1 :])
+        if verb in {"exec", "run"}:
+            remote = args[cut + 1 :]
+            redirect = next((i for i, arg in enumerate(remote) if _REDIRECT.match(arg)), len(remote))
+            payload = " ".join(remote[:redirect])
             if {"-i", "-it", "-ti", "--stdin"} & set(args[:cut]):
                 payload += " " + command  # the statement comes on stdin, from a heredoc or a pipe
-            data |= bool(
+            if (
                 (re.search(r"\bpsql\b", payload) and _SQL_WRITE.search(payload))
                 or (re.search(r"\brails\s+runner\b", payload) and _RUBY_WRITE.search(payload))
+                or (re.search(r"\bmongo(?:sh)?\b", payload) and _MONGO_WRITE.search(payload))
+                or _STORE_WRITE.search(payload)
                 or _EXEC_WRITE.search(payload)
-            )
+            ):
+                data = True
+                # The written container's workload or Pod as named on the command line (a `run` Pod is a new helper),
+                # and the stores its clients reached over the network.
+                ref = objects[0] if objects and verb == "exec" else ""
+                targets.append(_target(*ref.split("/", 1)) if "/" in ref else _target("pod", ref) if ref else "")
+                for match in _PEER.finditer(payload):
+                    host = next(group for group in match.groups() if group).split(".")[0]
+                    if host != "localhost":
+                        targets.append(f"*/{host}")
             continue
         if verb == "rollout":
             action, *objects = objects or [""]
@@ -385,7 +424,25 @@ def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
     ):
         if targets:
             targets.append(_target(kind, name))
-    return data, tuple(dict.fromkeys(targets))
+    return data, tuple(dict.fromkeys(resolved for target in targets for resolved in _resolve(target, command)))
+
+
+def _resolve(target: str, command: str) -> list[str]:
+    """A target named through a shell variable, resolved from the command text where it can be: the words of a
+    `for VAR in ...` loop, or the label value or grep word of a `VAR=$(kubectl get pod ...)` lookup (any kind)."""
+    match = re.fullmatch(r"([\w*]+)/\$\{?(\w+)\}?", target)
+    if not match:
+        return [target]
+    kind, var = match.groups()
+    if loop := re.search(rf"\bfor\s+{var}\s+in\s+([^;\n]*?)\s*;?\s*do\b", command):
+        return [_target(kind, word) for word in loop[1].split() if _NAME.fullmatch(word)] or [target]
+    if lookup := re.search(rf"\b{var}=\$\(([^)]*)\)", command):
+        name = re.search(
+            r"(?:-l\s*|--selector[= ])['\"]?[\w./-]+=([\w.-]+)|\bgrep\s+(?:-\w+\s+)*['\"]?([\w.-]+)", lookup[1]
+        )
+        if name:
+            return [f"*/{(name[1] or name[2]).rstrip('-')}"]
+    return [target]
 
 
 @dataclass(frozen=True)
@@ -956,6 +1013,25 @@ def _sdo(
         row.ttf_s, row.ttf_source = _seconds(start, at), f"fallback_{marker}"
 
 
+def inject_at(run: Path) -> datetime | None:
+    """The run's inject time: the grader's lifecycle record first, then the operator's and the harness's copies."""
+    op = run / "operator"
+    return next(
+        (
+            at
+            for value in (
+                _object(_read(run / "record.json").get("lifecycle")).get("inject_at"),
+                _read(op / "collect.json").get("inject_at"),
+                _read(run / "result.json").get("inject_at"),
+                _read(run / "run.json").get("inject_at"),
+                _read(op / "onset.json").get("inject_at"),
+            )
+            if (at := _time(value))
+        ),
+        None,
+    )
+
+
 def measure(run: Path) -> Row:
     op = run / "operator"
     record, result, metadata = (_read(run / name) for name in ("record.json", "result.json", "run.json"))
@@ -973,20 +1049,7 @@ def measure(run: Path) -> Row:
     else:
         arm = "unknown"
     lifecycle = _object(record.get("lifecycle"))
-    inject = next(
-        (
-            at
-            for value in (
-                lifecycle.get("inject_at"),
-                collect.get("inject_at"),
-                result.get("inject_at"),
-                metadata.get("inject_at"),
-                _read(op / "onset.json").get("inject_at"),
-            )
-            if (at := _time(value))
-        ),
-        None,
-    )
+    inject = inject_at(run)
     status = result.get("status") or metadata.get("status")
     valid = False if status in {"invalid", "dropped", "failed"} else _flag(record.get("valid"))
     reason = result.get("reason") or record.get("invalid_reason") or metadata.get("reason") or status or "unspecified"

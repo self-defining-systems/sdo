@@ -504,6 +504,13 @@ def arm_row(run: Path, arm: str, calls: list[tuple[int, int, str, bool, str]], l
         ("timeout 60 kubectl delete pod web-1", 'pod "web-1" deleted'),
         ("kubectl exec r-0 -- redis-cli del cache:x; kubectl exec r-0 -- redis-cli get y", "3\nError from server (x)"),
         ("kubectl get secret s; kubectl delete pod web-1", 'Error from server (Forbidden)\npod "web-1" deleted'),
+        # Document stores, caches and registries changed through their own clients.
+        ("kubectl exec mongo-0 -- mongo app --eval 'db.users.updateOne({a: 1}, {$set: {b: 2}})'", "{}"),
+        ("kubectl exec mongo-0 -- mongo app --eval 'db.old.renameCollection(\"users\")'", '{ "ok" : 1 }'),
+        ("kubectl exec mongo-0 -- mongo admin --eval 'db.fsyncUnlock()'", '{ "ok" : 1 }'),
+        ("kubectl exec mongo-0 -- mongo app --eval 'db.posts.aggregate([{$out: \"backup\"}])'", ""),
+        ("kubectl exec cache-0 -- sh -c 'echo flush_all | nc localhost 11211'", "OK"),
+        ("kubectl exec consul-0 -- consul services register /tmp/geo.json", "Registered service: geo"),
     ],
 )
 def test_every_write_kind_counts_the_same_for_both_arms(tmp_path: Path, arm: str, command: str, output: str) -> None:
@@ -519,6 +526,12 @@ def test_every_write_kind_counts_the_same_for_both_arms(tmp_path: Path, arm: str
         ("kubectl get pod web-1 # kubectl delete pod web-1", ""),
         ("kubectl patch secret s -p '{}'", "Error from server (Forbidden)"),
         ("kubectl exec r-0 -- redis-cli del cache:x", "Error from server (incident_verified): rejected"),
+        ("kubectl exec mongo-0 -- mongo app --eval 'db.users.find({a: 1}).count()' > /tmp/count", "3"),
+        (
+            "kubectl exec mongo-0 -- mongo app --eval 'db.p.find().forEach(d => print(d.id.replace(/x/, \"\")))'",
+            "1",
+        ),
+        ("kubectl exec cache-0 -- sh -c 'echo stats | nc localhost 11211'", "STAT pid 1"),
     ],
 )
 def test_reads_and_refused_writes_count_for_neither_arm(tmp_path: Path, arm: str, command: str, output: str) -> None:
