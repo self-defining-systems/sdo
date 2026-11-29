@@ -98,6 +98,9 @@ type Spec struct {
 	// ClaimWaitMinutes bounds how long a claimant waits with no pool lane for a sequence (default 240): then the
 	// experiment is paused with a "claim wait exceeded" error. Infrastructure, not part of the identity.
 	ClaimWaitMinutes int `json:"claim_wait_minutes,omitempty"`
+	// Checks run after every run's collect, before the lane is released or reset (runcheck.go): an incomplete answer
+	// is recorded and logged, never graded. Infrastructure, not part of the identity.
+	Checks []RunCheck `json:"checks,omitempty"`
 	// Lane limits what each lane's nodes may use on a host that lists lanes.cpus: whole cores and memory in total.
 	// Default: the app's (DefaultLaneLimit). Infrastructure, not part of the identity.
 	Lane           *LaneLimit `json:"lane,omitempty"`
@@ -217,6 +220,11 @@ func (s Spec) Validate() error {
 		errs = append(errs, "claim_wait_minutes must not be negative")
 	}
 	bad := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
+	for _, c := range s.Checks {
+		if err := c.validate(); err != nil {
+			bad("%v", err)
+		}
+	}
 	if !nameRE.MatchString(s.Name) {
 		bad("name %q: lowercase letters, digits and '-', at most 40", s.Name)
 	}

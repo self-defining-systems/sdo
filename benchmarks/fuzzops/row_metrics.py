@@ -185,6 +185,8 @@ class Write:
     tool_start: datetime | None = None
     #: A tool call that ran a playbook plan through SDO (`sdo mitigate`, `sdo apply`), not a direct write.
     playbook: bool = False
+    #: The report the call's output names (`Full JSON: <path>`): the written objects of an unbound playbook run.
+    report: str | None = None
 
 
 _KIND = {
@@ -242,8 +244,8 @@ _EXEC_WRITE = re.compile(
     r"|\bfind\b[^;&|]*\s-delete\b"
     r"|\bsed\s+-i\b|(?<![\d<>=])>{1,2}\s*/(?!dev/null\b)"
     r"|\bcurl\b[^;&|]*\s(?:-X\s*|--request[= ])(?:POST|PUT|PATCH|DELETE)\b"
-    r"|\bredis-cli\b[^;&|]*?\s(?i:del|unlink|set|setex|mset|expire|persist|flushdb|flushall|sadd|srem|hset|hdel"
-    r"|lpush|rpush|lrem|zadd|zrem|rename)\s"
+    r"|\b(?:redis|valkey)-cli\b[^;&|]*?\s(?i:del|unlink|set|setex|mset|expire|persist|flushdb|flushall|sadd|srem"
+    r"|hset|hdel|lpush|rpush|lrem|zadd|zrem|rename|copy|restore|client\s+unpause|config\s+set)\s"
 )
 #: Document-store, cache and registry clients changing state: a mongo shell write, rename, index or lock change, an
 #: aggregation that writes a collection, a memcached flush or keyed write, or a Consul registration or KV change.
@@ -265,7 +267,7 @@ _REDIRECT = re.compile(r"^(?:\d*|&)>{1,2}")
 _HOST = r"(\$?\{?[A-Za-z][-\w.]*\}?)"
 _PEER = re.compile(
     rf"\b(?:nc|ncat|telnet)\s+(?:-\S+\s+)*{_HOST}\s+\d+"
-    rf"|\bredis-cli\b[^;&|]*?\s-h\s*{_HOST}"
+    rf"|\b(?:redis|valkey)-cli\b[^;&|]*?\s-h\s*{_HOST}"
     rf"|--host[= ]{_HOST}"
     rf"|\b(?:mongodb|redis)://(?:[^@/\s]*@)?{_HOST}"
 )
@@ -277,7 +279,7 @@ _HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\1\b", re.DOTA
 def _store_writes(text: str) -> bool:
     """A database, cache or registry client changing state in the text a container runs."""
     return bool(
-        (re.search(r"\bpsql\b", text) and _SQL_WRITE.search(text))
+        (re.search(r"\b(?:psql|mysql|mariadb)\b", text) and _SQL_WRITE.search(text))
         or (re.search(r"\brails\s+runner\b", text) and _RUBY_WRITE.search(text))
         or (re.search(r"\bmongo(?:sh)?\b", text) and _MONGO_WRITE.search(text))
         or _STORE_WRITE.search(text)
@@ -335,12 +337,20 @@ _COMMAND_PREFIX = {
 
 #: A command the server or the database acknowledged: it took effect even when another command of the call failed.
 _RECEIPT = re.compile(
-    r"(?m)^(?:[\w.-]+/[\w.-]+ (?:configured|created|patched|scaled|restarted|replaced|labeled|annotated)\b"
+    r"(?m)^(?:[\w.-]+/[\w.-]+ (?:configured|created|patched|scaled|restarted|replaced|labeled|annotated|rolled back"
+    r"|(?:env|image|resource requirements|serviceaccount|selector) updated)\b"
     r"|[\w.-]+ \"[\w.-]+\" (?:force )?deleted\b|(?:UPDATE|DELETE|INSERT 0) [1-9])"
 )
 
 
-_REDIS_WRITE = re.compile(r"(?i)\bredis-cli\b[^;&|]*?\s(?:del|unlink|hdel|srem|zrem|lrem|expire|persist|set|flushdb)\b")
+#: A Redis-protocol client changing state: a writing command, a server setting or unpause (both change what clients
+#: get), or a script whose `redis.call` writes.
+_REDIS_WRITE = re.compile(
+    r"(?i)\b(?:redis|valkey)-cli\b[^;&|]*?\s(?:(?:del|unlink|hdel|srem|zrem|lrem|expire|persist|set|flushdb|rename|copy"
+    r"|restore)\b|client\s+unpause\b|config\s+set\b)"
+    r"|\b(?:redis|server)\.p?call\(\s*\\?['\"](?:set|setex|del|unlink|rename|renamenx|copy|restore|zadd|zrem|hset"
+    r"|hdel|sadd|srem|lpush|rpush|lrem|expire|persist)\\?['\"]"
+)
 #: Redis answers a changing command with a count or OK, on a line of its own.
 _REDIS_REPLY = re.compile(r"(?m)^(?:\(integer\) )?[1-9]\d*$|^OK$")
 
@@ -418,8 +428,58 @@ def _command_runs_playbook(command: str) -> bool:
     return any(_runs_playbook(exe, args) for exe, *args in _commands(command))
 
 
+#: A local alias for a kubectl command (`R="kubectl exec -n app deploy/cache -- redis-cli"; $R del key`).
+_KUBECTL_ALIAS = re.compile(r"(?:^|[\s;&(])(\w+)=([\"'])(kubectl\s[^\"']*)\2")
+
+
+def _expand_aliases(command: str) -> str:
+    for match in _KUBECTL_ALIAS.finditer(command):
+        command = re.sub(rf"\$\{{?{match[1]}\b\}}?", lambda _, value=match[3]: value, command)
+    return command
+
+
+#: `kubectl port-forward [flags] <ref> LOCAL:REMOTE ...`: a local client can then reach the object's store.
+_PORT_FORWARD = re.compile(
+    r"\bport-forward\b((?:\s+-{1,2}[\w-]+(?:[= ](?!\d+:)[^\s;&|)]+)?)*)\s+([a-z]+/[\w.-]+|[a-z0-9][\w.-]*)"
+    r"((?:\s+\d+(?::\d+)?)+)"
+)
+#: A local client writing through a forwarded port: a cache flush or keyed delete or set, a registry deregistration,
+#: or an HTTP request that changes state.
+_LOCAL_WRITE = re.compile(
+    r"flush_all|\bdelete\s+[\w{$]|deregister|method\s*=\s*[\"'](?:PUT|POST|DELETE)\b"
+    r"|-X\s*(?:PUT|POST|DELETE)\b|--request[= ](?:PUT|POST|DELETE)\b|\bset\s+\S+\s+\d+\s+\d+"
+)
+_LOCAL_PORT = re.compile(r"(?:127\.0\.0\.1|localhost)[\"']?\s*[:,]\s*(\d+)")
+
+
+def _port_forwards(command: str) -> dict[str, str]:
+    """Local port -> the forwarded object as a target (a Pod by name, anything else as `*/<name>`)."""
+    found = {}
+    for match in _PORT_FORWARD.finditer(command):
+        ref = match[2]
+        target = _target(*ref.split("/", 1)) if "/" in ref else _target("pod", ref)
+        kind, name = target.split("/", 1)
+        for spec in match[3].split():
+            local = spec.split(":")[0]
+            if local.isdigit() and int(local) > 0:
+                found[local] = target if kind == "pod" else f"*/{name}"
+    return found
+
+
+def _forwarded_writes(command: str, forwards: dict[str, str]) -> tuple[str, ...]:
+    """The forwarded objects a local client in the command wrote to."""
+    if not forwards or not (_LOCAL_WRITE.search(command) or _store_writes(command)):
+        return ()
+    # A local address, or the port as a word of its own (`python3 mc.py 21211 flush_all`), never a forward's spec.
+    ports = {*_LOCAL_PORT.findall(command)} | {
+        port for port in forwards if re.search(rf"(?<![\d:]){port}(?![\d:])", command)
+    }
+    return tuple(dict.fromkeys(forwards[port] for port in sorted(ports) if port in forwards))
+
+
 def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
     """Recognize supported shell mutations and their comparable Kubernetes targets."""
+    command = _expand_aliases(command)
     data = False
     targets = []
     for exe, *args in _commands(command):
@@ -454,7 +514,9 @@ def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
         elif verb not in {"apply", "patch", "edit", "delete", "scale", "replace", "create", "set", "label", "annotate"}:
             continue
         if verb == "set":
-            objects = objects[1:]
+            # `set env|image|resources ...`: the assignments (`NAME=value`, `container=image`) and removals (`NAME-`)
+            # after the objects are not objects.
+            objects = [obj for obj in objects[1:] if "=" not in obj and not obj.endswith("-")]
         if objects and all("/" in obj for obj in objects):
             targets.extend(_target(*obj.split("/", 1)) for obj in objects)
         elif len(objects) >= 2 and "/" not in objects[0]:
@@ -463,7 +525,9 @@ def _command_writes(command: str, output: str) -> tuple[bool, tuple[str, ...]]:
             targets.append("")
     # Filename-based commands still gain targets from the CLI's object-level receipts.
     for kind, name in re.findall(
-        r"(?m)^([\w.-]+)/([\w.-]+) (?:configured|created|patched|scaled|restarted|replaced)", output
+        r"(?m)^([\w.-]+)/([\w.-]+) (?:configured|created|patched|scaled|restarted|replaced|rolled back"
+        r"|(?:env|image|resource requirements|serviceaccount|selector) updated)",
+        output,
     ):
         if targets:
             targets.append(_target(kind, name))
@@ -567,8 +631,8 @@ def _db_stamps(command: str, output: str) -> Iterator[datetime]:
                 yield datetime.fromisoformat(match[1]).replace(tzinfo=timezone.utc)
 
 
-def _transcript(path: Path) -> Iterator[Write]:
-    yield from _writes(_tool_results(path))
+def _transcript(path: Path, *, errored: bool = False) -> Iterator[Write]:
+    yield from _writes(_tool_results(path), errored=errored)
 
 
 def _applied_plan(path: Path) -> Iterator[Write]:
@@ -583,21 +647,35 @@ def _applied_plan(path: Path) -> Iterator[Write]:
     yield from _writes(results())
 
 
-def _writes(results: Iterable[tuple[ToolCall, datetime, str, str, bool]]) -> Iterator[Write]:
+#: The JSON report an `sdo` command names in its output.
+_REPORT = re.compile(r"Full JSON: (\S+\.json)")
+
+
+def _writes(results: Iterable[tuple[ToolCall, datetime, str, str, bool]], *, errored: bool = False) -> Iterator[Write]:
+    """The calls that wrote. With errored, only the write calls that failed or reported no effect instead (source
+    `<provider>_tool_start_errored`): a failing call can still have written before the command that failed."""
     writes: list[Write] = []
     stamps: set[datetime] = set()
+    forwards: dict[str, str] = {}
     for call, end, provider, output, error in results:
+        # A port-forward lasts beyond its call (it runs in the background): later calls write through it.
+        forwards |= _port_forwards(call.command)
         acknowledged = _RECEIPT.search(output) or (_REDIS_WRITE.search(call.command) and _REDIS_REPLY.search(output))
-        if (error or _NO_EFFECT.search(output)) and not acknowledged:
+        failed = bool((error or _NO_EFFECT.search(output)) and not acknowledged)
+        if failed != errored:
             continue
         if output.strip() and all(
             line.endswith((" unchanged", " not patched")) for line in output.strip().splitlines()
         ):
             continue
         data, targets = _command_writes(call.command, output)
+        if forwarded := _forwarded_writes(call.command, forwards):
+            data, targets = True, tuple(dict.fromkeys((*targets, *forwarded)))
         if data or targets:
             playbook = _command_runs_playbook(call.command)
-            writes.append(Write(call.at, f"{provider}_tool_start", targets, data, end, playbook=playbook))
+            source = f"{provider}_tool_start_errored" if errored else f"{provider}_tool_start"
+            report = _REPORT.search(output) if playbook else None
+            writes.append(Write(call.at, source, targets, data, end, playbook=playbook, report=report and report[1]))
         stamps.update(_db_stamps(call.command, output))
     by_write: dict[int, datetime] = {}
     for stamp in sorted(stamps):
@@ -891,7 +969,11 @@ def _plan_writes(doc: Document) -> Iterator[Write]:
         yield from plan_writes(plan)
 
 
-def _incident_writes(doc: Document, paths: list[Path]) -> Iterator[Write]:
+def _incident_writes(doc: Document, paths: list[Path], *, errored: bool = False) -> Iterator[Write]:
+    if errored:
+        for path in paths:
+            yield from _transcript(path, errored=True)
+        return
     yield from _plan_writes(doc)
     changes = [at for change in _objects(doc.get("agent_changes")) if (at := _time(change.get("at")))]
     for path in paths:

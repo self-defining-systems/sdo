@@ -44,6 +44,8 @@ type RunFile struct {
 	Isolation *Isolation `json:"isolation,omitempty"`
 	// Layout is what the lane ran on (EKS lanes).
 	Layout *plan.Layout `json:"layout,omitempty"`
+	// ChecksIncomplete is every run check (spec checks) that was not complete; the run's status is not changed by it.
+	ChecksIncomplete string `json:"checks_incomplete,omitempty"`
 }
 
 // Version is what `fuzzops version` prints.

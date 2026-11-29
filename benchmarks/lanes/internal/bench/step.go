@@ -79,6 +79,8 @@ type Step struct {
 	// VerifyEvidence (run): the subject declares verify-evidence. Window (verify): the span of Run.
 	VerifyEvidence bool    `json:"verify_evidence,omitempty"`
 	Window         *Window `json:"window,omitempty"`
+	// Checks (run): the spec's run checks, run after collect while the lane still exists.
+	Checks []RunCheck `json:"checks,omitempty"`
 
 	// The lane's cluster: the host's cluster_up and cluster_down commands for it, and whether this
 	// build creates it (Create: it is gone; Recreate: delete it first) or this release deletes it.
@@ -167,6 +169,10 @@ type Result struct {
 	EvidenceIncomplete string `json:"evidence_incomplete,omitempty"`
 	// CollectFailed is why the collect hook failed or was killed at its limit ("" when it succeeded or was not called).
 	CollectFailed string `json:"collect_failed,omitempty"`
+	// Checks are the answers of the spec's run checks; ChecksIncomplete is every check that is not complete, one line
+	// ("" when all are). Neither changes the run's status or grade.
+	Checks           []CheckResult `json:"checks,omitempty"`
+	ChecksIncomplete string        `json:"checks_incomplete,omitempty"`
 	// Evidence is the subject's answer to verify-evidence (a run or verify step of a subject that declares it), and
 	// Window the span collected.
 	Evidence *Evidence `json:"evidence,omitempty"`
@@ -1571,6 +1577,9 @@ func (r *stepRunner) run(ctx context.Context) {
 		} else {
 			r.res.EvidenceIncomplete = evidenceProblems(filepath.Join(out, EvidenceManifest))
 		}
+		r.checks(ctx, p, rs, w)
+	} else {
+		r.checks(ctx, p, rs, Window{from, time.Now().UTC()})
 	}
 	r.safety(ctx, p, rs)
 }
