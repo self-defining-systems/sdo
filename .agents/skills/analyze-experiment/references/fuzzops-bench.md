@@ -192,3 +192,23 @@ Prometheus evidence in `observability/prometheus.jsonl.gz` may contain multiple
 `{metric, result}` rows for one metric. Join by the full series label set and
 sample timestamp across consecutive chunks. Earlier captures stored each metric
 in one row. The receipt counts distinct label sets across chunks.
+
+## Per-fault repair times
+
+`uv run python -m benchmarks.fuzzops.fault_repairs RUN_DIR [RUN_DIR ...]` prints one JSON line per fault
+member (a single-fault record, which lists no members, is one member on the object its fault id names):
+`arrived_s` (`arrived_after_s`, else `injected_at` minus the inject), `repaired` (the grader's), and for a
+repaired member `repaired_s` (seconds after the inject), `repair_source` (`plain_session`, `sdo_responder`,
+`sdo_automatic_stage` or `sdo_source_repair`), `evidence` (the row_metrics write source), `confidence` and
+`reason`. The repair is the first operator write at or after the arrival whose target is one of the member's
+objects or a Pod of that workload: transcript tool calls (an exec's container, the store a client reached with
+`nc`, `redis-cli -h`, `--host` or a `mongodb://`/`redis://` URL in the statement that writes,
+`sdo mitigate --bind ref=...`), applied plans (the namespaced objects their actions write; plans in
+`prior_stages` are the automatic stage's, others the responder's), responder change records (`Kind/ns/name`
+tokens, Pod names, and the first word as a name) and a deployed source repair (no per-object target). A target
+known only by name (a reached store, a bare name) covers only a workload of that name, never a Service or ConfigMap. An open incident's plans come from `controller-state.json`'s
+`pending_closure`. With one fault, any write counts (`confidence: sole_fault`). Unattributed reasons:
+`write_precedes_recorded_arrival` (writes on its objects only before the recorded arrival; a config fault records
+its arrival after the injector's rollout), `no_write_on_member_objects` (repaired through other objects, such as
+restarting a registry's clients, or by a named program with no bound object), `no_write_evidence`, and
+`repaired_unknown` when the record does not say (`faults_repaired` null).
