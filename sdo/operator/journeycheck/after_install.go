@@ -215,9 +215,39 @@ func SoakFollowUp(record SoakRecord) string {
 	}
 	return fmt.Sprintf("SDO installed your export, ran every probe's full checks (three passes, a second prober, altered answers) "+
 		"and ran the probes on their schedule for %s while the application was healthy. These were red:\n%s\n\n"+
-		"Fix each one, or remove a probe you cannot make reliable and say so. Re-check what you changed with "+
-		"`onboarding journeys --only ID` (add `--alter` for an altered-answers red), commit, pass `sdo-operator memory check`, and reply with one line. "+
-		"This is the only follow-up: SDO does not soak again.", record.Duration.Duration(), strings.Join(lines, "\n"))
+		"Fix each one, or remove a probe you cannot make reliable and say so. Re-check what you changed in one run, "+
+		"%s, then only what is still red: one run judges its scenarios at once, and every run pays the build, "+
+		"the memory check and the probe users' setup again. Commit, pass `sdo-operator memory check`, and reply with one line. "+
+		"This is the only follow-up: SDO does not soak again.", record.Duration.Duration(), strings.Join(lines, "\n"), recheck(red))
+}
+
+// maxRecheckList bounds the scenario IDs the follow-up spells out, in bytes.
+const maxRecheckList = 240
+
+// recheck is the one journeys command, quoted, that re-checks every red
+// scenario, with --alter when an altered-answers check is red.
+func recheck(red []Result) string {
+	seen := map[string]bool{}
+	var ids []string
+	alter := ""
+	for _, result := range red {
+		id := result.Subject
+		if result.Item == ItemSoak {
+			_, id, _ = strings.Cut(id, "/")
+		}
+		if result.Item == ItemAltered {
+			alter = " --alter"
+		}
+		if id != "" && id != "all" && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	if list := strings.Join(ids, ","); len(ids) == 0 || len(list) > maxRecheckList {
+		return "`onboarding journeys --only ID,ID" + alter + "` with every red scenario's ID"
+	}
+	return "`onboarding journeys --only " + strings.Join(ids, ",") + alter + "`"
 }
 
 // ParseSoakConfigMap decodes the record a SoakConfigMap's data holds.

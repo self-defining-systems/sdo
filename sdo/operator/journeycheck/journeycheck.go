@@ -508,12 +508,13 @@ func (j *judge) concurrent(ctx context.Context) Result {
 }
 
 // altered runs the scenario once per request and kind of wrong answer. A
-// request none of whose wrong answers is noticed checks nothing: red.
+// request none of whose wrong answers is noticed checks nothing: red. The
+// runs go from two probers at once, as the concurrent item proves safe.
 func (j *judge) altered(ctx context.Context, requests int, slowest time.Duration) Result {
 	id := j.scenario.ID
 	// Never below the request timeout: a workload whose iteration bound undercuts its own request timeout is invalid.
 	bound := max(min(max(3*slowest, 5*time.Second), j.workload.IterationTimeout.Duration()), j.workload.Timeout.Duration())
-	a := &alterer{client: j.c.Client, marker: j.scenario.Marker, previous: map[int][]byte{}, write: map[int]bool{}}
+	a := &alterer{client: j.c.Client, marker: j.scenario.Marker, previous: map[int][]byte{}, write: map[int]bool{}, clean: map[int][][]byte{}}
 	e, err := j.engine(a, j.shared, bound)
 	if err != nil {
 		return Result{ItemAltered, id, Red, err.Error()}
@@ -525,25 +526,31 @@ func (j *judge) altered(ctx context.Context, requests int, slowest time.Duration
 			return Result{ItemAltered, id, Red, "a clean run failed: " + describe(s)}
 		}
 	}
+	// Cleanup answers follow the steps and judge nothing.
+	steps := min(requests, len(j.scenario.Steps))
+	var tasks []alteration
+	for step := range steps {
+		for _, kind := range alterations {
+			// What a write answers is judged by the read after it.
+			if (!a.write[step] || kind == "empty") && a.changes(step, kind) {
+				tasks = append(tasks, alteration{step: step, kind: kind})
+			}
+		}
+	}
+	j.alterAll(ctx, a, e, bound, tasks)
 	tried, caught := 0, 0
 	var blind, missed []string
-	// Cleanup answers follow the steps and judge nothing.
-	for step := range min(requests, len(j.scenario.Steps)) {
+	for step := range steps {
 		stepTried, stepCaught, line := 0, 0, ""
 		var lost []string
-		for _, kind := range alterations {
-			if a.write[step] && kind != "empty" {
-				continue // what a write answers is judged by the read after it
-			}
-			a.start(step, kind)
-			s := j.iterate(ctx, e)
-			if !a.applied || s.Outcome == traffic.OutcomeInvalid || s.Requests <= step {
+		for _, t := range tasks {
+			if t.step != step || !t.counted {
 				continue
 			}
-			line = a.line
+			line = t.line
 			stepTried++
-			if s.Outcome == traffic.OutcomeOK {
-				lost = append(lost, kind)
+			if t.ok {
+				lost = append(lost, t.kind)
 			} else {
 				stepCaught++
 			}
@@ -567,6 +574,61 @@ func (j *judge) altered(ctx context.Context, requests int, slowest time.Duration
 		return Result{ItemAltered, id, Red, detail + "; checks nothing: " + strings.Join(blind, "; ")}
 	}
 	return Result{ItemAltered, id, Green, detail}
+}
+
+// alteration is one altered run and, once run, what it showed.
+type alteration struct {
+	step int
+	kind string
+	// counted says the wrong answer was given and the run reached it; ok
+	// that the run passed anyway; line is the request altered.
+	counted, ok bool
+	line        string
+}
+
+// alterAll runs every alteration, from the first prober (a, e) and a second
+// one beside it; the second finishes its setup in a clean run first and
+// leaves the rest to the first if that fails.
+func (j *judge) alterAll(ctx context.Context, a *alterer, e *traffic.Engine, bound time.Duration, tasks []alteration) {
+	queue := make(chan int, len(tasks))
+	for i := range tasks {
+		queue <- i
+	}
+	close(queue)
+	work := func(a *alterer, e *traffic.Engine, j *judge) {
+		for i := range queue {
+			t := &tasks[i]
+			a.start(t.step, t.kind)
+			s := j.iterate(ctx, e)
+			if !a.applied || s.Outcome == traffic.OutcomeInvalid || s.Requests <= t.step {
+				continue
+			}
+			t.counted, t.ok, t.line = true, s.Outcome == traffic.OutcomeOK, a.line
+		}
+	}
+	var running sync.WaitGroup
+	if len(tasks) > 1 {
+		second := *j
+		second.next += 2000
+		b := a.twin(j.c.Client)
+		if f, err := second.engine(b, &sharedSetup{}, bound); err == nil {
+			running.Add(1)
+			go func() {
+				defer running.Done()
+				// The setup requests of its first run are not the steps the
+				// alterations count.
+				if len(j.scenario.Setup) > 0 {
+					b.start(passThrough, "")
+					if s := second.iterate(ctx, f); s.Outcome != traffic.OutcomeOK {
+						return
+					}
+				}
+				work(b, f, &second)
+			}()
+		}
+	}
+	work(a, e, j)
+	running.Wait()
 }
 
 func contains(values []string, want string) bool {
