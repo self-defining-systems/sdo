@@ -242,6 +242,10 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 	if state.Refresh {
 		state.Coverage = nil
 	}
+	// opening is the view the opening diagnosis ran on. The first turn plans on
+	// it while it is fresh (see stageOpeningView); empty on a later pass, a
+	// page or a resumed stage.
+	var opening openingView
 	if state.Coverage == nil {
 		var runs []ProgramRun
 		var err error
@@ -286,8 +290,15 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 			var cancelOpen context.CancelFunc
 			openCtx, cancelOpen = context.WithTimeout(ctx, bound)
 			defer cancelOpen()
-			stage.readPlaybookDetectors(openCtx, loop, state, loop.clock().Add(bound/2))
-			runs = loop.InitialDiagnose(openCtx)
+			// The detectors' fresh reading is the opening diagnosis's snapshot:
+			// read moments ago, with nothing written since.
+			openStarted := loop.clock()
+			read := stage.readPlaybookDetectors(openCtx, loop, state, loop.clock().Add(bound/2))
+			detectorsRead := loop.clock()
+			runs, opening = loop.initialDiagnoseOn(openCtx, read)
+			slog.Info("deterministic_stage_opening", "incident_id", state.Request.IncidentID,
+				"playbook_detectors_ms", detectorsRead.Sub(openStarted).Milliseconds(), "diagnose_ms", loop.clock().Sub(detectorsRead).Milliseconds(),
+				"snapshot_reused", read.snapshot != nil, "diagnoses", len(runs))
 			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, loop.acceptedRepository(), state.Request.SourceCommit)
 		}
 		if !state.Refresh {
@@ -437,7 +448,12 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 				continue
 			}
 			// The turn's diagnoses share one live view: nothing is written
-			// between them.
+			// between them. The first turn's is the opening diagnosis's while
+			// it is fresh: its matches are diagnosed again and planned on the
+			// same snapshot, its reads served from that snapshot's cache.
+			if turnView == nil && start == 0 {
+				turnView = stageOpeningView(loop, opening)
+			}
 			if turnView == nil {
 				fresh, err := loop.snapshotView(ctx)
 				if err != nil {
@@ -640,6 +656,17 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 		return report, err
 	}
 	return report, nil
+}
+
+// stageOpeningView is the opening diagnosis's view when the first turn may
+// plan on it: its snapshot is no older than one diagnosis deadline and SDO has
+// written nothing since. A Match there is a live diagnosis made moments ago;
+// an older view, or any later turn, takes a fresh snapshot.
+func stageOpeningView(loop *ResponderLoop, opening openingView) program.ReadView {
+	if opening.view == nil || opening.at.IsZero() || len(loop.applicationsLog) > 0 || loop.clock().Sub(opening.at) > loop.deadline() {
+		return nil
+	}
+	return opening.view
 }
 
 func stageAttemptKey(id string, bindings program.Bindings) string {
@@ -1327,7 +1354,7 @@ func diagnosisFailure(v program.Verdict) string {
 // until; a detector with no answer by then keeps the findings the incident
 // opened with. With no detector that names a learned playbook, nothing is read
 // and nothing waits.
-func (stage *DeterministicResponseStage) readPlaybookDetectors(ctx context.Context, loop *ResponderLoop, state *IncidentState, until time.Time) {
+func (stage *DeterministicResponseStage) readPlaybookDetectors(ctx context.Context, loop *ResponderLoop, state *IncidentState, until time.Time) (latest timedSnapshot) {
 	pending := loop.playbookDetectors(state.Findings)
 	if len(pending) > 0 {
 		var m appmap.Map
@@ -1345,7 +1372,11 @@ func (stage *DeterministicResponseStage) readPlaybookDetectors(ctx context.Conte
 	defer cancel()
 	response := ToolResponse{Findings: []sdk.Finding{}}
 	for {
-		pending = loop.readDetectorsOnce(ctx, pending, &response)
+		var read timedSnapshot
+		pending, read = loop.readDetectorsOnce(ctx, pending, &response)
+		if read.snapshot != nil {
+			latest = read
+		}
 		if len(pending) == 0 || ctx.Err() != nil || !loop.clock().Before(until) || stage.diagnoseBackoff(ctx) != nil {
 			break
 		}
@@ -1373,6 +1404,7 @@ func (stage *DeterministicResponseStage) readPlaybookDetectors(ctx context.Conte
 		loop.findings = append([]sdk.Finding(nil), state.Findings...)
 		loop.Request.Findings = append([]sdk.Finding(nil), state.Request.Findings...)
 	})
+	return latest
 }
 
 // detectorsOnFailingPaths keeps the detectors whose learned playbooks may fix
@@ -1527,7 +1559,7 @@ func detectorPodReads(detector sdk.Detector) func(podread.Query) bool {
 // detectors that did not answer: failed, or with a read left unread this time.
 // It holds both loop locks, as the opening diagnosis does, so it runs between
 // tool calls and never beside a write.
-func (l *ResponderLoop) readDetectorsOnce(ctx context.Context, detectors []sdk.Detector, response *ToolResponse) []sdk.Detector {
+func (l *ResponderLoop) readDetectorsOnce(ctx context.Context, detectors []sdk.Detector, response *ToolResponse) ([]sdk.Detector, timedSnapshot) {
 	ctx, closeMemory := withMemoryScope(ctx)
 	defer closeMemory()
 	wants := make([]func(podread.Query) bool, len(detectors))
@@ -1543,8 +1575,9 @@ func (l *ResponderLoop) readDetectorsOnce(ctx context.Context, detectors []sdk.D
 	defer l.mu.Unlock()
 	view, err := l.snapshotView(withFreshPodReads(ctx, fresh))
 	if err != nil {
-		return detectors
+		return detectors, timedSnapshot{}
 	}
+	read := timedSnapshot{snapshot: viewSnapshot(view), at: l.lastSnapshotAt}
 	var unanswered, answering []sdk.Detector
 	for i, detector := range detectors {
 		if fresh.unreadAny(wants[i]) {
@@ -1574,5 +1607,5 @@ func (l *ResponderLoop) readDetectorsOnce(ctx context.Context, detectors []sdk.D
 		}
 		response.DetectorStates = append(response.DetectorStates, evaluation)
 	}
-	return unanswered
+	return unanswered, read
 }

@@ -359,7 +359,12 @@ type ResponderLoop struct {
 	matchedPlanErrors    map[string]error
 	terminalPlanErrors   map[string]*NonExecutablePlanError
 	lastDiagnosisView    program.ReadView
-	findings             []sdk.Finding
+	// reuseSnapshot, when set, is the snapshot the next snapshotView reads
+	// instead of taking one: read moments ago, with nothing written since.
+	reuseSnapshot sdk.DetectionContext
+	// lastSnapshotAt is when snapshotView last took a snapshot.
+	lastSnapshotAt time.Time
+	findings       []sdk.Finding
 	// GitRead, when set, replaces the git process that reads accepted program
 	// sources for revisions; a simulation serves them from memory.
 	GitRead func(ctx context.Context, repository string, args ...string) ([]byte, error)
@@ -575,6 +580,30 @@ func (l *ResponderLoop) FailureSignals() []string {
 }
 
 func (l *ResponderLoop) InitialDiagnose(ctx context.Context) []ProgramRun {
+	runs, _ := l.initialDiagnoseOn(ctx, timedSnapshot{})
+	return runs
+}
+
+// timedSnapshot is a cluster snapshot and when it was read; the zero value is
+// none.
+type timedSnapshot struct {
+	snapshot sdk.DetectionContext
+	at       time.Time
+}
+
+// openingView is the read view an opening diagnosis ran on, the snapshot's
+// cycle cache included, and when its snapshot was read.
+type openingView struct {
+	view program.ReadView
+	at   time.Time
+}
+
+// initialDiagnoseOn is InitialDiagnose on reuse, a snapshot the caller read
+// moments ago with nothing written since (the stage's fresh reading of its
+// playbook detectors), or on a fresh one when reuse is empty. It returns the
+// view the diagnosis ran on, without the capture's recording, for the stage
+// to plan its first turn on.
+func (l *ResponderLoop) initialDiagnoseOn(ctx context.Context, reuse timedSnapshot) ([]ProgramRun, openingView) {
 	ctx, closeMemory := withMemoryScope(ctx)
 	defer closeMemory()
 	l.operationMu.Lock()
@@ -588,7 +617,21 @@ func (l *ResponderLoop) InitialDiagnose(ctx context.Context) []ProgramRun {
 		l.capturePhase = "open@detect"
 	}
 	defer func() { l.capturePhase = "" }()
-	return l.diagnose(ctx, l.findings, true)
+	at := reuse.at
+	if reuse.snapshot == nil {
+		at = time.Time{}
+	}
+	l.reuseSnapshot = reuse.snapshot
+	defer func() { l.reuseSnapshot = nil }()
+	runs := l.diagnose(ctx, l.findings, true)
+	opening := openingView{view: l.lastDiagnosisView, at: at}
+	if recording, ok := opening.view.(*sdktest.RecordingReadView); ok {
+		opening.view = recording.ReadView
+	}
+	if opening.at.IsZero() {
+		opening.at = l.lastSnapshotAt
+	}
+	return runs, opening
 }
 
 // hasLearnedPlaybooks reports whether any registered playbook is not the
@@ -1109,14 +1152,20 @@ func (l *ResponderLoop) phase(name string) func() { return l.trace.begin(name) }
 func (l *ResponderLoop) snapshotView(ctx context.Context) (program.ReadView, error) {
 	started := l.clock()
 	defer func() { l.timing.capture += l.clock().Sub(started) }()
-	if l.Provider == nil {
-		return nil, errors.New("snapshot provider is unavailable")
-	}
-	endSnapshot := l.phase("snapshot")
-	snapshot, err := l.Provider.Snapshot(ctx)
-	endSnapshot()
-	if err != nil {
-		return nil, err
+	snapshot := l.reuseSnapshot
+	l.reuseSnapshot = nil
+	if snapshot == nil {
+		if l.Provider == nil {
+			return nil, errors.New("snapshot provider is unavailable")
+		}
+		endSnapshot := l.phase("snapshot")
+		taken, err := l.Provider.Snapshot(ctx)
+		endSnapshot()
+		if err != nil {
+			return nil, err
+		}
+		snapshot = taken
+		l.lastSnapshotAt = l.clock()
 	}
 	if l.ReadView == nil {
 		return nil, errors.New("live read view is unavailable")

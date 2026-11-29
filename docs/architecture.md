@@ -317,6 +317,11 @@ The automatic response stage sends all its matched plans in one apply with one r
 fixed 45 s stage budget (`DefaultStageBudget`); that apply is numbered separately and never spends the
 agent's rounds. Matches the stage could not apply or verify in time reach the agent in `prior_stages`
 with skip reason `stage_budget`.
+The opening reads the cluster once: the fresh reading of the detectors that name a learned playbook
+is the snapshot the opening diagnosis runs on, and the first turn diagnoses its matches again and
+plans on that same snapshot (its reads come from the snapshot's cycle cache) while it is no older
+than one diagnosis deadline and SDO has written nothing since; an older opening, and every later turn,
+reads a fresh snapshot (`stageOpeningView`, `runtime/stage_latency_test.go` ratchets the time to first write).
 Before handoff, a finding that a learned playbook explains can ask the automatic stage to run
 again (at most eight passes, each within the same budget). A pass retries skipped attempts and
 retains receipts for attempts that wrote in the one `deterministic` report. Handoff waits for
