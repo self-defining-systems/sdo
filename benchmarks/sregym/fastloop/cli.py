@@ -733,6 +733,7 @@ def _runtime_config(args: argparse.Namespace, environment: FastloopEnvironment, 
         lifecycle_timeout_seconds=getattr(args, "lifecycle_timeout", None),
         frozen_memory=getattr(args, "frozen_memory", False),
         external_incidents=getattr(args, "external_incidents", False),
+        external_opener=getattr(args, "external_opener", "injection"),
         reflection_guidance=getattr(args, "reflection_guidance", None),
         code_path=getattr(args, "code_path", "go"),
         code_path_overrides=getattr(args, "code_path_overrides", "") or "",
@@ -2609,6 +2610,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--ablation-repository", help="override the per-app variant repository (toy proof uses a local repo)"
     )
     run.add_argument("--frozen-memory", action="store_true", help="keep closure evidence private and disable learning")
+    run.add_argument(
+        "--external-incidents",
+        action="store_true",
+        help="SDO mode external (requires --frozen-memory): no detector runs; an external page opens the incident",
+    )
+    run.add_argument(
+        "--external-opener",
+        choices=("injection", "page"),
+        default="injection",
+        help="with --external-incidents: the adapter pages at injection, or the eval page hook pages later",
+    )
     run.add_argument("--code-path", choices=("go", "shell"), default="go")
     run.add_argument(
         "--code-path-overrides",

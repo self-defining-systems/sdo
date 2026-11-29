@@ -1107,7 +1107,7 @@ def run_persistent_stage(
             )
         known.update(_known_incident_ids(state))
         inject()
-        if config.external_incidents:
+        if config.external_incidents and config.external_opener == "injection":
             ops.open_external_incident(control, inputs.namespace, f"external-{uuid.uuid4().hex}", inputs.application)
 
     try:

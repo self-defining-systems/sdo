@@ -60,6 +60,9 @@ class RuntimeConfig:
     force_reflection: bool | None = None
     frozen_memory: bool = False
     external_incidents: bool = False
+    # With external incidents, who opens the incident: ``injection`` (the adapter's operator page at injection) or
+    # ``page`` (nothing at injection; the eval harness's page hook writes the inbox at first impact or its deadline).
+    external_opener: str = "injection"
     code_path: str = "go"
     code_path_overrides: str = ""
 
@@ -107,6 +110,10 @@ class RuntimeConfig:
             raise TypeError("external_incidents must be a boolean")
         if self.external_incidents and not self.frozen_memory:
             raise ValueError("external incidents require frozen memory")
+        if self.external_opener not in ("injection", "page"):
+            raise ValueError(f"external_opener must be injection or page, not {self.external_opener!r}")
+        if self.external_opener == "page" and not self.external_incidents:
+            raise ValueError("external_opener page requires external incidents")
         if type(self.frozen_memory) is not bool:
             raise TypeError("frozen_memory must be a boolean")
         if type(self.permissive_responder) is not bool:

@@ -1865,6 +1865,56 @@ def test_external_stage_delivers_only_after_injection_and_skips_health_baseline(
     assert resolution["responder_finished_at"] == (DETECTED + timedelta(seconds=35)).isoformat()
 
 
+def test_external_stage_with_the_page_opener_opens_nothing_at_injection(tmp_path):
+    """The eval page hook opens the incident later (first impact or its deadline); injection only injects."""
+
+    class PagedOps(FakeOps):
+        def inject_after_resume(self, *_args, **_kwargs):
+            pytest.fail("external incidents must not run a detector baseline")
+
+        def open_external_incident(self, *_args, **_kwargs):
+            pytest.fail("with the page opener the adapter must not page at injection")
+
+    ops = PagedOps()
+    inputs = _inputs(tmp_path, "external")
+    inputs = replace(
+        inputs,
+        runtime_config=replace(
+            inputs.runtime_config, frozen_memory=True, external_incidents=True, external_opener="page"
+        ),
+    )
+
+    def inject_then_page():
+        ops.events.append(("fault", "external"))
+        ops.states[control_namespace_for(inputs.namespace)]["pending_closure"] = {
+            "request": {
+                "incident_id": "page-1",
+                "namespace": "synthetic",
+                "external_message": "Application: synthetic",
+            },
+            "result": {"status": "completed"},
+            "detected_at": DETECTED.isoformat(),
+            "dispatched_at": (DETECTED + timedelta(seconds=1)).isoformat(),
+            "responder_completed_at": (DETECTED + timedelta(seconds=40)).isoformat(),
+            "verified_at": (DETECTED + timedelta(seconds=40)).isoformat(),
+            "unconfirmed_reason": "CLOSURE_UNCONFIRMED_REASON_EXTERNAL_COMPLETION",
+        }
+
+    resolution = run_persistent_stage(
+        inputs, ops=ops, run_lifecycle=lambda: True, inject=inject_then_page, clock=_clock(ops)
+    )
+    assert resolution["incident_resolution_scope"] == "external_trigger_to_responder_completion"
+    assert resolution["incident_resolution_seconds"] == 40
+
+
+def test_the_page_opener_requires_external_incidents(tmp_path):
+    config = _inputs(tmp_path, "external").runtime_config
+    with pytest.raises(ValueError, match="requires external incidents"):
+        replace(config, external_opener="page")
+    with pytest.raises(ValueError, match="injection or page"):
+        replace(config, frozen_memory=True, external_incidents=True, external_opener="later")
+
+
 def test_external_ingress_payload_has_no_problem_or_oracle_context(monkeypatch):
     from benchmarks.sregym.adapter import persistent
 
