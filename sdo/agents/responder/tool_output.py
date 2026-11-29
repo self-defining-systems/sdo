@@ -161,6 +161,14 @@ def summarize_response(response: dict[str, Any], details_file: str) -> dict[str,
             for option in options[:MENU_OPTIONS_SHOWN]
         ]
         summary["options_omitted"] = max(0, len(options) - MENU_OPTIONS_SHOWN)
+    playbooks = response.get("playbooks")
+    if isinstance(playbooks, list) and playbooks:
+        # Mode external: every learned playbook, by name, as SDO listed it; never cut or reordered.
+        summary["playbooks"] = [
+            {name: _brief(str(item.get(name, "")), 240) for name in ("id", "title", "usage")}
+            for item in playbooks
+            if isinstance(item, dict)
+        ]
     fixes = (
         [_brief(run["mitigate_command"], 240) for run in runs if isinstance(run, dict) and run.get("mitigate_command")]
         if isinstance(runs, list)
@@ -248,6 +256,7 @@ def render_summary(summary: dict[str, Any]) -> str:
         for name in ("report", "changed")
         if summary.get(name)
     )
+    lines.extend(f"playbook {item['id']}: {item['title']} ({item['usage']})" for item in summary.get("playbooks", []))
     lines.extend("To fix: " + command for command in summary.get("to_fix", []))
     if summary.get("next_commands"):
         lines.append("Next: " + ", ".join(summary["next_commands"]))

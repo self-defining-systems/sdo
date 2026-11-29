@@ -69,3 +69,16 @@ def test_new_sdk_actions_remain_in_complete_menu_without_repeated_schema_stdout(
     assert len(summary["options"]) + summary["options_omitted"] == summary["option_count"]
     assert "Full schema description" not in json.dumps(summary)
     assert "RunJob" in {item["option_id"] for item in response["menu"]["options"]}
+
+
+def test_the_no_detector_playbook_listing_is_shown_whole_in_its_order() -> None:
+    """Mode external: `sdo menu` lists every learned playbook by name with its own title; none is cut or reordered."""
+    playbooks = [
+        {"id": f"pb-{index:02d}", "title": f"Synthetic repair {index}", "usage": f"sdo diagnose pb-{index:02d}"}
+        for index in range(25)
+    ]
+    summary = tool_output.summarize_response(
+        {"command": "menu", "summary": "0 options", "playbooks": playbooks}, "/tmp/d"
+    )
+    lines = [line for line in tool_output.render_summary(summary).splitlines() if line.startswith("playbook ")]
+    assert lines == [f"playbook {p['id']}: {p['title']} ({p['usage']})" for p in playbooks]

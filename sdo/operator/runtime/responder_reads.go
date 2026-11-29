@@ -55,6 +55,7 @@ func (l *ResponderLoop) readOnce(ctx context.Context, request ToolRequest) (read
 			CorpusSessionRoot: l.CorpusSessionRoot, sessionID: l.sessionID, MaxBatches: l.MaxBatches,
 			batches: l.batches, loopOpen: l.loopOpen, applySeq: l.applySeq, continuation: l.continuation,
 			findings: append([]sdk.Finding(nil), l.findings...), preApplyCaptured: l.preApplyCaptured,
+			titleRoot: l.WorkingProgramRoot,
 		}
 		read.sourceCompared = maps.Clone(l.sourceCompared)
 		if l.menuSession != nil {

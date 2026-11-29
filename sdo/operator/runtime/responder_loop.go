@@ -180,6 +180,9 @@ type ToolResponse struct {
 	// detection.hide_findings_from_agent: it is encoded with no healthy or
 	// unresolved bit, which would read as a detector verdict.
 	findingsHidden bool
+	// Playbooks lists every learned playbook, by name with its own title, for
+	// an incident with no detector (external_playbooks.go).
+	Playbooks []PlaybookListing `json:"playbooks,omitempty"`
 }
 
 type ToolCall struct {
@@ -301,9 +304,13 @@ type ResponderLoop struct {
 	CorpusSessionRoot   string
 	RecoverySessionRoot string
 	capturePhase        string
-	sourceCompared      map[string]bool
-	stageNotes          []StageNote
-	timing              toolTiming
+	// titleRoot is the responder's checkout for playbook titles in an
+	// isolated read copy, which leaves WorkingProgramRoot empty so it never
+	// rebuilds programs (external_playbooks.go).
+	titleRoot      string
+	sourceCompared map[string]bool
+	stageNotes     []StageNote
+	timing         toolTiming
 	// trace times the phases of the Handle call in progress (nil outside one).
 	trace            *phaseTrace
 	preApplyCaptured bool
@@ -601,6 +608,14 @@ func (l *ResponderLoop) handle(ctx context.Context, request ToolRequest) (respon
 	if l.Request.ExternalMessage != "" && (request.Command == "check" || request.Command == "verify" || request.Command == "detect" && !l.ExternalClues) {
 		response.VerificationStatus = VerificationAwaitingResponderCompletion
 		response.Summary = "External incident: detectors are disabled. Investigate with live reads and return your completed result when done."
+		if request.Command == "verify" {
+			runs, err := l.appliedPlaybookDiagnoses(ctx)
+			if err != nil {
+				response.Error = err.Error()
+			}
+			response.ProgramRuns = runs
+			response.Summary += appliedDiagnosesSummary(runs)
+		}
 		return response
 	}
 	if l.Request.MaxResponseLoops > 0 {

@@ -122,6 +122,12 @@ func WritePlaybookIndex(root string) (bool, error) {
 var indexTitleEscaper = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
 
 func indexTitle(readme []byte, id string) string {
+	return indexTitleEscaper.Replace(PlaybookTitle(readme, id))
+}
+
+// PlaybookTitle is a playbook's own title: the first "# " heading of its
+// README after any front matter, or its ID when it has none.
+func PlaybookTitle(readme []byte, id string) string {
 	text := string(readme)
 	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
 		if _, body, closed := strings.Cut(rest, "---\n"); closed {
@@ -131,7 +137,7 @@ func indexTitle(readme []byte, id string) string {
 	for _, line := range strings.Split(text, "\n") {
 		if title, ok := strings.CutPrefix(line, "# "); ok {
 			if title = strings.TrimSpace(title); title != "" {
-				return indexTitleEscaper.Replace(title)
+				return title
 			}
 			break
 		}

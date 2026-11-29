@@ -143,6 +143,9 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 		}
 		menu.Options = append(menu.Options, &contracts.MitigationOption{DisabledReason: entry.compileError, OptionId: id, ProgramId: entry.programID, ProgramRevision: l.programRevision(entry.programID), DependencyRevision: l.programRevision(entry.programID), Effects: []contracts.MitigationOption_Effect{contracts.MitigationOption_EFFECT_SDK_PLAN_ACTION}, MaxActionsPerRound: 32, Bindings: menuBindings(entry.bindings)})
 	}
+	if l.noDetectorIncident() {
+		response.Playbooks = l.learnedPlaybookListing()
+	}
 	menu.MenuId = "menu-" + menuDigest(menu)
 	l.menu = menu
 	l.menuEntries.advertise(entries)
