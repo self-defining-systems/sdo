@@ -5,6 +5,7 @@ import (
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/contracts/settings"
+	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/sdk/program"
 )
 
@@ -62,13 +63,17 @@ type PlaybookCatalog interface {
 	Programs(accepted program.ProgramRegistry) program.ProgramRegistry
 	// Snapshot is the logical memory snapshot an agent task carries, given the accepted one.
 	Snapshot(accepted *contracts.OperationalMemorySnapshot) *contracts.OperationalMemorySnapshot
-	// CheckoutExclusions are the repository paths an agent checkout leaves out of its working tree without deleting
-	// them: publication treats them as untouched. Empty keeps the full checkout.
+	// CheckoutExclusions are the repository paths (broker.Broker.ProposalCheckoutExclusions patterns) the responder's
+	// incident checkout leaves out of its tree and its history: the broker isolates the checkout, and publication
+	// treats the paths as untouched. Empty keeps the full clone.
 	CheckoutExclusions() []string
 	// AgentRequest removes learned-playbook evidence from the agent-facing copy of an incident request.
 	AgentRequest(*contracts.IncidentRequest)
 	// AgentTool removes learned-playbook evidence from a tool response the agent reads.
 	AgentTool(ToolResponse) ToolResponse
+	// AgentDetector reports whether the agent sees a detector and its findings. Detection runs every accepted
+	// detector; a catalog without learned playbooks hides the learned detectors that exist to retrieve them.
+	AgentDetector(sdk.DetectorSpec) bool
 	// Listing is the complete playbook list sdo menu shows, given the response's registry and each playbook's own
 	// description: every playbook, sorted by name, unranked. Nil when the menu's options, bound from the incident's
 	// findings, are the list.
@@ -111,8 +116,9 @@ func (v ResponderView) resolved() ResponderView {
 // AgentRequest is the agent-facing copy of an incident request, edited in place.
 func (v ResponderView) AgentRequest(request *contracts.IncidentRequest) {
 	v = v.resolved()
-	v.Findings.AgentRequest(request)
+	// The catalog reads the snapshot's learned detectors before a provider withholds detector source.
 	v.Playbooks.AgentRequest(request)
+	v.Findings.AgentRequest(request)
 }
 
 // AgentTool is the agent-facing form of a tool response.
@@ -137,6 +143,9 @@ func (v ResponderView) AgentReflection(request *contracts.ReflectionRequest) {
 	v.Findings.AgentReflection(request)
 	if request.GetClosure().GetRequest() != nil {
 		v.Playbooks.AgentRequest(request.Closure.Request)
+	}
+	if request.GetMemorySnapshot() != nil {
+		request.MemorySnapshot = v.Playbooks.Snapshot(request.MemorySnapshot)
 	}
 }
 

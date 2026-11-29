@@ -363,7 +363,10 @@ type ResponderLoop struct {
 	// GitRead, when set, replaces the git process that reads accepted program
 	// sources for revisions; a simulation serves them from memory.
 	GitRead func(ctx context.Context, repository string, args ...string) ([]byte, error)
-	drift   []sdk.Finding
+	// AcceptedRepository holds the accepted commits the request names; accepted-state reads go there, never to the
+	// incident checkout (accepted_repository.go). Empty reads the request's worktree.
+	AcceptedRepository string
+	drift              []sdk.Finding
 	// batches counts the agent's response loops, the budget the agent is told.
 	// A loop is one act→verify cycle: loopOpen is set by the first write after a
 	// verification and cleared by the next one. applySeq numbers every apply,

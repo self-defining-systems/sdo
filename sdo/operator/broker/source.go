@@ -455,5 +455,5 @@ func (b *Broker) SourceChange(ctx context.Context, incidentID string, phase Phas
 	if err != nil {
 		return SourceChange{}, err
 	}
-	return SourceChangeOf(ctx, proposal.Path, proposal.BaseCommit)
+	return SourceChangeOf(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 }

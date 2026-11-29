@@ -1015,7 +1015,7 @@ and executor checks govern execution; the benchmark adapter owns strict experime
 | SDO-started investigators | `sdo/operator/runtime/investigators*.go`, `sdo/agents/responder/investigation.py` | Active, off by default (`response.investigators: 0`) | With `response.investigators` N > 0, when the responder has made no progress Go can see by `response.investigator_delay` after its first own tool call (60 s; fast fixes and an agent dispatched before it starts working pay nothing; the start is re-checked after the briefs render, so none starts after verification): no known write, no alert of the set cleared (the controller's own evaluations, so it holds with `agent.recording` off) and no verified recovery, Go renders one brief per top candidate node with non-routine evidence (candidate view; none when there is no view, i.e. an external incident without `response.external_clues`; with clues an external incident arms them like any other) and runs each as the responder's own task with `investigator_brief` set: own Job, session directory, proxy scope and tool allow-list (`sdo detect/changes/timeline/map/try/source`, answered on a private copy of the loop), same exec-capable scope, read-only by prompt only. The report is `IncidentResult.investigation_report` text; Go keeps it in memory (never under `.sdo/`), parses only its `Verdict:` first line for display, and shows it through `sdo investigations` plus one `investigators: ...` line on the first later `sdo detect`. It never feeds IncidentResult, closure or learning; the responder is never prompted about it. `StopResponder` ends them before the closing turn and seal, and the dispatcher ends them when the responder returns. They fail soft and wait at most 20 s for provider capacity. |
 | Standby responder transport | `sdo/operator/worker_registry/standby*.go`, `operatorcli/standby.go`, `sdo/agents/responder/standby.py` | Active | One incident-free preloaded worker; create-only single-use claim, atomic directory exchange onto the canonical paths, exact accepted revision; immediate cold fallback. |
 | Compiler distribution | `sdo/operator/toolchain/`, `sdo/operator/cmd/sdo-go-cache/`, `Dockerfile.runtime`, `scripts/sdo-images.hcl` | Active | Controller startup seeds image-bound read-only compiler mounts for every worker it dispatches; a worker without a completed seed falls back to a private init-container copy. Workers run Go through the read-through cache helper (`/go/bin/sdo-go-cache`, shipped in the toolchain's `/go`): it reads the controller's build cache (`.sdo-runtime/build/go-cache` on the repository volume, mounted read only) and then the image seed in place, and writes only new entries to private scratch, so a worker's first memory check reuses what the controller compiled and validated for the accepted memory; no validation or ownership bypass. |
-| Commit authority | `sdo/operator/broker/` | Active | The Go broker serializes sharing controllers, replays stale diffs, validates the merged tree, returns typed conflicts, and alone publishes role-owned changes; verified source publishing is bound to a trusted candidate-tree digest and the deployer receipt. `StageCandidate` commits a validated candidate in a private stage without moving the accepted head; `Accept` fast-forwards to it only when Go's evidence binds to its commit, tree and effective tree and the head has not moved (`Publish` is stage then accept). `AcceptDeployed` is `Accept` for a candidate the trusted Deployer applied and verified: it recomputes the evidence's tree and effective tree from the stage, records the deployment evidence for the accepted commit before the head moves, and so makes a responder source repair (actor `responder`, phase `proposal`) the newest deployment, the one image pins follow. The operability report of each verified deployment and health commit is bound and recorded by the broker (`broker/operability.go`) outside `.sdo/`. |
+| Commit authority | `sdo/operator/broker/` | Active | The Go broker serializes sharing controllers, replays stale diffs, validates the merged tree, returns typed conflicts, and alone publishes role-owned changes; verified source publishing is bound to a trusted candidate-tree digest and the deployer receipt. `StageCandidate` commits a validated candidate in a private stage without moving the accepted head; `Accept` fast-forwards to it only when Go's evidence binds to its commit, tree and effective tree and the head has not moved (`Publish` is stage then accept). A responder checkout with `ProposalCheckoutExclusions` is isolated (`isolated_checkout.go`: a new repository whose one parentless commit is the accepted tree without the excluded files); `Proposal.CheckoutBase` is that commit and every diff in the checkout uses it, while stages and replays use `BaseCommit`. `AcceptDeployed` is `Accept` for a candidate the trusted Deployer applied and verified: it recomputes the evidence's tree and effective tree from the stage, records the deployment evidence for the accepted commit before the head moves, and so makes a responder source repair (actor `responder`, phase `proposal`) the newest deployment, the one image pins follow. The operability report of each verified deployment and health commit is bound and recorded by the broker (`broker/operability.go`) outside `.sdo/`. |
 | Logical operational memory | `sdo/contracts/proto/.../outcome.proto`, `sdo/operator/memory/`, `outcome_derivation/` | Active | Go supplies immutable proposal-commit-bound logical catalogs across concurrent publications, validates direct reflection and judge edits, prepares generic health policy detectors, and stores typed outcomes as versioned per-incident JSON documents. |
 | Outcome reflection and reuse | `sdo/agents/responder/reflection_worker.py`, `sdo/operator/runtime/native_broker.go` | Active | Go persists one per-cause eligibility result before committing each successful outcome. Exact positive and fixed-negative cases use deterministic recording; questions and rejected cases use the in-session reflection worker. Both paths use the same proposal checkout, independent validator and broker publication; repeat recording adds no README note. Go also labels each case it records with the incident's opening keys and suspects (schema 8), derives an omitted learning decision from the diff, stamps playbook provenance front matter, and derives a playbook's credited (symptom, component) pairs from `success` outcomes (`runtime.ProgramCreditIndex`; read by the stage from R3). |
 | Namespace onboarding | `sdo/operator/onboarding/`, `operatorcli/onboarding.go`, `runtime/source_onboarding.go` | Active | Create-once acknowledgement of install-time identities after a confirmed full in-cluster detector sweep, including event-driven partial schedules, available rendered inventory and admissible health/render lineage; accepted-source dependencies and pre-existing identities are distinct from incident findings and learning evidence. |
@@ -1372,9 +1372,7 @@ is the composition root: it builds, from that selection,
 - a `PlaybookCatalog` (`playbook_catalog.go`): learned (today), none (built-in source
   restore and the designer-owned health objective only; the program registry, the task's
   memory snapshot and fields, sdo tool output and the responder checkout carry no learned
-  playbook, note or reference; the broker leaves `.sdo/playbooks/*` but the health
-  objective, `.sdo/lib/` and `.sdo/corpus/` out of the incident checkout with
-  sparse-checkout, which publication treats as untouched), or listed (learned, plus the
+  playbook, note or reference; see "Playbook-free isolation" below), or listed (learned, plus the
   unranked, name-sorted, described, untruncated listing `sdo menu` shows for a paged
   incident, which has no findings to rank by; its `sdo verify` re-runs the Diagnose of the
   playbooks the agent applied);
@@ -1385,10 +1383,56 @@ is the composition root: it builds, from that selection,
   key reaches the agent; an inbox page is kept) and the catalog. Detection, opening, the
   automatic stage and closure always read the controller's own copies.
 
+Playbook-free isolation (`response.playbooks: none`). Each channel through which the
+responder agent could reach learned memory, and how it is closed:
+
+- Checkout files and Git history: the catalog's `CheckoutExclusions` are `.sdo/playbooks/*`
+  except the health objective, `.sdo/lib/`, `.sdo/corpus/`, `.sdo/outcomes/` (outcome
+  documents record surfaced and applied playbooks, program runs and tool answers) and
+  `.sdo/diagnostics/detectors/learned/` (a learned detector is named for its playbook and its
+  manifest, Spec and findings name it). With exclusions the broker isolates the incident
+  checkout (`broker/isolated_checkout.go`): a fresh `git init` whose only, parentless commit
+  holds the accepted tree without the excluded files and without any kept detector package
+  that names an excluded playbook or imports an excluded library. Only those blobs are copied
+  in, as one self-contained pack, so no accepted commit, earlier version, pack, alternate,
+  remote or reflog entry exists to reveal them. `Proposal.BaseCommit` stays the accepted commit
+  (stages, replays, ledgers, the task's `repository_base_commit` and snapshot binding).
+  `Proposal.CheckoutBase` is the isolated commit. Every Git operation in the checkout
+  (`ChangedPaths`, `SourceChangeOf`, the partition, source rules, the reflection carry, and the
+  checkout's own memory-check context) diffs against it. Publication copies the agent's
+  changed paths onto a private stage of the accepted base, so excluded files are untouched,
+  never deleted, and a new file under an excluded directory is still the agent's change.
+- Accepted-state reads (the application map for recovery verification, data workloads,
+  program revisions, the working-program probe) go to the accepted repository
+  (`accepted_repository.go`) rather than the incident checkout, in every configuration. The
+  probe never asks about a program the response's registry does not hold, so `sdo diagnose`
+  cannot confirm that a learned ID exists.
+- Learned detectors keep running in the controller. The catalog's `AgentDetector` hides them
+  from the agent: the responder loop does not evaluate them, and their findings and evaluations
+  are dropped from the loop's request, current evidence and cached findings
+  (`agent_detectors.go`). The task drops them using the snapshot's detector classes, and the
+  snapshot drops learned detectors whole.
+- The task: earlier attempts, relevant outcomes (applied IDs or summaries naming a learned ID),
+  surfaced playbooks, coverage, initial runs, prior-stage diagnoses, mitigations and handoff
+  applied IDs are stripped. The closing turn's snapshot goes through the catalog too, although
+  the playbook-free modes never run a closing, cleanup or reflection turn (`Validate` and
+  frozen memory).
+- The agent's pod does not mount the controller's Go build cache, which holds every accepted
+  program compiled (`KubernetesExecutor.IsolatedMemory`).
+- Skills, worker environment and incident pages carry nothing generated from the
+  application's memory.
+
+What this does not close: the responder service account is cluster-admin, and its token is
+mounted in the agent container, so the agent could read SDO's own state from the cluster (the
+controller-state ConfigMap, or the repository volume through a pod it creates). Closing that
+needs a narrower responder role, not a playbook catalog.
+
 `composition_architecture_test.go` keeps reads of those settings inside
 `composition*.go`, and `mode_matrix_test.go` runs every supported combination (full,
 detectors off, detectors as clues, playbooks off, both off, findings hidden) through the
-same wiring against shared invariants. A new configuration is a settings file; a new
+same wiring against shared invariants. `mode_matrix_history_test.go` builds each entry's
+incident checkout with a real broker from the catalog's exclusions and checks the Git-object,
+loop, task, probe, build-cache and accepted-read invariants. A new configuration is a settings file; a new
 behaviour is a new implementation of one of these interfaces, selected in `Compose`.
 
 ### Composable code paths

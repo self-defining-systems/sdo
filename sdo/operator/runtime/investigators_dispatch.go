@@ -169,6 +169,7 @@ func (d KubernetesJobDispatcher) runInvestigator(ctx context.Context, base *cont
 		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
 		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
 		TaskPayload:            string(payload),
+		IsolatedMemory:         d.View.isolatesMemory(),
 	}
 	result, err := executor.Execute(ctx, task)
 	if err != nil {

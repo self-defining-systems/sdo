@@ -157,7 +157,9 @@ func (d KubernetesJobDispatcher) PrepareDispatch(ctx context.Context, request In
 		if snapshot, err = d.withEarlierAttempts(ctx, snapshot, request); err != nil {
 			return IncidentRequest{}, err
 		}
-		snapshots = append(snapshots, d.View.resolved().Playbooks.Snapshot(snapshot))
+		// The responder view strips the catalog's memory with the rest of the request: it reads the learned
+		// detectors the snapshot names first.
+		snapshots = append(snapshots, snapshot)
 	}
 	_, payload, err := encodeIncidentAgentTask(request, d.Registry, d.AgentID, d.View, snapshots...)
 	if err != nil {
@@ -188,7 +190,7 @@ func (l *ResponderLoop) prepareDispatch(ctx context.Context, request IncidentReq
 	}
 	defer func() { l.capturePhase = "" }()
 	request.InitialProgramRuns = l.diagnose(ctx, l.findings, false)
-	fillProgramRevisions(ctx, request.InitialProgramRuns, request.RepositoryWorktree, request.SourceCommit)
+	fillProgramRevisions(ctx, request.InitialProgramRuns, l.acceptedRepository(), request.SourceCommit)
 	request.PlaybookCoverage = coverage.Coverage(request.Findings, request.InitialProgramRuns, l.lastDiagnosisView, trust)
 	return request
 }
@@ -314,6 +316,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 		CredentialsSecret: d.CredentialsSecret, Environment: environment, PollInterval: d.PollInterval, SessionPVCSubPath: sessionSubPath,
 		CapturedCorpusReadOnly: d.RequireMemorySnapshot,
 		TaskPayload:            request.PreparedAgentTask,
+		IsolatedMemory:         d.View.isolatesMemory(),
 	}
 	if d.beforeClaim != nil {
 		d.beforeClaim()
@@ -391,7 +394,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 	if loop != nil {
 		result.ProgramToolCalls = loop.ToolCalls()
 		result.ProgramRuns = loop.ProgramRuns()
-		fillProgramRevisions(ctx, result.ProgramRuns, request.RepositoryWorktree, request.SourceCommit)
+		fillProgramRevisions(ctx, result.ProgramRuns, d.acceptedRepository(request), request.SourceCommit)
 		result.PlanApplications = loop.ApplicationEvidence()
 		result.RepairActions = loop.ApplicationRepairReceipts(result.RepairActions)
 		if result.Status == IncidentCompleted {
@@ -399,7 +402,7 @@ func (d KubernetesJobDispatcher) dispatch(ctx context.Context, request IncidentR
 			result.PlanApplications = loop.ApplicationEvidence()
 			result.ProgramToolCalls = loop.ToolCalls()
 			result.ProgramRuns = loop.ProgramRuns()
-			fillProgramRevisions(ctx, result.ProgramRuns, request.RepositoryWorktree, request.SourceCommit)
+			fillProgramRevisions(ctx, result.ProgramRuns, d.acceptedRepository(request), request.SourceCommit)
 		}
 		result.RepairActions = append(result.RepairActions, loop.MenuRepairActions()...)
 		result.ProgramFailureSignals = loop.FailureSignals()

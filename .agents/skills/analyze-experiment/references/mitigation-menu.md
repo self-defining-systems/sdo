@@ -10,7 +10,10 @@ selection-ledger, fencing, quiescence, provenance, health-reader or credential-d
 For an incident with no findings to rank playbooks by (`mode: external`), the menu response also carries
 `playbooks[]` (`id`, `description`, `diagnose`, `mitigate`): every playbook of the response, sorted by ID, each with
 its README's own description, unranked; the CLI prints it whole. With `response.playbooks: none` the response's
-registry holds no learned playbook, so neither options nor the listing name one. In `mode: external`, `sdo verify`
+registry holds no learned playbook, so neither options nor the listing name one. The agent's incident checkout then
+has an isolated history: its one commit (not the accepted base) holds no learned playbook, library, corpus case,
+outcome document or learned detector, and learned detectors' findings never appear in the agent's tool answers.
+A `git log` the agent ran in the checkout shows one commit; that is expected, not a broker fault. In `mode: external`, `sdo verify`
 re-runs the Diagnose of each playbook the agent applied and returns those `program_runs`.
 
 ## Multiple options and pending rollouts

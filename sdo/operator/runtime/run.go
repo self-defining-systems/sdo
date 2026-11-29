@@ -698,6 +698,8 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		buildLoop := func(request IncidentRequest) *ResponderLoop {
 			memoryCatalogMu.RLock()
 			defer memoryCatalogMu.RUnlock()
+			agentSees := newAgentDetectors(composition.Playbooks, detectors)
+			request = agentSees.request(request)
 			loop := NewResponderLoop(request, options.Programs, snapshotProvider, detectors, PlanExecutor{
 				Client: GenericPlanClient{TypedPlanClient: TypedPlanClient{Client: bootstrapProvider.Client, ExecConfig: planExecConfig, ProtectedNamespace: protectedNamespace, ScriptImage: scriptJobImage, ScriptNamespace: *controlNamespace, ScriptNode: lifecycleio.Getenv("SDO_CONTROLLER_NODE"), ScriptRepositoryMount: *repositoryMountPath, ScriptRepositoryPVC: *repositoryPVC, ScriptRepositorySubPath: *repositoryPVCSubPath}, Objects: genericCapture}, Source: planSource,
 
@@ -706,13 +708,13 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			if len(TrafficWorkloadNames(detectors)) > 0 {
 				loop.Traffic = proberAPI
 			}
-			loop.WorkingProgramRoot = request.RepositoryWorktree
+			loop.WorkingProgramRoot, loop.AcceptedRepository = request.RepositoryWorktree, resolvedRoot
 			loop.Incidents = composition.Incidents
-			loop.Detectors = composition.Incidents.responderDetectors(detectors)
+			loop.Detectors = agentSees.detectors(composition.Incidents.responderDetectors(detectors))
 			loop.View = composition.View
 			// Backups live on the repository volume beside the other
 			// controller state, outside the published .sdo/ tree.
-			loop.Executor.Stores = &StoreAccess{Read: loop.gitRead(), Snapshot: snapshotProvider, Backups: FileBackupStore{Root: filepath.Join(*repositoryMountPath, ".sdo-runtime", "backups")}, Payloads: storePayloads}
+			loop.Executor.Stores = &StoreAccess{Read: loop.gitRead(), Repository: resolvedRoot, Snapshot: snapshotProvider, Backups: FileBackupStore{Root: filepath.Join(*repositoryMountPath, ".sdo-runtime", "backups")}, Payloads: storePayloads}
 			if policy.Response.Menu {
 				loop.MenuConfig = productionResponderMenu()
 				loop.MenuConfig.Unexplained = func(ctx context.Context) (UnexplainedRemovalAssessment, error) {
@@ -759,7 +761,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 					loop.MutationGate = gate
 				}
 			}
-			loop.CachedFindings = func() ToolResponse { return controller.cachedFindingView(request.IncidentID) }
+			loop.CachedFindings = func() ToolResponse { return agentSees.tool(controller.cachedFindingView(request.IncidentID)) }
 			loop.ExternalReceipts = externalReceiptsSource(policy.Agent.Recording, *repositoryMountPath, request.IncidentID, controller.clock)
 			loop.VerifyResult = func(ctx context.Context, result IncidentResult) ToolResponse {
 				if controller == nil {
@@ -773,7 +775,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 				}
 				controller.mu.Lock()
 				defer controller.mu.Unlock()
-				return cloneIncidentRequest(controller.currentIncidentRequest)
+				return agentSees.evidence(cloneIncidentRequest(controller.currentIncidentRequest))
 			}
 			loop.DiagnosisDeadline = time.Duration(policy.Response.DiagnosisDeadline)
 			if controller != nil {
@@ -839,7 +841,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if !clientInjected && jobDispatch && isJobDispatcher && policy.Response.Standby && standbyEnabled(jobEnvironment) {
 		d := jobDispatcher
 		standbyEnvironment := standbyWorkerEnvironment(jobEnvironment)
-		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true}, d.AgentID, *application)
+		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true, IsolatedMemory: d.View.isolatesMemory()}, d.AgentID, *application)
 		standbyCtx, stopStandby := context.WithCancel(renewalCtx)
 		if err := pool.Start(standbyCtx); err != nil {
 			stopStandby()

@@ -37,7 +37,7 @@ func (b *Broker) carryWorkingPrograms(ctx context.Context, incidentID, target st
 	if err != nil {
 		return err
 	}
-	paths, err := validate.ChangedPaths(ctx, responder.Path, responder.BaseCommit)
+	paths, err := validate.ChangedPaths(ctx, responder.Path, responder.CheckoutBaseCommit())
 	if err != nil {
 		return err
 	}

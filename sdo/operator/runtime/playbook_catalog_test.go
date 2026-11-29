@@ -127,7 +127,8 @@ func TestNoPlaybookCatalogKeepsOnlyBuiltinAndDesignerPlaybooks(t *testing.T) {
 	}
 
 	exclusions := catalog.CheckoutExclusions()
-	for _, want := range []string{layout.PlaybooksDir + "/*", "!" + layout.PlaybookDir(layout.HealthObjectivePlaybook) + "/", layout.LibrariesDir + "/", layout.CorpusDir + "/"} {
+	for _, want := range []string{layout.PlaybooksDir + "/*", "!" + layout.PlaybookDir(layout.HealthObjectivePlaybook) + "/", layout.LibrariesDir + "/", layout.CorpusDir + "/",
+		layout.OutcomesDir + "/", layout.DetectorsDir + "/learned/"} {
 		if !slices.Contains(exclusions, want) {
 			t.Fatalf("CheckoutExclusions = %v, missing %q", exclusions, want)
 		}
@@ -169,6 +170,48 @@ func TestNoPlaybookCatalogKeepsOnlyBuiltinAndDesignerPlaybooks(t *testing.T) {
 	}
 	if got := catalog.Listing(catalogTestRegistry(t, "restart-worker"), func(string) string { return "" }); got != nil {
 		t.Fatalf("Listing = %v", got)
+	}
+}
+
+// The playbook-free catalog hides learned detectors from the agent: their findings, evaluations and snapshot entries
+// (named for their playbook, describing it), and free text of prior outcomes or handoffs naming a learned playbook.
+func TestNoPlaybookCatalogHidesLearnedDetectors(t *testing.T) {
+	catalog := catalogOf(func(c *settings.Components) { c.LearnedPlaybooks = false })
+	learnedSpec := sdk.DetectorSpec{ID: "worker-stuck", Class: sdk.DetectorClassLearned}
+	if catalog.AgentDetector(learnedSpec) || !catalog.AgentDetector(sdk.DetectorSpec{ID: "availability", Class: sdk.DetectorClassHealth}) {
+		t.Fatal("the playbook-free catalog must hide learned detectors and only them")
+	}
+	if !catalogOf(func(*settings.Components) {}).AgentDetector(learnedSpec) {
+		t.Fatal("the learned catalog hides a learned detector")
+	}
+	request := &contracts.IncidentRequest{
+		Findings:        []*contracts.Finding{{DetectorId: "worker-stuck", Summary: "stuck"}, {DetectorId: "availability", Summary: "down"}},
+		DetectorHistory: []*contracts.DetectorEvaluation{{DetectorId: "worker-stuck"}, {DetectorId: "availability"}},
+		RelevantOutcomes: []*contracts.PriorOutcomeEvidence{
+			{IncidentId: "named", RepairActionSummaries: []string{"ran restart-worker by hand"}},
+			{IncidentId: "plain", RepairActionSummaries: []string{"scaled api"}},
+		},
+		PriorStages: []*contracts.StageReport{{HandoffState: &contracts.HandoffState{AppliedPlaybookIds: []string{"restart-worker", SourceRestoreID}}}},
+		MemorySnapshot: &contracts.OperationalMemorySnapshot{
+			Playbooks: []*contracts.MemoryPlaybook{{Id: "restart-worker", Markdown: "restart"}},
+			Detectors: []*contracts.MemoryDetector{
+				{Id: "worker-stuck", DetectorClass: string(sdk.DetectorClassLearned), PossiblePlaybookIds: []string{"restart-worker"}, Description: "learned"},
+				{Id: "availability", DetectorClass: string(sdk.DetectorClassHealth)},
+			},
+		},
+	}
+	catalog.AgentRequest(request)
+	if len(request.GetFindings()) != 1 || request.GetFindings()[0].GetDetectorId() != "availability" || len(request.GetDetectorHistory()) != 1 {
+		t.Fatalf("findings %v, history %v: the learned detector reached the agent", request.GetFindings(), request.GetDetectorHistory())
+	}
+	if len(request.GetRelevantOutcomes()) != 1 || request.GetRelevantOutcomes()[0].GetIncidentId() != "plain" {
+		t.Fatalf("relevant outcomes = %v", request.GetRelevantOutcomes())
+	}
+	if got := request.GetPriorStages()[0].GetHandoffState().GetAppliedPlaybookIds(); !slices.Equal(got, []string{SourceRestoreID}) {
+		t.Fatalf("handoff applied playbooks = %v", got)
+	}
+	if detectors := request.GetMemorySnapshot().GetDetectors(); len(detectors) != 1 || detectors[0].GetId() != "availability" {
+		t.Fatalf("snapshot detectors = %v", detectors)
 	}
 }
 
