@@ -66,7 +66,7 @@ func (e *sourceRestoreEvidence) departures(ctx context.Context, view program.Rea
 	}
 	set := buildSuspectSet(detectInput{Request: request, View: view})
 	var restorable []SourceDeparture
-	for _, departure := range SourceDepartures(departureInput(request, view, set.onset), componentObjects(view, component, namespace)) {
+	for _, departure := range SourceDepartures(departureInput(request, view, set.causeBound), componentObjects(view, component, namespace)) {
 		if departure.Command() != "" && !(automatic && departure.SeenHealthy) {
 			restorable = append(restorable, departure)
 		}
