@@ -3,11 +3,14 @@ package operatorcli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -23,11 +26,12 @@ import (
 	"sdo.dev/operator/memory/validate"
 	"sdo.dev/operator/memoryhost/hostio"
 	"sdo.dev/operator/operatorcli/internal/processio"
+	"sdo.dev/operator/safefs"
 )
 
 // OnboardingJourneysUsage documents "sdo-operator onboarding journeys".
 const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo DIR --namespace NS [--only ID,ID] [--alter] [--soak 5m]
-                                       [--plan | --quick --only ID] [--verbose | --json]
+                                       [--plan | --quick --only ID | --cadence] [--verbose | --json]
                                        [--kubeconfig FILE] [--operator-root DIR] [--seed FILE]
 
   Runs the probes in DIR's working tree (no commit needed) against the healthy application, through
@@ -57,9 +61,16 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
                      passed its checks, sampled on a schedule. It stops early once every scenario
                      is red or has 10 samples, none failed. An onboarding session refuses it: the
                      installed controller soaks the export after the session.
-  In an onboarding session a run over every probe (no --only, not --plan or --quick) is refused: after
-  the session SDO runs every probe's full checks with --alter beside the soak and sends one follow-up
-  if one is red. Finish with --plan and --quick --only ID; re-check a red it names with --only ID.
+  --cadence runs every probe on its schedule, as the installed controller will, for two minutes (twice
+  the per-minute window rate limiters use) instead of the checks above, and judges the samples as the
+  soak does: a request the application refuses with HTTP 429 is red with the step and request, a probe
+  that only waited out another's 429 names that probe, and failures that begin late in the run and keep
+  coming are called a likely rate or quota limit. It skips memory check and the checklist. In an
+  onboarding session --plan says when the probes changed since their last clean --cadence run.
+  In an onboarding session a run over every probe (no --only, not --plan, --quick or --cadence) is
+  refused: after the session SDO runs every probe's full checks with --alter beside the soak and sends
+  one follow-up if one is red. Finish with --cadence, --plan and --quick --only ID; re-check a red it
+  names with --only ID.
   --only selects exact IDs or, for unmatched filters, ID substrings. --plan builds the probes and prints the
   checklist, schedule and budget without a cluster: nothing is sent.
   Probe cadence targets detection within 30s by default. Set a different target in the human
@@ -88,6 +99,7 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	only := flags.String("only", "", "comma-separated scenario IDs or substrings")
 	alter := flags.Bool("alter", false, "also alter each answer")
 	soak := flags.Duration("soak", 0, "also run passing selected scenarios this long")
+	cadence := flags.Bool("cadence", false, "run every probe on its schedule for two minutes instead of the checks")
 	asJSON := flags.Bool("json", false, "print the report as JSON")
 	verbose := flags.Bool("verbose", false, "print every finding and progress")
 	quick := flags.Bool("quick", false, "validate memory and run one iteration of the selected scenario")
@@ -100,11 +112,14 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	if flags.NArg() != 0 || *namespace == "" || !filepath.IsAbs(*repo) {
 		return 0, errors.New("journeys requires --repo (absolute path) and --namespace")
 	}
+	if *cadence && (*only != "" || *plan || *quick || *alter || *soak != 0) {
+		return 0, errors.New("--cadence runs every probe on its schedule, as installed: it takes no --only, --plan, --quick, --alter or --soak")
+	}
 	if *soak != 0 && onboardingSession(processio.Environment) {
 		return 0, errors.New("--soak is not needed in an onboarding session: after this session SDO installs the export, soaks its probes and sends one follow-up if one fails; commit and finish")
 	}
-	if !*plan && !*quick && *only == "" && onboardingSession(processio.Environment) {
-		return 0, errors.New("a full run is not needed in an onboarding session: after this session SDO runs every probe's full and altered-answer checks with the soak and sends one follow-up if one fails; finish with --plan and --quick --only ID")
+	if !*plan && !*quick && !*cadence && *only == "" && onboardingSession(processio.Environment) {
+		return 0, errors.New("a full run is not needed in an onboarding session: after this session SDO runs every probe's full and altered-answer checks with the soak and sends one follow-up if one fails; finish with --cadence, --plan and --quick --only ID")
 	}
 	if *quick && (*only == "" || strings.Contains(*only, ",") || *plan || *alter || *soak != 0) {
 		return 0, errors.New("--quick requires --only with one exact scenario ID and cannot combine with --plan, --alter or --soak")
@@ -112,7 +127,9 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	slog.SetLogLoggerLevel(slog.LevelWarn) // the build's stage lines are not findings
 	var memoryResults []journeycheck.Result
 	var memoryCheck *journeycheck.MemoryCheck
-	if !*quick {
+	// The cadence run is a live check of the schedule alone.
+	checks := !*quick && !*cadence
+	if checks {
 		memoryResults, memoryCheck = journeysMemoryCheck(ctx, *repo, *operatorRoot)
 	}
 	if *seed == "" && !*plan {
@@ -130,7 +147,7 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	var given []appmap.GivenJourney
 	var applicationMap appmap.Map
 	var mapErr string
-	if !*quick {
+	if checks {
 		var err error
 		given, applicationMap, mapErr, err = journeyGoalAndMap(*repo)
 		if err != nil {
@@ -155,7 +172,7 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 		return 0, err
 	}
 	options, err := json.Marshal(journeycheck.Options{
-		Namespace: *namespace, SeedPath: *seed, Only: parts, Alter: *alter, Soak: *soak,
+		Namespace: *namespace, SeedPath: *seed, Only: parts, Alter: *alter, Soak: *soak, Cadence: *cadence,
 		Plan: *plan, Once: *quick, Verbose: *verbose, DetectionTarget: target,
 	})
 	if err != nil {
@@ -169,13 +186,19 @@ func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Wr
 	if err := json.Unmarshal(output.Bytes(), &report); err != nil {
 		return 0, fmt.Errorf("read the probe report: %w", err)
 	}
-	if !*quick {
+	if checks {
 		if mapErr != "" {
 			report.Results = append([]journeycheck.Result{{Item: "application-map", Subject: "all", Status: journeycheck.Red, Detail: mapErr}}, report.Results...)
 		}
 		report.Results = append(memoryResults, report.Results...)
 		report.Memory = memoryCheck
 		report.AddChecklist(given, applicationMap)
+		if *plan && onboardingSession(processio.Environment) {
+			report.CadenceDue = cadenceDue(*repo, diagnostics)
+		}
+	}
+	if *cadence && !report.Red() {
+		recordCadence(*repo, diagnostics)
 	}
 	if *asJSON {
 		data, err := json.Marshal(report)
@@ -324,4 +347,57 @@ func goalJourneys(repo string) ([]appmap.GivenJourney, error) {
 		return nil, fmt.Errorf(".sdo/goal.md: %w", err)
 	}
 	return given, nil
+}
+
+// cadenceMarker is the checkout-relative file holding the fingerprint of the
+// probes of the checkout's last clean cadence run, inside .git beside the
+// probe-identity seed: never part of the export.
+const cadenceMarker = ".git/sdo-journeys/cadence"
+
+// cadenceFingerprint is a digest of every traffic file (scenarios and
+// workloads) under diagnostics, so any probe or schedule edit changes it.
+func cadenceFingerprint(diagnostics string) (string, error) {
+	sum := sha256.New()
+	root := filepath.Join(diagnostics, "traffic")
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		fmt.Fprintf(sum, "%s\x00%d\x00", rel, len(data))
+		sum.Write(data)
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// cadenceDue is the line that asks for a cadence run when the probes changed
+// since the checkout's last clean one; "" when none is due.
+func cadenceDue(repo, diagnostics string) string {
+	fingerprint, err := cadenceFingerprint(diagnostics)
+	if err == nil {
+		if recorded, readErr := os.ReadFile(filepath.Join(repo, cadenceMarker)); readErr == nil && strings.TrimSpace(string(recorded)) == fingerprint {
+			return ""
+		}
+	}
+	return fmt.Sprintf("cadence: the probes changed since their last clean cadence run: before you finish, run `sdo-operator onboarding journeys --repo DIR --namespace NS --cadence` once (%s, every probe on its schedule) and fix what it finds red, such as a request the application rate-limits", journeycheck.CadenceRun)
+}
+
+// recordCadence marks the probes under diagnostics as passing a cadence run.
+// Best effort: without the marker the next --plan asks for the run again.
+func recordCadence(repo, diagnostics string) {
+	fingerprint, err := cadenceFingerprint(diagnostics)
+	if err != nil {
+		return
+	}
+	if safefs.MkdirAll(repo, filepath.Dir(cadenceMarker), 0o700) == nil {
+		_ = safefs.WriteFile(repo, cadenceMarker, []byte(fingerprint+"\n"), 0o600)
+	}
 }

@@ -60,6 +60,12 @@ type Report struct {
 	// Plan says the run only read the schedule: nothing was sent or judged.
 	Plan bool `json:"plan,omitempty"`
 	Once bool `json:"once,omitempty"`
+	// Cadence says the run sampled every probe on its schedule instead of
+	// the one-shot checks (Options.Cadence).
+	Cadence bool `json:"cadence,omitempty"`
+	// CadenceDue, when set, asks for a cadence run: the probes changed
+	// since the checkout's last clean one.
+	CadenceDue string `json:"cadence_due,omitempty"`
 	// Log is, for a single pass, every request the scenario sent and the
 	// start of each answer, in order, credentials redacted.
 	Log []string `json:"log,omitempty"`
@@ -619,6 +625,12 @@ func (r Report) summary() string {
 	fmt.Fprintf(&b, "; %.2f of %.1f requests/s planned\n", r.PlannedRate, r.Cap)
 	if r.Plan {
 		b.WriteString("plan only: the schedule was read, no request was sent and no probe judged\n")
+	}
+	if r.Cadence {
+		fmt.Fprintf(&b, "cadence: every probe ran on its schedule for %s\n", CadenceRun)
+	}
+	if r.CadenceDue != "" {
+		b.WriteString(r.CadenceDue + "\n")
 	}
 	return b.String()
 }
