@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"sdo.dev/operator/kubereads"
@@ -93,6 +94,92 @@ func LoadProbeIdentitySeed(path string) ([]byte, error) {
 		return nil, fmt.Errorf("read probe-identity seed: %w", err)
 	}
 	return checkSeed(path, stored)
+}
+
+// ProbeIdentitySecret is the control-namespace Secret in which the installed
+// controller publishes its probe-identity seed, under ProbeIdentitySecretKey,
+// so a host command that provisions probe users (onboarding journeys,
+// onboarding check) provisions them with the controller's passwords instead of
+// resetting them to another seed's. The seed file on the repository volume
+// stays the one authority; the Secret is its copy.
+const (
+	ProbeIdentitySecret    = "sdo-probe-identity"
+	ProbeIdentitySecretKey = "seed"
+)
+
+// PublishProbeIdentitySeed copies the seed at path (created when absent) into
+// the ProbeIdentitySecret of controlNamespace, replacing a copy that differs.
+func PublishProbeIdentitySeed(ctx context.Context, client kubernetes.Interface, controlNamespace, path string) error {
+	seed, err := LoadProbeIdentitySeed(path)
+	if err != nil {
+		return err
+	}
+	secrets := client.CoreV1().Secrets(controlNamespace)
+	current, err := secrets.Get(ctx, ProbeIdentitySecret, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		want := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: ProbeIdentitySecret, Namespace: controlNamespace, Labels: map[string]string{"app.kubernetes.io/managed-by": "sdo"}},
+			Type: corev1.SecretTypeOpaque, Data: map[string][]byte{ProbeIdentitySecretKey: seed}}
+		if _, err = secrets.Create(ctx, want, metav1.CreateOptions{}); !apierrors.IsAlreadyExists(err) {
+			if err != nil {
+				return fmt.Errorf("publish probe-identity seed: %w", err)
+			}
+			return nil
+		}
+		current, err = secrets.Get(ctx, ProbeIdentitySecret, metav1.GetOptions{})
+	}
+	if err != nil {
+		return fmt.Errorf("read published probe-identity seed: %w", err)
+	}
+	if bytes.Equal(current.Data[ProbeIdentitySecretKey], seed) {
+		return nil
+	}
+	updated := current.DeepCopy()
+	if updated.Data == nil {
+		updated.Data = map[string][]byte{}
+	}
+	updated.Data[ProbeIdentitySecretKey] = seed
+	if _, err := secrets.Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("publish probe-identity seed: %w", err)
+	}
+	return nil
+}
+
+// PublishedProbeIdentitySeed reads the seed the controller of
+// controlNamespace published; found is false when it published none.
+func PublishedProbeIdentitySeed(ctx context.Context, client kubernetes.Interface, controlNamespace string) (seed []byte, found bool, err error) {
+	secret, err := client.CoreV1().Secrets(controlNamespace).Get(ctx, ProbeIdentitySecret, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read the installed controller's probe-identity seed in %s: %w", controlNamespace, err)
+	}
+	seed, err = checkSeed("Secret "+controlNamespace+"/"+ProbeIdentitySecret, secret.Data[ProbeIdentitySecretKey])
+	return seed, err == nil, err
+}
+
+// ScratchProbeIdentityMount writes seed into a new private temporary
+// directory laid out like the controller's repository volume (the seed at
+// ProbeIdentitySeedPath(mount)), for a host command's probes; cleanup removes
+// it.
+func ScratchProbeIdentityMount(seed []byte) (mount string, cleanup func(), err error) {
+	if _, err := checkSeed("the probe-identity seed", seed); err != nil {
+		return "", nil, err
+	}
+	mount, err = os.MkdirTemp("", "sdo-probe-identity-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup = func() { _ = os.RemoveAll(mount) }
+	path := ProbeIdentitySeedPath(mount)
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+		err = os.WriteFile(path, seed, 0o600)
+	}
+	if err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("write probe-identity seed: %w", err)
+	}
+	return mount, cleanup, nil
 }
 
 func checkSeed(path string, seed []byte) ([]byte, error) {

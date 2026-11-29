@@ -71,7 +71,7 @@ var operatorOwned = map[string]string{
 	"memory/validate/semantic.go":                      "removes a MkdirTemp scratch directory",
 	"memory/validate/whitespace.go":                    "MkdirTemp scratch index",
 	"memoryhost/hostio/process.go":                     reasonScratch,
-	"memoryhost/hostio/probe_users.go":                 "controller-owned probe-identity seed under .sdo-runtime/probe-identity on the repository volume, a fixed path never in a checkout and never published",
+	"memoryhost/hostio/probe_users.go":                 "controller-owned probe-identity seed under .sdo-runtime/probe-identity on the repository volume, a fixed path never in a checkout and never published, or a private copy in a fresh temporary directory",
 	"operatorcli/baseline_write.go":                    reasonCLI,
 	"operatorcli/config_cmd.go":                        "controller copies its mounted configuration to its own runtime evidence directory on the repository mount",
 	"operatorcli/internal/processio/scopedtemp.go":     "scratch directories of a warm build, created with MkdirTemp inside the pod's own TMPDIR and GOTMPDIR and removed when it ends",

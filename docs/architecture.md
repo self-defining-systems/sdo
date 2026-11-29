@@ -744,7 +744,7 @@ no separate grant. The read-only detector runner Pod keeps its own narrow Role. 
 `response.findings: hidden` the responder's reach into the control namespace is narrowed
 at its API proxy, not by RBAC (see [Agent Kubernetes API recording](#agent-kubernetes-api-recording)).
 Credential hygiene is separate from RBAC: Secret contents never reach logs,
-prompts or memory. No SDO process reads an application Secret value; probes sign in as probe users SDO provisions through the application's own `probe_identity` procedure with passwords derived from SDO's own seed.
+prompts or memory. No SDO process reads an application Secret value; probes sign in as probe users SDO provisions through the application's own `probe_identity` procedure with passwords derived from SDO's own seed. The probe users have one seed per application: the installed controller keeps it on its repository volume (`.sdo-runtime/probe-identity/seed`) and publishes a copy at start-up in the control-namespace Secret `sdo-probe-identity`; host commands that provision probe users (`onboarding journeys`, `onboarding check`) use that copy once a controller is installed for the namespace (before any install, the checkout's `.git/sdo-probe-identity/seed`), and stop rather than use another seed when an installed controller has published none, so no host run resets the controller's passwords.
 
 ## Controller/responder interaction
 
