@@ -46,6 +46,8 @@ type RegisteredReflectionWorker struct {
 	UsageLogPath      func(incidentID string) string
 	ReadUsage         func(incidentID string) (*UsageMetrics, error)
 	CorpusSessionRoot string
+	// View is what the agent sees of a closing or cleanup turn; the zero value is the default composition's view.
+	View ResponderView
 }
 
 var resumableSessionID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
@@ -159,6 +161,8 @@ func (w RegisteredReflectionWorker) Reflect(ctx context.Context, closure Inciden
 				return ReflectionDecision{}, errors.New("physical operational memory path leaked into reflection task")
 			}
 		}
+		request = proto.Clone(request).(*contracts.ReflectionRequest)
+		w.View.AgentReflection(request)
 		// Validator diagnostics name the files the retry must fix; they stay literal.
 		request.PreviousDiagnostics = feedback.Diagnostics
 		dispatchAt := feedback.DispatchAt
@@ -418,6 +422,7 @@ func (w RegisteredReflectionWorker) Cleanup(ctx context.Context, closure Inciden
 	}
 	trimReflectionClosure(closed)
 	request := &contracts.ReflectionRequest{Telemetry: closed.GetRequest().GetTelemetry(), Closure: closed, CleanupTurn: uint32(turn), Leftovers: leftovers}
+	w.View.AgentReflection(request)
 	payload, err := anypb.New(request)
 	if err != nil {
 		return err

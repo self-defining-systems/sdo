@@ -194,6 +194,7 @@ func attachNativeReflector(native *NativeIncidentBroker, config *contracts.Contr
 		AgentID:  reflectorID, TaskType: reflectionTask, Outcomes: memory.NewJSONStore(config.GetAppRoot()), Timeout: time.Duration(policy.Response.Timeout),
 		Catalog:           catalog,
 		CorpusSessionRoot: config.GetRepositoryMountPath(),
+		View:              Compose(policy).View,
 		SessionExecutor: func(incidentID string) (ReflectionTaskExecutor, error) {
 			return sessionExecutor(incidentID, true)
 		},

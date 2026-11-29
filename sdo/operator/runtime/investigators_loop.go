@@ -8,6 +8,11 @@ import (
 	"sdo.dev/operator/sdk/program"
 )
 
+// AgentInvestigatorRead is HandleInvestigatorRead as the agent's view shows it: the investigator's tool server answers with it.
+func (l *ResponderLoop) AgentInvestigatorRead(ctx context.Context, request ToolRequest) ToolResponse {
+	return l.view().AgentTool(l.HandleInvestigatorRead(ctx, request))
+}
+
 // HandleInvestigatorRead answers one read of an investigator: the same Go read as the responder's, on a private
 // copy of the loop, so it records no tool call, takes no note queued for the responder, announces nothing and
 // moves none of the responder's state.
@@ -23,7 +28,7 @@ func (l *ResponderLoop) HandleInvestigatorRead(ctx context.Context, request Tool
 	l.locked(func() {
 		l.startNotes()
 		read = &ResponderLoop{
-			ExternalClues: l.ExternalClues, Request: l.liveRequest(), Programs: l.Programs, Provider: l.Provider, Detectors: l.Detectors,
+			View: l.View, ExternalClues: l.ExternalClues, Request: l.liveRequest(), Programs: l.Programs, Provider: l.Provider, Detectors: l.Detectors,
 			Executor: l.Executor, Traffic: l.Traffic, ReadView: l.ReadView, DiagnosisDeadline: l.DiagnosisDeadline,
 			Now: l.Now, GitRead: l.GitRead, Trust: l.Trust, MenuConfig: l.MenuConfig,
 			IncidentStatus: l.IncidentStatus, RecoveryWaiting: l.RecoveryWaiting, CurrentEvidence: l.CurrentEvidence, MutationGate: l.MutationGate, IncidentSources: l.IncidentSources,

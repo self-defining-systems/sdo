@@ -36,7 +36,9 @@ func (d KubernetesJobDispatcher) startInvestigators(ctx context.Context, request
 		IncidentID:    request.IncidentID,
 		FirstToolCall: loop.firstToolCall(),
 		Progressed:    loop.responderProgressed,
-		Briefs:        loop.investigatorBriefs,
+		Briefs: func(ctx context.Context, max int) []investigatorBrief {
+			return loop.view().AgentBriefs(loop.investigatorBriefs(ctx, max))
+		},
 		Launch: func(ctx context.Context, id string, brief investigatorBrief) (string, error) {
 			return d.runInvestigator(ctx, task, loop, id, brief)
 		},
@@ -146,7 +148,7 @@ func (d KubernetesJobDispatcher) runInvestigator(ctx context.Context, base *cont
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return "", errors.New("investigator tool session is outside repository mount")
 	}
-	server := SessionToolServer{Directory: filepath.Join(d.RepositoryMountPath, relative, "tools"), Handle: loop.HandleInvestigatorRead}
+	server := SessionToolServer{Directory: filepath.Join(d.RepositoryMountPath, relative, "tools"), Handle: loop.AgentInvestigatorRead}
 	if err := server.Prepare(); err != nil {
 		return "", fmt.Errorf("prepare investigator tools: %w", err)
 	}

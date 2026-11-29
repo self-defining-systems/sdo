@@ -230,6 +230,9 @@ func renderNotRecovered(failing []alertFact, baseline []string) string {
 	return b.String()
 }
 
+// priorSessionFailingHeader starts the alert block of a prior-session summary; everything after it names alerts.
+const priorSessionFailingHeader = "Alerts still failing:\n"
+
 // renderPriorSession is the summary a fresh session starts from: facts Go
 // holds about the incident and the session before it, never its transcript.
 func renderPriorSession(generation int, failing []alertFact, result *IncidentResult) string {
@@ -256,7 +259,7 @@ func renderPriorSession(generation int, failing []alertFact, result *IncidentRes
 		}
 	}
 	if len(failing) > 0 {
-		b.WriteString("Alerts still failing:\n")
+		b.WriteString(priorSessionFailingHeader)
 		for i, fact := range failing {
 			if i == maxRenderedFacts {
 				fmt.Fprintf(&b, "- and %d more\n", len(failing)-i)

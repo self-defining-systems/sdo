@@ -68,30 +68,74 @@ type PlaybookCatalog interface {
 	AgentTool(ToolResponse) ToolResponse
 }
 
-// FindingsProvider decides which of SDO's detector findings reach the agent.
+// FindingsProvider decides which of SDO's detector findings reach the agent. Detection, incident opening, the
+// automatic stage and closure always read the controller's own copies; a provider edits only agent-facing copies.
 type FindingsProvider interface {
 	// AgentRequest removes hidden findings from the agent-facing copy of an incident request.
 	AgentRequest(*contracts.IncidentRequest)
 	// AgentTool removes hidden findings from a tool response the agent reads.
 	AgentTool(ToolResponse) ToolResponse
+	// AgentEvidence is the evidence the agent's own reads may bind from (sdo menu binds playbook options to it).
+	AgentEvidence(IncidentRequest) IncidentRequest
+	// AgentBriefs are the investigator briefs that may start: each is rendered from the candidate view.
+	AgentBriefs([]investigatorBrief) []investigatorBrief
+	// AgentReflection removes hidden findings from a closing or cleanup turn's request.
+	AgentReflection(*contracts.ReflectionRequest)
+	// RestoreTask copies the evidence a frozen agent task carries back into the controller's request: what the
+	// provider shows comes from the task, and the controller keeps its own copy of what the task never carried.
+	RestoreTask(controller *IncidentRequest, task *contracts.IncidentRequest)
 }
 
 // ResponderView is the one boundary for everything the responder agent sees: its task, every sdo tool output, the
-// menu and the closing turn. It applies the findings provider and the playbook catalog in one place.
+// menu and the closing turn. It applies the findings provider and the playbook catalog in one place. The zero
+// value is the default composition's view.
 type ResponderView struct {
 	Findings  FindingsProvider
 	Playbooks PlaybookCatalog
 }
 
+func (v ResponderView) resolved() ResponderView {
+	if v.Findings == nil || v.Playbooks == nil {
+		return DefaultComposition().View
+	}
+	return v
+}
+
 // AgentRequest is the agent-facing copy of an incident request, edited in place.
 func (v ResponderView) AgentRequest(request *contracts.IncidentRequest) {
+	v = v.resolved()
 	v.Findings.AgentRequest(request)
 	v.Playbooks.AgentRequest(request)
 }
 
 // AgentTool is the agent-facing form of a tool response.
 func (v ResponderView) AgentTool(response ToolResponse) ToolResponse {
+	v = v.resolved()
 	return v.Playbooks.AgentTool(v.Findings.AgentTool(response))
+}
+
+// AgentEvidence is the evidence the agent's own reads may bind from.
+func (v ResponderView) AgentEvidence(request IncidentRequest) IncidentRequest {
+	return v.resolved().Findings.AgentEvidence(request)
+}
+
+// AgentBriefs are the investigator briefs that may start.
+func (v ResponderView) AgentBriefs(briefs []investigatorBrief) []investigatorBrief {
+	return v.resolved().Findings.AgentBriefs(briefs)
+}
+
+// AgentReflection is the agent-facing copy of a closing or cleanup turn's request, edited in place.
+func (v ResponderView) AgentReflection(request *contracts.ReflectionRequest) {
+	v = v.resolved()
+	v.Findings.AgentReflection(request)
+	if request.GetClosure().GetRequest() != nil {
+		v.Playbooks.AgentRequest(request.Closure.Request)
+	}
+}
+
+// RestoreTask copies a frozen agent task's evidence back into the controller's request.
+func (v ResponderView) RestoreTask(controller *IncidentRequest, task *contracts.IncidentRequest) {
+	v.resolved().Findings.RestoreTask(controller, task)
 }
 
 func newResponderView(components settings.Components, catalog PlaybookCatalog) ResponderView {
@@ -101,8 +145,14 @@ func newResponderView(components settings.Components, catalog PlaybookCatalog) R
 // newPlaybookCatalog is replaced by the catalog implementations (playbook_catalog.go).
 func newPlaybookCatalog(settings.Components) PlaybookCatalog { return learnedPlaybookCatalog{} }
 
-// newFindingsProvider is replaced by the findings implementations (responder_findings.go).
-func newFindingsProvider(settings.Components) FindingsProvider { return shownFindings{} }
+// newFindingsProvider selects the findings implementation (responder_findings.go). A paged incident's detectors
+// never open, join or close it, so its task carries no detector source either.
+func newFindingsProvider(components settings.Components) FindingsProvider {
+	if !components.FindingsVisible {
+		return hiddenFindings{}
+	}
+	return shownFindings{withholdDetectorSource: components.Incidents == settings.IncidentsPaged}
+}
 
 // learnedPlaybookCatalog passes accepted memory through unchanged.
 type learnedPlaybookCatalog struct{}
@@ -118,9 +168,3 @@ func (learnedPlaybookCatalog) AgentRequest(*contracts.IncidentRequest) {}
 func (learnedPlaybookCatalog) AgentTool(response ToolResponse) ToolResponse {
 	return response
 }
-
-// shownFindings passes findings through unchanged.
-type shownFindings struct{}
-
-func (shownFindings) AgentRequest(*contracts.IncidentRequest)      {}
-func (shownFindings) AgentTool(response ToolResponse) ToolResponse { return response }

@@ -58,7 +58,7 @@ func newStartWorld(t *testing.T, scripts ...func(*startWorld, *batchv1.Job)) *st
 	if err := os.MkdirAll(w.request.RepositoryWorktree, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	task, payload, err := encodeIncidentAgentTask(w.request, registry, agentID)
+	task, payload, err := encodeIncidentAgentTask(w.request, registry, agentID, ResponderView{})
 	if err != nil {
 		t.Fatal(err)
 	}

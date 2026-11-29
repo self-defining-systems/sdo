@@ -291,6 +291,8 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		return err
 	}
 
+	// The composition root: every swappable part the settings select.
+	composition := Compose(policy)
 	selection, err := policy.Agent.CodePathSelection()
 	if err != nil {
 		return err
@@ -707,6 +709,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 				loop.Traffic = proberAPI
 			}
 			loop.WorkingProgramRoot = request.RepositoryWorktree
+			loop.View = composition.View
 			if policy.Response.ExternalClues && request.ExternalMessage != "" {
 				loop.Detectors, loop.ExternalClues = detectors, true
 			}
@@ -824,6 +827,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			CredentialsSecret: *credentialsSecret, PollInterval: time.Second,
 			Environment: jobEnvironment,
 			Catalog:     catalog, Outcomes: memory.OpenReader(resolvedRoot), RequireMemorySnapshot: options.NativeBroker != nil,
+			View: composition.View,
 			LoopFactory: func(request IncidentRequest) *ResponderLoop {
 				loop := buildLoop(request)
 				controller.mu.Lock()

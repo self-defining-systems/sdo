@@ -27,12 +27,17 @@ func (l *ResponderLoop) openDirectMenuSession(response *ToolResponse) {
 	response.Summary = "responder session"
 }
 
+// unexplainedRemovalProgramID names the menu's removal of a source-absent unexplained object.
+const unexplainedRemovalProgramID = "remove-unexplained"
+
 func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, response *ToolResponse) {
 	if l.MenuConfig == nil {
 		response.Error = "mitigation menu is disabled"
 		return
 	}
 	l.openDirectMenuSession(response)
+	// Options bind to the evidence the agent sees.
+	evidence := l.view().AgentEvidence(l.Request)
 	entries := rawMenuActions()
 	if capabilities, ok := l.Executor.Client.(interface{ unavailableMenuActions() map[string]bool }); ok {
 		for action, unavailable := range capabilities.unavailableMenuActions() {
@@ -51,10 +56,10 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 		for _, removal := range assessment.Removals {
 			selected := removal
 			plan := program.Plan{Actions: []program.Action{program.DeleteObject{Ref: removal.Ref, Reason: "remove current source-absent unexplained object"}}}
-			entries["remove-unexplained-"+menuDigest(removal)] = menuEntry{programID: "remove-unexplained", bindings: program.Bindings{Objects: program.ObjectBindings{"resource": removal.Ref}}, plan: &plan, removal: &selected}
+			entries["remove-unexplained-"+menuDigest(removal)] = menuEntry{programID: unexplainedRemovalProgramID, bindings: program.Bindings{Objects: program.ObjectBindings{"resource": removal.Ref}}, plan: &plan, removal: &selected}
 		}
 	} else {
-		for _, finding := range l.Request.Findings {
+		for _, finding := range evidence.Findings {
 			if finding.DetectorID == "drift.unexplained" {
 				response.UnexplainedRemovalBlockers = append(response.UnexplainedRemovalBlockers, UnexplainedRemovalBlocker{FindingFingerprint: FindingFingerprint(finding), Ref: finding.PrimaryResource, Reason: RemovalUnavailable})
 			}
@@ -82,14 +87,14 @@ func (l *ResponderLoop) listMenu(ctx context.Context, request ToolRequest, respo
 			} else if len(request.Bindings.Objects)+len(request.Bindings.Values) > 0 {
 				bindings = append(bindings, request.Bindings)
 			} else {
-				for _, finding := range l.Request.Findings {
+				for _, finding := range evidence.Findings {
 					if bound, err := program.BindFinding(spec, finding); err == nil {
 						bindings = append(bindings, bound)
 					}
 				}
 				// Namespace-sweep matches can bind resources absent from findings.
 				// Offer the exact option identified by incident-open coverage.
-				for _, match := range l.Request.PlaybookCoverage.GetMatches() {
+				for _, match := range evidence.PlaybookCoverage.GetMatches() {
 					if match.GetPlaybookId() == spec.ID && match.GetCanMitigate() {
 						bindings = append(bindings, programBindingsState(match.GetBindings()))
 					}

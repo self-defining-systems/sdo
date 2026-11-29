@@ -230,6 +230,9 @@ type selectedPlan struct {
 
 // ResponderLoop holds one incident's tool state while its responder Job runs.
 type ResponderLoop struct {
+	// View is what the agent sees of every answer (AgentHandle) and what its menu binds from; the zero value is
+	// the default composition's view. The production loop factory sets the composition's.
+	View ResponderView
 	// restoreEvidence is what the built-in source-restore playbook classifies with.
 	restoreEvidence *sourceRestoreEvidence
 	// ExternalClues lets `detect` run for an external incident as the candidate
@@ -615,6 +618,14 @@ func (l *ResponderLoop) Exhausted() bool {
 // the time spent in snapshotView (provider snapshot, corpus capture, routing
 // probes) and refresh is the time spent in refresh, which includes capture.
 type toolTiming struct{ capture, refresh, persist time.Duration }
+
+// AgentHandle answers one of the agent's own tool requests: Handle's answer as the agent's view shows it. Handle
+// itself also serves the automatic stage and records each call for program trust, so it keeps every finding.
+func (l *ResponderLoop) AgentHandle(ctx context.Context, request ToolRequest) ToolResponse {
+	return l.view().AgentTool(l.Handle(ctx, request))
+}
+
+func (l *ResponderLoop) view() ResponderView { return l.View.resolved() }
 
 func (l *ResponderLoop) Handle(ctx context.Context, request ToolRequest) (response ToolResponse) {
 	if request.Command == "finish" {
