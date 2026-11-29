@@ -61,9 +61,10 @@ func pageOpened(request *IncidentRequest) bool {
 }
 
 // awaitsResponderReturn prevents early closure of a running responder's
-// external incident or an incident carrying a page.
+// detected incident that carries a page (a paged incident never closes on
+// recovery: pagedIncidents.close).
 func awaitsResponderReturn(request *IncidentRequest) bool {
-	return request != nil && (request.ExternalMessage != "" || request.Page != "")
+	return request != nil && request.Page != ""
 }
 
 // pageDirect reports a page the responder starts on without the automatic

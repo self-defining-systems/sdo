@@ -176,16 +176,24 @@ func (l *ResponderLoop) loadWorkingProgram(ctx context.Context, registry *workin
 	base := filepath.Join(l.WorkingProgramRoot, ".sdo/playbooks", id)
 	if _, err := os.Stat(filepath.Join(base, "diagnose.go")); os.IsNotExist(err) {
 		// A registry may also contain built-in programs with no repository
-		// source. Distinguish those from a deleted accepted playbook.
-		if !gitRevision.MatchString(l.Request.SourceCommit) {
-			return nil
-		}
-		listing, err := lifecycleio.Command(ctx, "git", "-C", l.Request.RepositoryWorktree, "ls-tree", "--name-only", l.Request.SourceCommit, "--", ".sdo/playbooks/"+id+"/diagnose.go").Output()
-		if err != nil {
-			return l.shortProgramError(id, err)
-		}
-		if len(listing) == 0 && registry.overrides[id] == nil {
-			return nil
+		// source. Distinguish those from a deleted accepted playbook. A program
+		// the response's registry does not hold has nothing to disable: the
+		// accepted repository is never asked about it, so a catalog that leaves
+		// learned playbooks out never confirms one exists.
+		if registry.overrides[id] == nil {
+			if registry.accepted == nil || !gitRevision.MatchString(l.Request.SourceCommit) {
+				return nil
+			}
+			if _, known := registry.accepted.Diagnoser(id); !known {
+				return nil
+			}
+			listing, err := lifecycleio.Command(ctx, "git", "-C", l.acceptedRepository(), "ls-tree", "--name-only", l.Request.SourceCommit, "--", ".sdo/playbooks/"+id+"/diagnose.go").Output()
+			if err != nil {
+				return l.shortProgramError(id, err)
+			}
+			if len(listing) == 0 {
+				return nil
+			}
 		}
 		registry.disabled[id] = true
 		delete(registry.overrides, id)
@@ -212,7 +220,7 @@ func (l *ResponderLoop) loadWorkingProgram(ctx context.Context, registry *workin
 	}
 	delete(registry.disabled, id)
 	module := "app-diagnostics"
-	if data, err := lifecycleio.Command(ctx, "git", "-C", l.Request.RepositoryWorktree, "show", l.Request.SourceCommit+":.sdo/diagnostics/go.mod").Output(); err == nil {
+	if data, err := lifecycleio.Command(ctx, "git", "-C", l.acceptedRepository(), "show", l.Request.SourceCommit+":.sdo/diagnostics/go.mod").Output(); err == nil {
 		if match := programModule.FindSubmatch(data); len(match) == 2 {
 			module = string(match[1])
 		}
@@ -221,7 +229,7 @@ func (l *ResponderLoop) loadWorkingProgram(ctx context.Context, registry *workin
 	if err != nil {
 		return l.shortProgramError(id, err)
 	}
-	accepted, err := programDependencyRevisionWith(l.gitRead(), ctx, l.Request.RepositoryWorktree, l.Request.SourceCommit, id)
+	accepted, err := programDependencyRevisionWith(l.gitRead(), ctx, l.acceptedRepository(), l.Request.SourceCommit, id)
 	if err == nil && accepted == revision {
 		if registry.overrides[id] != nil {
 			delete(registry.overrides, id)
@@ -324,7 +332,7 @@ func (l *ResponderLoop) programRevision(id string) string {
 		}
 	}
 	runs := []ProgramRun{{ProgramID: id}}
-	fillProgramRevisionsWith(l.gitRead(), context.Background(), runs, l.Request.RepositoryWorktree, l.Request.SourceCommit)
+	fillProgramRevisionsWith(l.gitRead(), context.Background(), runs, l.acceptedRepository(), l.Request.SourceCommit)
 	return runs[0].ProgramRevision
 }
 func (l *ResponderLoop) stampProgramRuns(runs []ProgramRun) {

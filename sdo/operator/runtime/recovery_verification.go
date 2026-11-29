@@ -74,12 +74,12 @@ func (c *Controller) recoveryCheck(ctx context.Context, snapshot sdk.DetectionCo
 }
 
 // acceptedVerificationMap reads the application map at the incident's
-// accepted commit. An unreadable or absent map is the empty map.
-func acceptedVerificationMap(ctx context.Context, read gitRead, request IncidentRequest) (appmap.Map, string) {
-	if read == nil || request.SourceCommit == "" {
+// accepted commit in the accepted repository. An unreadable or absent map is the empty map.
+func acceptedVerificationMap(ctx context.Context, read gitRead, repository, commit string) (appmap.Map, string) {
+	if read == nil || commit == "" {
 		return appmap.Map{}, ""
 	}
-	document, err := read(ctx, request.RepositoryWorktree, "show", request.SourceCommit+":"+layout.ArchitectureFile)
+	document, err := read(ctx, repository, "show", commit+":"+layout.ArchitectureFile)
 	if err != nil {
 		return appmap.Map{}, ""
 	}

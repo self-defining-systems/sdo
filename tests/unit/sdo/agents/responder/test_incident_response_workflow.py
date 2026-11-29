@@ -54,12 +54,13 @@ def test_the_first_message_template_renders_strictly() -> None:
         "symptom": "Failing user tests since 10:00:00 UTC (first failing sample):",
         "recent_changes": "Candidates: `sdo detect`; every change: `sdo changes`; signals over time: `sdo timeline`.",
         "skills_root": "/opt/sdo/sdo/skills",
+        "return_instruction": "Done is SDO's recovered verdict; it ends your work. Until then, return only to give up.",
         "branch_instruction": "Return incident_result and leave reflection null.",
     }
     template = Template((PROMPTS / "incident_prompt.md").read_text(encoding="utf-8"))
     rendered = template.substitute(values)
     assert "$" not in rendered
-    assert len(rendered.encode()) <= 700
+    assert len(rendered.encode()) <= 720  # 700 before the return line named giving up
     for key in values:
         missing = {field: value for field, value in values.items() if field != key}
         with pytest.raises(KeyError, match=key):
@@ -164,7 +165,7 @@ def test_nothing_tells_the_responder_to_end_a_turn_to_wait() -> None:
 
     assert "end your turn to wait" not in text
     assert "between turns" not in text
-    assert "done is sdo's recovered verdict" in text
+    assert "${return_instruction}" in text  # the task's return policy, rendered by the worker
     assert "use failed when giving up" in text
 
 

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -50,9 +51,11 @@ func (c TypedPlanClient) StoreCommand(ctx context.Context, uid string, command p
 // which component a Pod belongs to, its engine and role; the live snapshot
 // says which Pods a component has; Backups keeps what StoreBackup took.
 type StoreAccess struct {
-	Read     gitRead
-	Snapshot SnapshotProvider
-	Backups  BackupStore
+	Read gitRead
+	// Repository holds the accepted commits the application map is read at; empty reads the incident's worktree.
+	Repository string
+	Snapshot   SnapshotProvider
+	Backups    BackupStore
 	// Payloads holds the restore text captured with each promoted baseline.
 	Payloads StorePayloadSource
 }
@@ -107,7 +110,7 @@ func (e PlanExecutor) groundStore(ctx context.Context, incident IncidentRequest,
 		return run, fmt.Errorf("store action refused: controller exec transport unavailable")
 	}
 	run.client = client
-	components, err := acceptedMapComponents(ctx, run.access.Read, incident.RepositoryWorktree, incident.SourceCommit)
+	components, err := acceptedMapComponents(ctx, run.access.Read, cmp.Or(run.access.Repository, incident.RepositoryWorktree), incident.SourceCommit)
 	if err != nil {
 		return run, fmt.Errorf("store action refused: %w", err)
 	}

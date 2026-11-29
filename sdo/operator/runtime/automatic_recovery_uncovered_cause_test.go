@@ -193,7 +193,7 @@ func TestCausesBeyondAStageThatRestoredAConfigMapOrAService(t *testing.T) {
 				"edges: [{from: web, to: api}, {from: web, to: store}]\n" +
 				"operations:\n  - {id: checkout, writes: true, entry: {service: web, port: 80, method: POST, path: /buy}, path: [" + tc.path + "]}\n" +
 				"probes:\n  - {scenario: buy, kind: call, operations: [checkout]}\n```\n<!-- sdo:application-map:end -->\n")
-			m, _ := acceptedVerificationMap(t.Context(), c.gitRead, request)
+			m, _ := acceptedVerificationMap(t.Context(), c.gitRead, c.acceptedRepository(request), request.SourceCommit)
 			live := view
 			if tc.view != nil {
 				live = *tc.view

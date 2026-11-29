@@ -29,6 +29,7 @@ var operatorOwned = map[string]string{
 	"broker/attestation.go":                            "materializes an attestation tree into a fresh broker-created scratch directory",
 	"broker/broker.go":                                 "broker-owned workspaces and ledger; copyChange Lstats and rejects symlinks before it replaces a file",
 	"broker/concurrent_publish.go":                     "writes into clones and metadata the broker itself created from the accepted base",
+	"broker/isolated_checkout.go":                      "writes and removes its transfer pack and index at fixed names in the broker-private proposal root, beside (never inside) the checkout it creates",
 	"broker/rejection.go":                              "broker-owned rejection ledger",
 	"broker/source.go":                                 "writes committed blobs into a private broker clone and removes its own MkdirTemp index; never a path inside an agent checkout",
 	"broker/source_evidence.go":                        "broker-owned ledger under the operator state directory",

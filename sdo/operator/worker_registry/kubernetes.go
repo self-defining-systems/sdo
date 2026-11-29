@@ -77,18 +77,24 @@ type KubernetesExecutor struct {
 	TaskPayload            string
 	CapturedCorpusReadOnly bool
 	RepositoryReadOnly     bool
-	OnPhase                func(context.Context, string) error
-	Client                 kubernetes.Interface
-	Namespace              string
-	Registry               *Registry
-	ServiceAccount         string
-	RepositoryPVC          string
-	RepositoryMountPath    string
-	RepositoryPVCSubPath   string
-	SessionPVCSubPath      string
-	HealthyBaseline        bool
-	CredentialsSecret      string
-	Environment            map[string]string
+	// IsolatedMemory keeps compiled accepted memory out of the agent's pod: the controller's build cache, which holds
+	// every accepted playbook and library compiled, is not mounted. Set for an agent whose checkout leaves learned
+	// memory out (response.playbooks none); its memory check compiles from the image seed instead.
+	IsolatedMemory       bool
+	OnPhase              func(context.Context, string) error
+	Client               kubernetes.Interface
+	Namespace            string
+	Registry             *Registry
+	ServiceAccount       string
+	RepositoryPVC        string
+	RepositoryMountPath  string
+	RepositoryPVCSubPath string
+	SessionPVCSubPath    string
+	HealthyBaseline      bool
+	CredentialsSecret    string
+	Environment          map[string]string
+	// Seal keeps the Job out of SDO's own stores (control_seal.go); the zero value leaves the Job unchanged.
+	Seal ControlSeal
 	// Clock controls polling; nil uses the Kubernetes wall clock.
 	Clock        clock.WithTicker
 	PollInterval time.Duration
@@ -568,7 +574,9 @@ func (e KubernetesExecutor) ensureJob(ctx context.Context, task *contracts.Agent
 				corev1.VolumeMount{Name: "repository", MountPath: "/sdo/session/tools/responses", SubPath: path.Join(e.SessionPVCSubPath, "tools/responses")},
 			)
 		}
-		if e.CapturedCorpusReadOnly || reflection {
+		if e.Seal.masksCaptures(task) {
+			mounts, volumes = maskCaptures(mounts, volumes)
+		} else if e.CapturedCorpusReadOnly || reflection {
 			mounts = append(mounts, corev1.VolumeMount{Name: "repository", MountPath: "/sdo/session/corpus", SubPath: path.Join(e.SessionPVCSubPath, "corpus"), ReadOnly: true})
 		}
 	}
@@ -664,6 +672,9 @@ func (e KubernetesExecutor) ensureJob(ctx context.Context, task *contracts.Agent
 	if err := e.addAPIHistory(job, task); err != nil {
 		return err
 	}
+	if err := e.Seal.apply(job, resultName); err != nil {
+		return err
+	}
 	if e.standbyMode {
 		e.configureStandby(job, launch)
 	}
@@ -671,7 +682,7 @@ func (e KubernetesExecutor) ensureJob(ctx context.Context, task *contracts.Agent
 	// Other Jobs (reflection, health refresh) mount the seed when it exists and
 	// copy only when this process's repository volume has none.
 	if task.GetRequest().MessageIs(&contracts.IncidentRequest{}) || toolchain.Seeded(e.RepositoryMountPath, e.ToolchainImage) {
-		toolchain.ApplyShared(&job.Spec.Template.Spec, e.ToolchainImage, e.RepositoryPVCSubPath, e.RepositoryMountPath)
+		toolchain.ApplyShared(&job.Spec.Template.Spec, e.ToolchainImage, e.RepositoryPVCSubPath, e.RepositoryMountPath, !e.IsolatedMemory)
 	} else {
 		toolchain.Apply(&job.Spec.Template.Spec, e.ToolchainImage)
 	}

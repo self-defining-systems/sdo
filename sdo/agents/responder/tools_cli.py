@@ -135,8 +135,7 @@ def _parser() -> argparse.ArgumentParser:
             "fresh sample of each failing user test after them), a finding is new since the handoff, the alert set "
             "changes or Recovered holds, else after SECONDS; its first line says what it waited for. "
             "Use it, not sleep. "
-            "SDO ends detector-opened incident work when its alerts stay clear after writes settle. "
-            "For a page-opened incident, verify the reported operation and return the result."
+            "Your first message says when to return."
         ),
     )
     detect.add_argument("name", nargs="?", metavar="NAME", help="a user test, detector or summary item")

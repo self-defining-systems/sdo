@@ -15,7 +15,7 @@ func componentConfig(edit func(*settings.Config)) settings.Config {
 }
 
 // Every supported combination is one settings file; the derived components are the only reading of mode,
-// external_clues, playbooks and findings.
+// external_clues, playbooks, findings and page_only.
 func TestComponentsOfEverySupportedCombination(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -36,6 +36,8 @@ func TestComponentsOfEverySupportedCombination(t *testing.T) {
 			Incidents: settings.IncidentsDetected, Detectors: settings.DetectorsOpen, Responds: true, LearnedPlaybooks: true, BuiltinRestoreAuto: true}},
 		{"watch-only", func(c *settings.Config) { c.Mode = settings.ModeWatchOnly }, settings.Components{
 			Incidents: settings.IncidentsDetected, Detectors: settings.DetectorsOpen, LearnedPlaybooks: true, FindingsVisible: true, BuiltinRestoreAuto: true, FrozenMemory: true}},
+		{"page only", func(c *settings.Config) { c.Response.PageOnly, c.Response.Investigators = true, 0 }, settings.Components{
+			Incidents: settings.IncidentsDetected, Detectors: settings.DetectorsOpen, Responds: true, LearnedPlaybooks: true, FindingsVisible: true, BuiltinRestoreAuto: true, PlainResponder: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := componentConfig(tc.edit)

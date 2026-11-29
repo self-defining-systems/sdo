@@ -103,7 +103,8 @@ func cmpOr(value, fallback string) string {
 // withEarlierAttempts returns the snapshot with the earlier attempts for this incident's opening keys.
 // The incident task is the only caller; the stored outcomes are read once, as for program trust.
 func (d KubernetesJobDispatcher) withEarlierAttempts(ctx context.Context, snapshot *contracts.OperationalMemorySnapshot, request IncidentRequest) (*contracts.OperationalMemorySnapshot, error) {
-	if d.Outcomes == nil || request.ExternalMessage != "" || snapshot == nil {
+	// Earlier attempts are chosen by the incident's opening alerts: one without any (a paged incident) has none.
+	if d.Outcomes == nil || len(openingKeys(&request)) == 0 || snapshot == nil {
 		return snapshot, nil
 	}
 	stored, _, err := memory.ListOutcomes(ctx, d.Outcomes, "earlier attempts")

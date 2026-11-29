@@ -47,6 +47,9 @@ type Components struct {
 	BuiltinRestoreAuto bool
 	// FrozenMemory is true when the broker learns nothing (every mode but operate).
 	FrozenMemory bool
+	// PlainResponder is response.page_only: the responder is a plain agent on the incident page, with no sdo
+	// commands, skills, memory checkout, closing or cleanup turn.
+	PlainResponder bool
 }
 
 // Components is the composition the configuration selects. The configuration must be valid.
@@ -54,7 +57,7 @@ func (c Config) Components() Components {
 	components := Components{
 		Incidents: IncidentsDetected, Detectors: DetectorsOpen, Responds: c.Mode != ModeWatchOnly,
 		LearnedPlaybooks: c.Response.Playbooks != PlaybooksNone, FindingsVisible: c.Response.Findings != FindingsHidden,
-		BuiltinRestoreAuto: c.Response.BuiltinRestoreAuto, FrozenMemory: c.Mode != ModeOperate,
+		BuiltinRestoreAuto: c.Response.BuiltinRestoreAuto, FrozenMemory: c.Mode != ModeOperate, PlainResponder: c.Response.PageOnly,
 	}
 	if c.Mode == ModeExternal {
 		components.Incidents, components.Detectors = IncidentsPaged, DetectorsOff

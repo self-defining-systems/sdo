@@ -5,6 +5,7 @@ import (
 
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/contracts/settings"
+	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/sdk/program"
 )
 
@@ -31,8 +32,9 @@ func Compose(policy settings.Config) Composition {
 // composeComponents is Compose for an already derived selection; tests build compositions from it directly.
 func composeComponents(components settings.Components) Composition {
 	catalog := newPlaybookCatalog(components)
-	return Composition{Selected: components, Playbooks: catalog, View: newResponderView(components, catalog),
-		Incidents: newIncidentSource(components)}
+	incidents := newIncidentSource(components)
+	return Composition{Selected: components, Playbooks: catalog, View: newResponderView(components, catalog, incidents),
+		Incidents: incidents}
 }
 
 // DefaultComposition is the composition of the default settings: detectors open incidents, learned playbooks and
@@ -62,13 +64,17 @@ type PlaybookCatalog interface {
 	Programs(accepted program.ProgramRegistry) program.ProgramRegistry
 	// Snapshot is the logical memory snapshot an agent task carries, given the accepted one.
 	Snapshot(accepted *contracts.OperationalMemorySnapshot) *contracts.OperationalMemorySnapshot
-	// CheckoutExclusions are the repository paths an agent checkout leaves out of its working tree without deleting
-	// them: publication treats them as untouched. Empty keeps the full checkout.
+	// CheckoutExclusions are the repository paths (broker.Broker.ProposalCheckoutExclusions patterns) the responder's
+	// incident checkout leaves out of its tree and its history: the broker isolates the checkout, and publication
+	// treats the paths as untouched. Empty keeps the full clone.
 	CheckoutExclusions() []string
 	// AgentRequest removes learned-playbook evidence from the agent-facing copy of an incident request.
 	AgentRequest(*contracts.IncidentRequest)
 	// AgentTool removes learned-playbook evidence from a tool response the agent reads.
 	AgentTool(ToolResponse) ToolResponse
+	// AgentDetector reports whether the agent sees a detector and its findings. Detection runs every accepted
+	// detector; a catalog without learned playbooks hides the learned detectors that exist to retrieve them.
+	AgentDetector(sdk.DetectorSpec) bool
 	// Listing is the complete playbook list sdo menu shows, given the response's registry and each playbook's own
 	// description: every playbook, sorted by name, unranked. Nil when the menu's options, bound from the incident's
 	// findings, are the list.
@@ -91,28 +97,44 @@ type FindingsProvider interface {
 	// RestoreTask copies the evidence a frozen agent task carries back into the controller's request: what the
 	// provider shows comes from the task, and the controller keeps its own copy of what the task never carried.
 	RestoreTask(controller *IncidentRequest, task *contracts.IncidentRequest)
+	// AlertOpening is how the agent is told SDO's detector alerts opened an incident: with the alerts, or withheld.
+	AlertOpening() contracts.IncidentOpening
+	// CheckoutExclusions are the repository paths that carry findings and that an incident checkout leaves out of
+	// its working tree (PlaybookCatalog.CheckoutExclusions has the same form). Empty keeps them.
+	CheckoutExclusions() []string
 }
 
 // ResponderView is the one boundary for everything the responder agent sees: its task, every sdo tool output, the
-// menu and the closing turn. It applies the findings provider and the playbook catalog in one place. The zero
-// value is the default composition's view.
+// menu and the closing turn. It applies the findings provider, the playbook catalog and the incident source's
+// terms (how the incident opened and when to return) in one place. The zero value is the default composition's
+// view; a composition always supplies all three parts.
 type ResponderView struct {
 	Findings  FindingsProvider
 	Playbooks PlaybookCatalog
+	Incidents IncidentSource
 }
 
 func (v ResponderView) resolved() ResponderView {
-	if v.Findings == nil || v.Playbooks == nil {
+	if v.Findings == nil || v.Playbooks == nil || v.Incidents == nil {
 		return DefaultComposition().View
 	}
 	return v
 }
 
+// stampTerms writes the terms the incident source chooses into an agent-facing request (responder_return.go). It
+// reads the request's page and opening keys, so it runs before the findings provider edits them.
+func (v ResponderView) stampTerms(request *contracts.IncidentRequest) {
+	terms := v.Incidents.agentTerms(pageEntryOf(request.GetPage(), request.GetOpeningKeys()), v.Findings.AlertOpening())
+	request.Opening, request.ResponderReturn = terms.Opening, terms.Return
+}
+
 // AgentRequest is the agent-facing copy of an incident request, edited in place.
 func (v ResponderView) AgentRequest(request *contracts.IncidentRequest) {
 	v = v.resolved()
-	v.Findings.AgentRequest(request)
+	v.stampTerms(request)
+	// The catalog reads the snapshot's learned detectors before a provider withholds detector source.
 	v.Playbooks.AgentRequest(request)
+	v.Findings.AgentRequest(request)
 }
 
 // AgentTool is the agent-facing form of a tool response.
@@ -134,10 +156,29 @@ func (v ResponderView) AgentBriefs(briefs []investigatorBrief) []investigatorBri
 // AgentReflection is the agent-facing copy of a closing or cleanup turn's request, edited in place.
 func (v ResponderView) AgentReflection(request *contracts.ReflectionRequest) {
 	v = v.resolved()
+	if request.GetClosure().GetRequest() != nil {
+		v.stampTerms(request.Closure.Request)
+	}
 	v.Findings.AgentReflection(request)
 	if request.GetClosure().GetRequest() != nil {
 		v.Playbooks.AgentRequest(request.Closure.Request)
 	}
+	if request.GetMemorySnapshot() != nil {
+		request.MemorySnapshot = v.Playbooks.Snapshot(request.MemorySnapshot)
+	}
+}
+
+// CheckoutExclusions are the repository paths a responder's incident checkout leaves out of its working tree: the
+// playbook catalog's, then the findings provider's.
+func (v ResponderView) CheckoutExclusions() []string {
+	v = v.resolved()
+	excluded := slices.Clone(v.Playbooks.CheckoutExclusions())
+	for _, pattern := range v.Findings.CheckoutExclusions() {
+		if !slices.Contains(excluded, pattern) {
+			excluded = append(excluded, pattern)
+		}
+	}
+	return excluded
 }
 
 // RestoreTask copies a frozen agent task's evidence back into the controller's request.
@@ -145,8 +186,8 @@ func (v ResponderView) RestoreTask(controller *IncidentRequest, task *contracts.
 	v.resolved().Findings.RestoreTask(controller, task)
 }
 
-func newResponderView(components settings.Components, catalog PlaybookCatalog) ResponderView {
-	return ResponderView{Findings: newFindingsProvider(components), Playbooks: catalog}
+func newResponderView(components settings.Components, catalog PlaybookCatalog, incidents IncidentSource) ResponderView {
+	return ResponderView{Findings: newFindingsProvider(components), Playbooks: catalog, Incidents: incidents}
 }
 
 // newPlaybookCatalog is the catalog the selection makes (implementations in playbook_catalog.go): none with
@@ -163,10 +204,14 @@ func newPlaybookCatalog(components settings.Components) PlaybookCatalog {
 }
 
 // newFindingsProvider selects the findings implementation (responder_findings.go). A paged incident's detectors
-// never open, join or close it, so its task carries no detector source either.
+// never open, join or close it, so its task carries no detector source either, whichever findings it shows.
 func newFindingsProvider(components settings.Components) FindingsProvider {
+	var provider FindingsProvider = shownFindings{}
 	if !components.FindingsVisible {
-		return hiddenFindings{}
+		provider = hiddenFindings{}
 	}
-	return shownFindings{withholdDetectorSource: components.Incidents == settings.IncidentsPaged}
+	if components.Incidents == settings.IncidentsPaged {
+		provider = withoutDetectorSource{provider}
+	}
+	return provider
 }

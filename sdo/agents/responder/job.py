@@ -6,10 +6,40 @@ import ssl
 import tempfile
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from ipaddress import IPv4Address
 from pathlib import Path
 
 SERVICE_ACCOUNT_ROOT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
+
+
+@dataclass(frozen=True)
+class KubernetesEndpoint:
+    """Where SDO's own worker tooling sends a Kubernetes call, and with which credential."""
+
+    base_url: str
+    headers: dict[str, str]
+    context: ssl.SSLContext | None
+
+
+def kubernetes_endpoint(root: Path, base_url: str) -> KubernetesEndpoint:
+    """The Pod's service account when the container holds its token, else SDO's API proxy.
+
+    A sealed agent Job (``response.findings: hidden``) gives the token to the proxy sidecar alone; the proxy
+    lets the worker create and read its own result and read Pods, and supplies the credential itself.
+    """
+
+    token = root / "token"
+    if token.is_file():
+        return KubernetesEndpoint(
+            base_url,
+            {"Authorization": f"Bearer {token.read_text(encoding='utf-8').strip()}"},
+            ssl.create_default_context(cafile=str(root / "ca.crt")),
+        )
+    proxy = os.environ.get("SDO_API_PROXY_URL", "")
+    if proxy:
+        return KubernetesEndpoint(proxy, {}, None)
+    raise RuntimeError("this worker has no service-account token and no SDO API proxy (SDO_API_PROXY_URL)")
 
 
 class KubernetesResultPublisher:
@@ -20,7 +50,7 @@ class KubernetesResultPublisher:
         self.base_url = f"https://{host}:{port}"
 
     def publish_payload(self, name: str, key: str, payload: str) -> None:
-        token = (SERVICE_ACCOUNT_ROOT / "token").read_text(encoding="utf-8").strip()
+        endpoint = kubernetes_endpoint(SERVICE_ACCOUNT_ROOT, self.base_url)
         body = json.dumps(
             {
                 "apiVersion": "v1",
@@ -34,12 +64,12 @@ class KubernetesResultPublisher:
             }
         ).encode()
         request = urllib.request.Request(
-            f"{self.base_url}/api/v1/namespaces/{self.namespace}/configmaps",
+            f"{endpoint.base_url}/api/v1/namespaces/{self.namespace}/configmaps",
             data=body,
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            headers={**endpoint.headers, "Content-Type": "application/json"},
             method="POST",
         )
-        context = ssl.create_default_context(cafile=str(SERVICE_ACCOUNT_ROOT / "ca.crt"))
+        context = endpoint.context
         try:
             with urllib.request.urlopen(request, context=context, timeout=30):
                 return
@@ -49,8 +79,8 @@ class KubernetesResultPublisher:
         # Idempotent Job replay may encounter the result created by its prior
         # incarnation. A matching existing result is already success.
         get_request = urllib.request.Request(
-            f"{self.base_url}/api/v1/namespaces/{self.namespace}/configmaps/{name}",
-            headers={"Authorization": f"Bearer {token}"},
+            f"{endpoint.base_url}/api/v1/namespaces/{self.namespace}/configmaps/{name}",
+            headers=endpoint.headers,
         )
         with urllib.request.urlopen(get_request, context=context, timeout=30) as response:
             existing = json.loads(response.read())

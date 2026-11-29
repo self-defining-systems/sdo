@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sdo.agents.prompt_templates import render_prompt
-from sdo.agents.responder.incident_opening import symptom
+from sdo.agents.responder.incident_opening import return_instruction, symptom
 
 if TYPE_CHECKING:
     from sdo.contracts import IncidentRequest
@@ -71,6 +71,7 @@ def prompt(request: IncidentRequest, branch_instruction: str) -> str:
         part="responder.instructions",
         namespace=request.namespace,
         page=page(request),
+        return_instruction=return_instruction(request),
         branch_instruction=branch_instruction,
     )
 

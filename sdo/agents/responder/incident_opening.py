@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from google.protobuf import json_format
 
-from sdo.contracts import Verdict
+from sdo.contracts import IncidentOpening, ResponderReturn, Verdict
 
 if TYPE_CHECKING:
     from sdo.contracts import Finding, IncidentRequest, ProgramRun
@@ -51,17 +51,67 @@ def _opening(request: IncidentRequest) -> list[Finding]:
     return opening or list(request.findings)
 
 
+_ALERTS = IncidentOpening.INCIDENT_OPENING_ALERTS
+_WITHHELD = IncidentOpening.INCIDENT_OPENING_ALERTS_WITHHELD
+_PAGE = IncidentOpening.INCIDENT_OPENING_PAGE
+_EXTERNAL = IncidentOpening.INCIDENT_OPENING_EXTERNAL
+_GIVE_UP = ResponderReturn.RESPONDER_RETURN_GIVE_UP
+_WHEN_FIXED = ResponderReturn.RESPONDER_RETURN_WHEN_FIXED
+
+#: The one sentence that tells the responder when to return, by the task's return policy (and, for a return that
+#: waits for the fix, whether the return closes an external incident or lets SDO judge a page). Skills and prompt
+#: templates never say it themselves.
+_RETURN_GIVE_UP = "Done is SDO's recovered verdict; it ends your work. Until then, return only to give up."
+_RETURN_WHEN_FIXED_EXTERNAL = (
+    "No detector verifies this incident, so your return closes it: "
+    "return `completed` once you verify the reported problem is fixed, or `failed` to give up."
+)
+_RETURN_WHEN_FIXED_PAGE = (
+    "No detector clears a page: SDO judges recovery after you return. "
+    "Return `completed` once you verify the reported problem is fixed, or `failed` to give up."
+)
+#: Where findings would be when SDO withholds them (response.findings hidden).
+_WITHHELD_NOTICE = (
+    "SDO does not show its detector findings in this configuration; investigate with live reads "
+    "(kubectl, sdo metrics, sdo logs, sdo traces, sdo source)."
+)
+
+
+def terms(request: IncidentRequest) -> tuple[int, int]:
+    """How the incident opened and when the responder returns, as Go's composition chose them (``opening`` and
+    ``responder_return``). A task written before the fields carries neither: they are read from the request the
+    way Go chooses them for shown findings."""
+    if request.opening:
+        return request.opening, request.responder_return
+    if request.external_message:
+        return _EXTERNAL, _WHEN_FIXED
+    if request.page and not request.opening_keys:
+        return _PAGE, _WHEN_FIXED
+    return _ALERTS, _WHEN_FIXED if request.page else _GIVE_UP
+
+
 def page_opened(request: IncidentRequest) -> bool:
-    """A page (the inbox in detector mode) opened the incident: it holds no opening alert."""
-    return bool(request.page) and not request.opening_keys
+    """A page (the inbox in detector mode) opened the incident."""
+    return terms(request)[0] == _PAGE
+
+
+def return_instruction(request: IncidentRequest) -> str:
+    """The first message's one instruction on when to return, rendered from the task's return policy."""
+    opening, policy = terms(request)
+    if policy != _WHEN_FIXED:
+        return _RETURN_GIVE_UP
+    return _RETURN_WHEN_FIXED_EXTERNAL if opening == _EXTERNAL else _RETURN_WHEN_FIXED_PAGE
 
 
 def opened_on(request: IncidentRequest) -> str:
-    """Failing user tests, the failing object and condition, the page, or the external alert."""
-    if request.external_message:
+    """Failing user tests, the failing object and condition, withheld alerts, the page, or the external alert."""
+    opening = terms(request)[0]
+    if opening == _EXTERNAL:
         return "external alert"
-    if page_opened(request):
+    if opening == _PAGE:
         return "page"
+    if opening == _WITHHELD:
+        return "SDO's detector alerts"
     opening = _opening(request)
     tests = [
         finding.rule_id.removeprefix(_TEST_RULE_PREFIX)
@@ -103,23 +153,27 @@ def _name(name: str) -> str:
 
 
 def symptom(request: IncidentRequest) -> str:
-    """What the incident opened on: for failing user tests every failing test by name with failed/total, grouped
-    by the status and server error they share (largest group first), then the passing tests; otherwise the
-    one-line condition and open time."""
+    """What the incident opened on, by the task's opening: for failing user tests every failing test by name with
+    failed/total, grouped by the status and server error they share (largest group first), then the passing tests;
+    otherwise the one-line condition and open time; withheld alerts say only that SDO withholds them; a page or an
+    external alert is quoted whole. A page that joined an alert-opened incident follows its alerts."""
     opened = request.detected_at.ToDatetime(tzinfo=UTC) if request.HasField("detected_at") else None
-    if request.external_message:
+    at = f" at {_hms(opened)} UTC" if opened else ""
+    opening = terms(request)[0]
+    if opening == _EXTERNAL:
         # The alert is the page a person or harness wrote; it reaches the agent whole, line breaks kept. The
         # contract bounds it (max_len 4096), so it always fits inside the symptom cap.
-        at = f" at {_hms(opened)} UTC" if opened else ""
-        return f"Opened on external alert{at}; return when it is fixed:\n{request.external_message.strip()}"[
-            :_MAX_SYMPTOM
-        ]
-    if page_opened(request):
-        at = f" at {_hms(opened)} UTC" if opened else ""
-        return (
-            f"Opened on a page{at}. Before returning `completed`, verify the reported problem is fixed. "
-            f"Use `failed` if you cannot verify recovery.\n{request.page.strip()}"
-        )[:_MAX_SYMPTOM]
+        return f"Opened on external alert{at}:\n{request.external_message.strip()}"[:_MAX_SYMPTOM]
+    if opening == _PAGE:
+        return f"Opened on a page{at}:\n{request.page.strip()}"[:_MAX_SYMPTOM]
+    # A page that joined the alert-opened incident is the report the return waits on.
+    joined = f"\nA page also reported:\n{request.page.strip()}" if request.page else ""
+    if opening == _WITHHELD:
+        return (f"Opened on SDO's detector alerts{at}. {_WITHHELD_NOTICE}" + joined)[:_MAX_SYMPTOM]
+    return _alert_symptom(request, opened)[: _MAX_SYMPTOM - len(joined)] + joined
+
+
+def _alert_symptom(request: IncidentRequest, opened: datetime | None) -> str:
     tests = _failing_tests(request)
     if not tests:
         return f"Opened on {opened_on(request)}" + (f" at {_hms(opened)} UTC." if opened else ".")

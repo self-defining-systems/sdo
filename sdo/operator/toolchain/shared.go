@@ -76,7 +76,10 @@ func Seeded(repositoryMount, image string) bool {
 // (mounted read only, when it exists), so a worker's first memory check reuses
 // what the controller already compiled and validated for the accepted memory,
 // then the image seed. A seed from an image without the helper keeps the copy.
-func ApplyShared(pod *corev1.PodSpec, image, pvcSubPath, repositoryMount string) {
+//
+// controllerCache false never mounts the controller's build cache: it holds the compiled accepted memory, which an
+// agent kept from learned memory must not read.
+func ApplyShared(pod *corev1.PodSpec, image, pvcSubPath, repositoryMount string, controllerCache bool) {
 	if image == "" {
 		return
 	}
@@ -92,7 +95,7 @@ func ApplyShared(pod *corev1.PodSpec, image, pvcSubPath, repositoryMount string)
 		return
 	}
 	seeds := []string{imageBuildCache}
-	if info, err := os.Stat(filepath.Join(repositoryMount, ControllerBuildCacheSubPath)); err == nil && info.IsDir() {
+	if info, err := os.Stat(filepath.Join(repositoryMount, ControllerBuildCacheSubPath)); controllerCache && err == nil && info.IsDir() {
 		for i := range pod.Containers {
 			pod.Containers[i].VolumeMounts = append(pod.Containers[i].VolumeMounts,
 				corev1.VolumeMount{Name: "repository", MountPath: controllerBuildCacheMount, SubPath: path.Join(pvcSubPath, ControllerBuildCacheSubPath), ReadOnly: true})

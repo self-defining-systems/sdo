@@ -67,7 +67,7 @@ func (c *Controller) closureDataEffects(ctx context.Context, snapshot sdk.Detect
 	if read == nil {
 		read = lifecycleio.GitOutput
 	}
-	workloads := acceptedDataWorkloads(ctx, read, closure.Request.RepositoryWorktree, closure.Request.SourceCommit)
+	workloads := acceptedDataWorkloads(ctx, read, c.acceptedRepository(closure.Request), closure.Request.SourceCommit)
 	return appliedDataEffects(snapshot, closure.Result.PlanApplications, workloads, closure.Request.Namespace)
 }
 
@@ -75,7 +75,7 @@ func (c *Controller) closureDataEffects(ctx context.Context, snapshot sdk.Detect
 // applied actions had on holds_data components. Caller holds l.mu.
 func (l *ResponderLoop) incidentDataEffects(ctx context.Context) []string {
 	if !l.dataWorkloadsRead {
-		l.dataWorkloads = acceptedDataWorkloads(ctx, l.gitRead(), l.Request.RepositoryWorktree, l.Request.SourceCommit)
+		l.dataWorkloads = acceptedDataWorkloads(ctx, l.gitRead(), l.acceptedRepository(), l.Request.SourceCommit)
 		l.dataWorkloadsRead = true
 	}
 	if len(l.dataWorkloads) == 0 {

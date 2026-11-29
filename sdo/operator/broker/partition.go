@@ -51,11 +51,11 @@ func (b *Broker) ProposalPartition(ctx context.Context, incidentID string, phase
 	if err != nil {
 		return ChangePartition{}, err
 	}
-	partition, err := PartitionChanges(ctx, proposal.Path, proposal.BaseCommit)
+	partition, err := PartitionChanges(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 	if err != nil {
 		return partition, err
 	}
-	change, err := SourceChangeOf(ctx, proposal.Path, proposal.BaseCommit)
+	change, err := SourceChangeOf(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 	if err != nil {
 		return ChangePartition{}, err
 	}
@@ -83,7 +83,7 @@ func (b *Broker) SourceRuleDiagnostics(ctx context.Context, incidentID string, p
 	if err != nil {
 		return nil, err
 	}
-	change, err := SourceChangeOf(ctx, proposal.Path, proposal.BaseCommit)
+	change, err := SourceChangeOf(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 	if err != nil {
 		var failure *validate.Failure
 		if errors.As(err, &failure) {
@@ -91,7 +91,7 @@ func (b *Broker) SourceRuleDiagnostics(ctx context.Context, incidentID string, p
 		}
 		return nil, err
 	}
-	err = b.requireSourceRules(ctx, proposal.Path, proposal.BaseCommit, change)
+	err = b.requireSourceRules(ctx, proposal.Path, proposal.CheckoutBaseCommit(), change)
 	var failure *validate.Failure
 	if errors.As(err, &failure) {
 		return diagnosticLines(failure.Diagnostics), nil

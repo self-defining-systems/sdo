@@ -1,31 +1,27 @@
 package runtime
 
 import (
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/proto"
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
+	"sdo.dev/operator/memory/layout"
 )
 
-// shownFindings passes SDO's findings to the agent unchanged (response.findings shown). A paged incident's task
-// withholds the detector source: its detectors never open, join or close it.
-type shownFindings struct {
-	withholdDetectorSource bool
-}
+// shownFindings passes SDO's findings to the agent unchanged (response.findings shown).
+type shownFindings struct{}
 
-func (f shownFindings) AgentRequest(request *contracts.IncidentRequest) {
-	if f.withholdDetectorSource && request.GetMemorySnapshot() != nil {
-		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot)
-		request.MemorySnapshot.Detectors = nil
-	}
+func (shownFindings) AgentRequest(*contracts.IncidentRequest) {}
+func (shownFindings) AlertOpening() contracts.IncidentOpening {
+	return contracts.IncidentOpening_INCIDENT_OPENING_ALERTS
 }
 func (shownFindings) AgentTool(response ToolResponse) ToolResponse               { return response }
 func (shownFindings) AgentEvidence(request IncidentRequest) IncidentRequest      { return request }
 func (shownFindings) AgentBriefs(briefs []investigatorBrief) []investigatorBrief { return briefs }
 func (shownFindings) AgentReflection(*contracts.ReflectionRequest)               {}
+func (shownFindings) CheckoutExclusions() []string                               { return nil }
 func (shownFindings) RestoreTask(controller *IncidentRequest, task *contracts.IncidentRequest) {
 	controller.InitialProgramRuns = nil
 	for _, run := range task.GetInitialProgramRuns() {
@@ -36,20 +32,33 @@ func (shownFindings) RestoreTask(controller *IncidentRequest, task *contracts.In
 	controller.Findings = findingsState(task.GetFindings())
 }
 
+// withoutDetectorSource is a findings provider whose task also withholds the detector source: a paged incident's
+// detectors never open, join or close it, whichever findings its agent sees.
+type withoutDetectorSource struct{ FindingsProvider }
+
+func (f withoutDetectorSource) AgentRequest(request *contracts.IncidentRequest) {
+	f.FindingsProvider.AgentRequest(request)
+	if request.GetMemorySnapshot() != nil {
+		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot) //assertcheck:ok proto.Clone of a T returns a T
+		request.MemorySnapshot.Detectors = nil
+	}
+}
+
 // hiddenFindings keeps every detector finding from the agent (response.findings hidden): the agent learns only
-// that an incident is open in its namespace and investigates with live reads. Detection, incident opening, the
-// automatic stage and closure still read the controller's own copies.
+// that an incident is open in its namespace (the task's opening says SDO withholds its findings) and investigates
+// with live reads. Detection, incident opening, the automatic stage and closure still read the controller's own
+// copies.
 type hiddenFindings struct{}
+
+func (hiddenFindings) AlertOpening() contracts.IncidentOpening {
+	return contracts.IncidentOpening_INCIDENT_OPENING_ALERTS_WITHHELD
+}
 
 // hiddenFindingsNotice stands where a findings page would be.
 const hiddenFindingsNotice = "SDO does not show its detector findings in this configuration. An incident is open in this application's namespace; investigate it with live reads (kubectl, sdo metrics, sdo logs, sdo traces, sdo source)."
 
 // hiddenRecoveryWithdrawn replaces the name of the alert that withdrew a verified recovery.
 const hiddenRecoveryWithdrawn = "an alert of this incident failed again after recovery was verified"
-
-func hiddenIncidentPage(namespace string) string {
-	return fmt.Sprintf("An incident is open in namespace %s. SDO does not show its detector findings in this configuration; investigate with live reads and fix what you find.", namespace)
-}
 
 func (hiddenFindings) AgentRequest(request *contracts.IncidentRequest) {
 	request.Findings, request.DetectorHistory, request.DriftEvents, request.StateChanges = nil, nil, nil, nil
@@ -63,9 +72,6 @@ func (hiddenFindings) AgentRequest(request *contracts.IncidentRequest) {
 		// Earlier attempts are chosen by the incident's opening keys.
 		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot)
 		request.MemorySnapshot.EarlierAttempts = nil
-	}
-	if request.GetExternalMessage() == "" && request.GetPage() == "" {
-		request.Page = hiddenIncidentPage(request.GetNamespace())
 	}
 }
 
@@ -220,6 +226,13 @@ func (f hiddenFindings) AgentReflection(request *contracts.ReflectionRequest) {
 		request.MemorySnapshot = proto.Clone(request.MemorySnapshot).(*contracts.OperationalMemorySnapshot)
 		request.MemorySnapshot.EarlierAttempts = nil
 	}
+}
+
+// CheckoutExclusions leave past outcomes and captured corpus cases out of the incident checkout: each records
+// SDO's findings of an earlier incident (its opening keys, detector history and each join's alerts), which the
+// task already withholds as earlier attempts and relevant outcomes.
+func (hiddenFindings) CheckoutExclusions() []string {
+	return []string{layout.OutcomesDir + "/", layout.CorpusDir + "/"}
 }
 
 // RestoreTask keeps the controller's copies: a hidden-findings task carries none of them.

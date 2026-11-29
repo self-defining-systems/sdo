@@ -59,7 +59,8 @@ func refreshControllerHealthOnce(ctx context.Context, scope string, config *cont
 	if err != nil {
 		return err
 	}
-	if policy.Mode != settings.ModeOperate {
+	// Frozen memory learns nothing, so the judge does not re-author health detectors.
+	if policy.Components().FrozenMemory {
 		return nil
 	}
 	shapeOf, err := healthShapeOf(config)

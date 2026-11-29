@@ -503,7 +503,7 @@ func TestDetectAPassingTestStillReportsTheAlertSet(t *testing.T) {
 			loop.IncidentStatus = func() *apihistory.IncidentVerified { return &apihistory.IncidentVerified{} }
 		}, healthy: true, summary: "incident recovered: yes", want: []string{"recovered: yes (0 alerts active)"}, unwant: []string{"still failing"}},
 		{name: "page", setup: func(loop *ResponderLoop, _ *detectWorld, _ string) { loop.Request.Page = "users report failed orders" },
-			summary: "list sent now: PASS", want: []string{"page: no detector clears a page"}, unwant: []string{"incident recovered", "still failing"}},
+			summary: "list sent now: PASS", want: []string{"page: no detector clears it; return `completed` once you verify the reported problem is fixed"}, unwant: []string{"incident recovered", "still failing"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			world := &detectWorld{sendOK: true}

@@ -9,6 +9,7 @@ import (
 	"io"
 	kclock "k8s.io/utils/clock"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -361,7 +362,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if options.NativeBroker != nil {
 		options.NativeBroker.FrozenMemory = frozenMemory
 		if options.NativeBroker.Repository != nil {
-			options.NativeBroker.Repository.ProposalCheckoutExclusions = playbooks.CheckoutExclusions()
+			options.NativeBroker.Repository.ProposalCheckoutExclusions = composition.View.CheckoutExclusions()
 		}
 	}
 	if options.NativeBroker != nil && forceReflection {
@@ -629,12 +630,16 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		options.NativeBroker.CodePath = selectedPathConfig
 		options.NativeBroker.ShellReader = shellReader
 	}
-	jobEnvironment[ControllerStateEnvironment] = controllerStateLocation(*controlNamespace)
+	maps.Copy(jobEnvironment, composition.AgentStateEnvironment(*controlNamespace))
+	agentSeal, err := composition.AgentSeal(*controlNamespace, *namespace)
+	if err != nil {
+		return err
+	}
 	if launchConfig != nil {
 		if options.NativeBroker != nil {
 			options.NativeBroker.Programs = options.Programs
 		}
-		if err := attachNativeReflector(options.NativeBroker, launchConfig, policy, bootstrapProvider.Client, registeredWorkers, options.Telemetry); err != nil {
+		if err := attachNativeReflector(options.NativeBroker, launchConfig, policy, agentSeal, bootstrapProvider.Client, registeredWorkers, options.Telemetry); err != nil {
 			return err
 		}
 	}
@@ -698,21 +703,22 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 		buildLoop := func(request IncidentRequest) *ResponderLoop {
 			memoryCatalogMu.RLock()
 			defer memoryCatalogMu.RUnlock()
-			loop := NewResponderLoop(request, options.Programs, snapshotProvider, detectors, PlanExecutor{
+			agentSees := newAgentDetectors(composition.Playbooks, detectors)
+			loop, err := composition.ResponderLoop(request, options.Programs, snapshotProvider, detectors, PlanExecutor{
 				Client: GenericPlanClient{TypedPlanClient: TypedPlanClient{Client: bootstrapProvider.Client, ExecConfig: planExecConfig, ProtectedNamespace: protectedNamespace, ScriptImage: scriptJobImage, ScriptNamespace: *controlNamespace, ScriptNode: lifecycleio.Getenv("SDO_CONTROLLER_NODE"), ScriptRepositoryMount: *repositoryMountPath, ScriptRepositoryPVC: *repositoryPVC, ScriptRepositorySubPath: *repositoryPVCSubPath}, Objects: genericCapture}, Source: planSource,
 
 				Now: clock.Now, Sleep: func(ctx context.Context, delay time.Duration) error { return waitOnClock(ctx, clock, delay) }, Rollouts: KubernetesPlanRollouts{Client: bootstrapProvider.Client, Clock: clock}, Verifier: PlanHealthVerifier{Detectors: detectors, Provider: snapshotProvider, Timeout: time.Duration(policy.Response.VerificationTimeout), PollInterval: time.Second}, Observer: kubernetesCache,
-			}, policy.Response.MaxLoops)
+			}, policy.Response.MaxLoops, ResponderLoopOptions{})
+			if err != nil {
+				panic(err)
+			}
 			if len(TrafficWorkloadNames(detectors)) > 0 {
 				loop.Traffic = proberAPI
 			}
-			loop.WorkingProgramRoot = request.RepositoryWorktree
-			loop.Incidents = composition.Incidents
-			loop.Detectors = composition.Incidents.responderDetectors(detectors)
-			loop.View = composition.View
+			loop.WorkingProgramRoot, loop.AcceptedRepository = request.RepositoryWorktree, resolvedRoot
 			// Backups live on the repository volume beside the other
 			// controller state, outside the published .sdo/ tree.
-			loop.Executor.Stores = &StoreAccess{Read: loop.gitRead(), Snapshot: snapshotProvider, Backups: FileBackupStore{Root: filepath.Join(*repositoryMountPath, ".sdo-runtime", "backups")}, Payloads: storePayloads}
+			loop.Executor.Stores = &StoreAccess{Read: loop.gitRead(), Repository: resolvedRoot, Snapshot: snapshotProvider, Backups: FileBackupStore{Root: filepath.Join(*repositoryMountPath, ".sdo-runtime", "backups")}, Payloads: storePayloads}
 			if policy.Response.Menu {
 				loop.MenuConfig = productionResponderMenu()
 				loop.MenuConfig.Unexplained = func(ctx context.Context) (UnexplainedRemovalAssessment, error) {
@@ -759,7 +765,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 					loop.MutationGate = gate
 				}
 			}
-			loop.CachedFindings = func() ToolResponse { return controller.cachedFindingView(request.IncidentID) }
+			loop.CachedFindings = func() ToolResponse { return agentSees.tool(controller.cachedFindingView(request.IncidentID)) }
 			loop.ExternalReceipts = externalReceiptsSource(policy.Agent.Recording, *repositoryMountPath, request.IncidentID, controller.clock)
 			loop.VerifyResult = func(ctx context.Context, result IncidentResult) ToolResponse {
 				if controller == nil {
@@ -773,7 +779,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 				}
 				controller.mu.Lock()
 				defer controller.mu.Unlock()
-				return cloneIncidentRequest(controller.currentIncidentRequest)
+				return agentSees.evidence(cloneIncidentRequest(controller.currentIncidentRequest))
 			}
 			loop.DiagnosisDeadline = time.Duration(policy.Response.DiagnosisDeadline)
 			if controller != nil {
@@ -825,6 +831,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 			Environment: jobEnvironment,
 			Catalog:     catalog, Outcomes: memory.OpenReader(resolvedRoot), RequireMemorySnapshot: options.NativeBroker != nil,
 			View: composition.View,
+			Seal: agentSeal,
 			LoopFactory: func(request IncidentRequest) *ResponderLoop {
 				loop := buildLoop(request)
 				controller.mu.Lock()
@@ -839,7 +846,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	if !clientInjected && jobDispatch && isJobDispatcher && policy.Response.Standby && standbyEnabled(jobEnvironment) {
 		d := jobDispatcher
 		standbyEnvironment := standbyWorkerEnvironment(jobEnvironment)
-		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true}, d.AgentID, *application)
+		pool := worker_registry.NewStandbyPool(worker_registry.KubernetesExecutor{Recording: d.Recording, APIProxyImage: d.APIProxyImage, ToolchainImage: d.ToolchainImage, Client: d.Client, Namespace: d.Namespace, Registry: d.Registry, ServiceAccount: d.ServiceAccount, RepositoryPVC: d.RepositoryPVC, RepositoryMountPath: d.RepositoryMountPath, RepositoryPVCSubPath: d.RepositoryPVCSubPath, CredentialsSecret: d.CredentialsSecret, Environment: standbyEnvironment, CapturedCorpusReadOnly: true, Seal: d.Seal, IsolatedMemory: d.View.isolatesMemory()}, d.AgentID, *application)
 		standbyCtx, stopStandby := context.WithCancel(renewalCtx)
 		if err := pool.Start(standbyCtx); err != nil {
 			stopStandby()

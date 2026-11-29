@@ -133,7 +133,7 @@ func TestARequestErrorAlertIsBeyondTheStageByItsOperation(t *testing.T) {
 			request.Findings = []sdk.Finding{f}
 			request.OpeningKeys, request.JoinedKeys = []string{findingKey(f)}, nil
 			c.gitRead = jobMap(tc.path, tc.edges, tc.triggers, job("drain", "Drain", "api", ""))
-			m, _ := acceptedVerificationMap(t.Context(), c.gitRead, request)
+			m, _ := acceptedVerificationMap(t.Context(), c.gitRead, c.acceptedRepository(request), request.SourceCommit)
 			if got := alertsBeyondStage(view, m, request, report); (len(got) == 1) != tc.beyond {
 				t.Fatalf("beyond = %v, want %v", got, tc.beyond)
 			}

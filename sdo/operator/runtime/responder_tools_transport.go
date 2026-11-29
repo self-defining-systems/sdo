@@ -347,6 +347,7 @@ func (l *ResponderLoop) detect(ctx context.Context, ids []string, finding string
 	now := l.clock().UTC()
 	page := l.pageInput(reads, response.Findings, now)
 	input := detectInput{Request: l.liveRequest(), Findings: response.Findings, View: reads, Now: now, Recovered: l.detectIncidentRecovered(), RecoveryWaiting: l.detectRecoveryWaiting(), AppState: page.AppState, Signals: page.Signals, HandoffKeys: l.handoffKeys}
+	input.Terms = l.agentTerms(input.Request)
 	stage := deterministicStageReport(input.Request.PriorStages)
 	if stage.GetHandoffSelected() && !input.Recovered && l.Programs != nil {
 		ids := map[string]bool{}

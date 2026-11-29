@@ -3,6 +3,7 @@ package runtime
 import (
 	"sdo.dev/operator/contracts/settings"
 	"sdo.dev/operator/sdk"
+	"sdo.dev/operator/sdk/program"
 )
 
 // The incident-source parts of the composition root: which incident source is wired, whether the detector source
@@ -14,6 +15,20 @@ func newIncidentSource(components settings.Components) IncidentSource {
 		return pagedIncidents{clues: components.Detectors == settings.DetectorsClues}
 	}
 	return detectedIncidents{pages: components.Responds}
+}
+
+// ResponderLoop is a responder loop of this composition, the only constructor of one (a concurrent read copies its
+// parent's): the incident source answers the tools it owns and bounds every answer's detector claims, the loop
+// evaluates the detectors the source keeps of the controller's, and the view shapes what the agent reads.
+func (c Composition) ResponderLoop(request IncidentRequest, programs program.ProgramRegistry, provider SnapshotProvider, detectors []sdk.Detector, executor PlanExecutor, maxBatches int, options ResponderLoopOptions) (*ResponderLoop, error) {
+	// The agent never sees a detector the catalog withholds (a learned detector with playbooks none).
+	agentSees := newAgentDetectors(c.Playbooks, detectors)
+	loop, err := newResponderLoop(agentSees.request(request), programs, provider, executor, maxBatches, options)
+	if err != nil {
+		return nil, err
+	}
+	loop.Incidents, loop.Detectors, loop.View = c.Incidents, agentSees.detectors(c.Incidents.responderDetectors(detectors)), c.View
+	return loop, nil
 }
 
 // Detectors is the detector set the controller runs, given the accepted memory's: none when detectors are off (the
@@ -52,3 +67,7 @@ func (c Composition) Dispatcher(configured Dispatcher) Dispatcher {
 
 // FrozenMemory reports whether the broker learns nothing (every mode but operate).
 func (c Composition) FrozenMemory() bool { return c.Selected.FrozenMemory }
+
+// PlainResponder reports whether the responder is a plain agent on the incident page (response.page_only): its
+// worker runs without sdo commands, skills or memory, and no closing or cleanup turn follows.
+func (c Composition) PlainResponder() bool { return c.Selected.PlainResponder }

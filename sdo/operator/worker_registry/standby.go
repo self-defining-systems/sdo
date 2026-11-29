@@ -325,6 +325,25 @@ func copyStandbyTree(ctx context.Context, source, destination string) error {
 	return nil
 }
 
+// StandbyEnvironmentFile is the bound task's environment in a standby inbox, written before the task itself.
+const StandbyEnvironmentFile = "environment.json"
+
+// StandbyResultConfigMap is the result ConfigMap of the task bound to a standby inbox.
+func StandbyResultConfigMap(inbox string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(inbox, StandbyEnvironmentFile))
+	if err != nil {
+		return "", err
+	}
+	var environment map[string]string
+	if err := json.Unmarshal(data, &environment); err != nil {
+		return "", fmt.Errorf("standby environment: %w", err)
+	}
+	if environment["SDO_RESULT_CONFIGMAP"] == "" {
+		return "", errors.New("standby environment names no result ConfigMap")
+	}
+	return environment["SDO_RESULT_CONFIGMAP"], nil
+}
+
 func writeStandbyJSON(filename string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
 		return err
@@ -532,7 +551,7 @@ func (e KubernetesExecutor) publishWarmTask(ctx context.Context, task *contracts
 	environment["SDO_NAMESPACE"] = e.Namespace
 	environment["SDO_WORKSPACE_ALIAS"] = "/sdo/proposal"
 	environment["SDO_STARTUP_TIMING_PATH"] = "/sdo/session/startup-workers/" + b.JobName + "/startup-worker.json"
-	if err := writeStandbyJSON(filepath.Join(b.Directory, "control/environment.json"), environment); err != nil {
+	if err := writeStandbyJSON(filepath.Join(b.Directory, "control", StandbyEnvironmentFile), environment); err != nil {
 		return unpublished(err)
 	}
 	if err := e.ensureIncidentExecution(ctx, task, b.JobName, string(job.UID)); err != nil {

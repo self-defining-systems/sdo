@@ -39,6 +39,7 @@ func (learnedPlaybookCatalog) Snapshot(accepted *contracts.OperationalMemorySnap
 }
 func (learnedPlaybookCatalog) CheckoutExclusions() []string            { return nil }
 func (learnedPlaybookCatalog) AgentRequest(*contracts.IncidentRequest) {}
+func (learnedPlaybookCatalog) AgentDetector(sdk.DetectorSpec) bool     { return true }
 func (learnedPlaybookCatalog) AgentTool(response ToolResponse) ToolResponse {
 	return response
 }
@@ -105,22 +106,47 @@ func (noPlaybookCatalog) Snapshot(accepted *contracts.OperationalMemorySnapshot)
 	return snapshot
 }
 
-// CheckoutExclusions leave learned playbook, library and corpus files out of the responder's checkout without
-// deleting them. Outcomes stay: they are the controller's incident history, and the snapshot already strips the
-// earlier attempts that name a learned playbook.
+// CheckoutExclusions leave out of the responder's checkout, and out of its history (the broker isolates the
+// checkout), every file that holds or names learned playbooks: the playbooks and their generated index (all but the
+// designer's health objective), shared libraries, captured corpus cases, outcome documents (they record surfaced and
+// applied playbooks, program runs and tool answers) and learned detectors (a learned detector exists to retrieve its
+// playbook: its ID, possiblePlaybooks, Spec and findings name it). Learned detectors keep running in the controller;
+// the agent never edits them in this mode, which learns nothing. The broker also leaves out any kept detector package
+// that names a left-out playbook. The files are untouched by publication.
 func (noPlaybookCatalog) CheckoutExclusions() []string {
 	return []string{
 		layout.PlaybooksDir + "/*",
 		"!" + layout.PlaybookDir(layout.HealthObjectivePlaybook) + "/",
 		layout.LibrariesDir + "/",
 		layout.CorpusDir + "/",
+		layout.OutcomesDir + "/",
+		layout.DetectorsDir + "/" + layout.ClassLearned.Dir() + "/",
 	}
+}
+
+// AgentDetector hides learned detectors: a learned detector exists to retrieve its learned playbook, and its ID,
+// summary and evidence describe it.
+func (noPlaybookCatalog) AgentDetector(spec sdk.DetectorSpec) bool {
+	return spec.Class != sdk.DetectorClassLearned
 }
 
 func (noPlaybookCatalog) AgentRequest(request *contracts.IncidentRequest) {
 	if request == nil {
 		return
 	}
+	// The snapshot names the learned detectors; their findings and evaluations never reach the agent (the
+	// responder loop never holds them either: agent_detectors.go).
+	hidden := map[string]bool{}
+	for _, detector := range request.GetMemorySnapshot().GetDetectors() {
+		if detector.GetDetectorClass() == string(sdk.DetectorClassLearned) {
+			hidden[detector.GetId()] = true
+		}
+	}
+	request.Findings = slices.DeleteFunc(request.Findings, func(finding *contracts.Finding) bool { return hidden[finding.GetDetectorId()] })
+	request.DetectorHistory = slices.DeleteFunc(request.DetectorHistory, func(evaluation *contracts.DetectorEvaluation) bool {
+		return hidden[evaluation.GetDetectorId()]
+	})
+	named := learnedNames(request)
 	for _, finding := range request.Findings {
 		finding.PlaybookIds = slices.DeleteFunc(finding.PlaybookIds, learnedPlaybook)
 	}
@@ -129,7 +155,8 @@ func (noPlaybookCatalog) AgentRequest(request *contracts.IncidentRequest) {
 	})
 	// A prior outcome that applied a learned playbook is that playbook's evidence: its summaries name it.
 	request.RelevantOutcomes = slices.DeleteFunc(request.RelevantOutcomes, func(prior *contracts.PriorOutcomeEvidence) bool {
-		return slices.ContainsFunc(prior.GetAppliedPlaybookIds(), learnedPlaybook)
+		return slices.ContainsFunc(prior.GetAppliedPlaybookIds(), learnedPlaybook) ||
+			namesPlaybook(strings.Join(append(slices.Clone(prior.GetRootCauseSummaries()), prior.GetRepairActionSummaries()...), "\n"), named)
 	})
 	request.InitialProgramRuns = slices.DeleteFunc(request.InitialProgramRuns, func(run *contracts.ProgramRun) bool {
 		return learnedPlaybook(run.GetProgramId())
@@ -143,6 +170,9 @@ func (noPlaybookCatalog) AgentRequest(request *contracts.IncidentRequest) {
 		stage.Mitigations = slices.DeleteFunc(stage.Mitigations, func(mitigation *contracts.StageMitigation) bool {
 			return learnedPlaybook(mitigation.GetPlaybookId())
 		})
+		if handoff := stage.GetHandoffState(); handoff != nil {
+			handoff.AppliedPlaybookIds = slices.DeleteFunc(handoff.AppliedPlaybookIds, learnedPlaybook)
+		}
 	}
 	request.MemorySnapshot = noPlaybookCatalog{}.Snapshot(request.MemorySnapshot)
 }
@@ -171,6 +201,41 @@ func (noPlaybookCatalog) Listing(program.ProgramRegistry, func(string) string) [
 	return nil
 }
 
+// learnedNames are the learned playbook IDs an incident request names anywhere: its snapshot's playbooks and
+// detectors, its findings, surfaced playbooks, prior outcomes and program runs. Free text is checked against them.
+func learnedNames(request *contracts.IncidentRequest) []string {
+	var named []string
+	add := func(ids ...string) {
+		for _, id := range ids {
+			if id != "" && learnedPlaybook(id) && !slices.Contains(named, id) {
+				named = append(named, id)
+			}
+		}
+	}
+	for _, playbook := range request.GetMemorySnapshot().GetPlaybooks() {
+		add(playbook.GetId())
+	}
+	for _, detector := range request.GetMemorySnapshot().GetDetectors() {
+		add(detector.GetPossiblePlaybookIds()...)
+		if detector.GetDetectorClass() == string(sdk.DetectorClassLearned) {
+			add(detector.GetId())
+		}
+	}
+	for _, finding := range request.GetFindings() {
+		add(finding.GetPlaybookIds()...)
+	}
+	for _, surfaced := range request.GetSurfacedPlaybooks() {
+		add(surfaced.GetPlaybookId())
+	}
+	for _, prior := range request.GetRelevantOutcomes() {
+		add(prior.GetAppliedPlaybookIds()...)
+	}
+	for _, run := range request.GetInitialProgramRuns() {
+		add(run.GetProgramId())
+	}
+	return named
+}
+
 // stripLearnedSnapshot removes learned playbooks and references to them from a memory snapshot in place.
 func stripLearnedSnapshot(snapshot *contracts.OperationalMemorySnapshot) {
 	if snapshot == nil {
@@ -186,13 +251,21 @@ func stripLearnedSnapshot(snapshot *contracts.OperationalMemorySnapshot) {
 	snapshot.PlaybookIndexMarkdown = ""
 	snapshot.Playbooks = slices.DeleteFunc(snapshot.Playbooks, func(playbook *contracts.MemoryPlaybook) bool { return learnedPlaybook(playbook.GetId()) })
 	for _, detector := range snapshot.Detectors {
-		for _, id := range detector.PossiblePlaybookIds {
+		ids := detector.PossiblePlaybookIds
+		if detector.GetDetectorClass() == string(sdk.DetectorClassLearned) {
+			// A learned detector is named for its playbook; its description and predicate describe it.
+			ids = append(slices.Clone(ids), detector.GetId())
+		}
+		for _, id := range ids {
 			if learnedPlaybook(id) && !slices.Contains(learned, id) {
 				learned = append(learned, id)
 			}
 		}
 		detector.PossiblePlaybookIds = slices.DeleteFunc(detector.PossiblePlaybookIds, learnedPlaybook)
 	}
+	snapshot.Detectors = slices.DeleteFunc(snapshot.Detectors, func(detector *contracts.MemoryDetector) bool {
+		return detector.GetDetectorClass() == string(sdk.DetectorClassLearned)
+	})
 	for _, attempt := range snapshot.EarlierAttempts {
 		attempt.Changes = slices.DeleteFunc(attempt.Changes, func(change string) bool { return namesPlaybook(change, learned) })
 		attempt.Findings = slices.DeleteFunc(attempt.Findings, func(finding *contracts.IncidentFinding) bool {

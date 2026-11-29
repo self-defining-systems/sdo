@@ -116,7 +116,7 @@ func nativeBrokerFromLaunch(_ context.Context, config *contracts.ControllerConfi
 
 // attachNativeReflector wires reflection. Its task deadline is response.timeout, the bound of the responder session
 // a resumed reflection continues; workers receive it as SDO_REFLECTION_DEADLINE.
-func attachNativeReflector(native *NativeIncidentBroker, config *contracts.ControllerConfig, policy settings.Config, client kubernetes.Interface, registry *worker_registry.Registry, telemetryRegistry *telemetry.Registry) error {
+func attachNativeReflector(native *NativeIncidentBroker, config *contracts.ControllerConfig, policy settings.Config, seal worker_registry.ControlSeal, client kubernetes.Interface, registry *worker_registry.Registry, telemetryRegistry *telemetry.Registry) error {
 	if native == nil {
 		return nil
 	}
@@ -148,6 +148,7 @@ func attachNativeReflector(native *NativeIncidentBroker, config *contracts.Contr
 		RepositoryPVCSubPath: config.GetRepositoryPvcSubpath(), CredentialsSecret: config.GetResponderCredentialsSecret(), HealthyBaseline: policy.Learning.HealthyBaseline,
 		Environment: agentEnvironment,
 		OnPhase:     recordClosurePhase,
+		Seal:        seal,
 	}
 	sessionExecutor := func(incidentID string, resume bool) (ReflectionTaskExecutor, error) {
 		subPath, err := memory.PrepareIncidentSession(config.GetRepositoryMountPath(), config.GetRepositoryPvcSubpath(), incidentID)
@@ -210,7 +211,7 @@ func attachNativeReflector(native *NativeIncidentBroker, config *contracts.Contr
 	native.Reflector = worker
 	native.Cleaner = worker
 	native.CleanupTurns = policy.Response.CleanupTurns
-	native.PageOnly = policy.Response.PageOnly
+	native.PageOnly = Compose(policy).PlainResponder()
 	if native.PageOnly || native.ClosingTurnOff {
 		native.CleanupTurns = 0
 	}
@@ -238,7 +239,7 @@ func AgentWorkerEnvironment(config *contracts.ControllerConfig, policy settings.
 	for name, value := range telemetryPolicy {
 		environment[name] = value
 	}
-	if policy.Response.PageOnly {
+	if Compose(policy).PlainResponder() {
 		environment[PageOnlyEnvironment] = "1"
 	}
 	selected, err := codePathFromContract(config.GetCodePath())

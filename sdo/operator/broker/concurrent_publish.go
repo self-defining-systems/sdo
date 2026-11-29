@@ -169,7 +169,7 @@ func (b *Broker) RebaseProposal(ctx context.Context, incidentID string, phase Ph
 		if _, err := runGit(ctx, b.target, "merge-base", "--is-ancestor", proposal.BaseCommit, current); err != nil {
 			return fmt.Errorf("proposal base is not an ancestor of accepted state: %w", err)
 		}
-		paths, err := validate.ChangedPaths(ctx, proposal.Path, proposal.BaseCommit)
+		paths, err := validate.ChangedPaths(ctx, proposal.Path, proposal.CheckoutBaseCommit())
 		if err != nil {
 			return err
 		}
@@ -180,13 +180,8 @@ func (b *Broker) RebaseProposal(ctx context.Context, incidentID string, phase Ph
 		if cleanup != nil {
 			defer cleanup()
 		}
-		if err := cloneGit(ctx, b.target, next, "--no-checkout"); err != nil {
-			return err
-		}
-		if _, err := runGit(ctx, next, "checkout", "--quiet", "--detach", current); err != nil {
-			return err
-		}
-		if _, err := runGit(ctx, next, "remote", "remove", "origin"); err != nil {
+		nextBase, err := b.materializeCheckout(ctx, root, next, phase, current)
+		if err != nil {
 			return err
 		}
 		if patchFile != "" {
@@ -209,7 +204,10 @@ func (b *Broker) RebaseProposal(ctx context.Context, incidentID string, phase Ph
 			return err
 		}
 		rebased = Proposal{IncidentID: incidentID, Path: checkout, BaseCommit: current}
-		if err := validate.WritePublicationContext(ctx, next, validate.PublicationContext{BaseCommit: current, IncidentID: incidentID, ObservationCeiling: b.observationCeiling, ApplicationNamespace: b.applicationNamespace}); err != nil {
+		if nextBase != current {
+			rebased.CheckoutBase = nextBase
+		}
+		if err := validate.WritePublicationContext(ctx, next, validate.PublicationContext{BaseCommit: rebased.CheckoutBaseCommit(), IncidentID: incidentID, ObservationCeiling: b.observationCeiling, ApplicationNamespace: b.applicationNamespace}); err != nil {
 			return err
 		}
 		data, err := json.Marshal(rebased)
