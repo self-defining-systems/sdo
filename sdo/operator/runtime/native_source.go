@@ -226,3 +226,14 @@ func sourceRepairContract(ledger *contracts.BrokerLedger) *contracts.SourceRepai
 		UncapturedPaths: append([]string(nil), ledger.GetSourceUncaptured()...),
 	}
 }
+
+// proposalLostDetail and proposalLostReason record a closure whose prepared
+// proposal checkout no longer exists: a reinstall over a running install
+// reseeds the controller's worktree root, or the workspace volume was lost,
+// while the controller state kept the incident open. Its source is gone, so
+// nothing is published and no closing turn edits a checkout; the outcome is
+// still committed.
+const (
+	proposalLostDetail = "the incident's proposal checkout was lost with the controller workspace (a reinstall or a lost volume); nothing it held can be published"
+	proposalLostReason = "proposal_lost"
+)

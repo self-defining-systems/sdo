@@ -313,11 +313,22 @@ func (n NativeIncidentBroker) processClosure(ctx context.Context, closure Incide
 			return &ClosureIdentityError{IncidentID: id, Fields: differingFields(ledger.Closure, projected)}
 		}
 		prepared, err := n.Repository.ProposalInfo(id, broker.ProposalPhase)
-		if err != nil && ledger.Receipt == nil {
-			return fmt.Errorf("prepared proposal is missing: %w", err)
+		// A reinstall over a running install reseeds the worktree root (and a
+		// lost volume loses it) while the controller state keeps the incident
+		// open: the closure records the lost checkout and still commits the
+		// outcome, never a retry that can only fail.
+		lost := errors.Is(err, os.ErrNotExist)
+		if err != nil && !lost && ledger.Receipt == nil {
+			return fmt.Errorf("read prepared proposal: %w", err)
 		}
 		if err == nil && (closure.Request.RepositoryWorktree != prepared.Path || closure.Request.RepositoryBaseCommit != prepared.BaseCommit) {
 			return errors.New("closure workspace does not match broker-prepared proposal")
+		}
+		if lost && ledger.Receipt == nil && ledger.SourceRepair == "" && ledger.ProposalCommit == "" {
+			ledger.SourceRepair, ledger.SourceDetail = sourceNone, proposalLostDetail
+			if err := n.recordPhase(ledger, proposalLostReason); err != nil {
+				return err
+			}
 		}
 		if ledger.Closure == nil {
 			ledger.Closure = projected
@@ -438,6 +449,11 @@ func (n NativeIncidentBroker) processClosure(ctx context.Context, closure Incide
 			}
 			if !hasResponderSession(closure) && !stageOnlyClosure(closure) {
 				ledger.OutcomeDocument.ReflectionSkipReason = "no_session"
+			}
+			if ledger.SourceDetail == proposalLostDetail && ledger.RequiresReflection {
+				// The closing turn edits the incident's checkout, which is gone.
+				ledger.RequiresReflection = false
+				ledger.ReflectionSkippedReason = proposalLostReason
 			}
 			if n.ClosingTurnOff && ledger.RequiresReflection {
 				// Decided with the outcome and persisted, so a restart never changes it. The outcome document
