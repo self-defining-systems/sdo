@@ -15,9 +15,9 @@ import (
 // ReconfigureMemory changes future evaluations only. Finding persistence,
 // open incidents, retained bindings and in-flight responder loops survive.
 func (c *Controller) ReconfigureMemory(remote *RemoteMemory, provider SnapshotProvider, at time.Time) error {
-	if c.config.ExternalIncidentsOnly && !c.config.ExternalClues {
+	if wired := c.config.Composition.Detectors(remote.Detectors); len(wired) != len(remote.Detectors) {
 		copy := *remote
-		copy.Detectors = nil
+		copy.Detectors = wired
 		remote = &copy
 	}
 	if err := core.ValidateDetectors(remote.Detectors); err != nil {

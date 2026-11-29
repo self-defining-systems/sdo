@@ -172,7 +172,7 @@ func (c *Controller) clearAlertsExtensionLocked(observedAt time.Time, report *co
 // start another automatic pass, so a further observation could change neither.
 func (c *Controller) handOffUnappliedStageLocked(now time.Time) {
 	report := c.awaitingAutomaticRecoveryLocked()
-	if report == nil || c.config.ExternalIncidentsOnly || report.GetStabilityDeadline() != nil ||
+	if report == nil || !c.incidents().stageHandoff() || report.GetStabilityDeadline() != nil ||
 		learnedPlanBound(report) && (playbookWrote(report) || stagePlanRefused(report)) {
 		return
 	}

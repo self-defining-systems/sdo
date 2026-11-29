@@ -18,7 +18,7 @@ import (
 func TestExternalIncidentHasNoDetectorAuthorityAndClosesOnResponderDone(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
 	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, []sdk.Detector{externalHealthDetector()}, externalUnavailableSnapshots{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func externalGoldenRequest(t *testing.T) IncidentRequest {
 func TestExternalCompletionSchedulesClosureImmediately(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
 	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, nil, externalUnavailableSnapshots{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestExternalCompletionSchedulesClosureImmediately(t *testing.T) {
 func TestAnInvalidExternalAlertIsRejectedWithoutStoppingTheController(t *testing.T) {
 	now := time.Unix(1000, 0).UTC()
 	cfg := testControllerConfig()
-	cfg.ExternalIncidentsOnly = true
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, nil, externalUnavailableSnapshots{}, &recordingDispatcher{}, now)
 	if err != nil {
 		t.Fatal(err)

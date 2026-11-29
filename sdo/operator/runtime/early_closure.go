@@ -321,7 +321,7 @@ func (c *Controller) withdrawRecoveryLocked(now time.Time, finding sdk.Finding) 
 	if !c.earlyReportPendingLocked() {
 		return
 	}
-	if c.responderDone || c.config.WatchOnly || !c.earlyStopRetryAt.IsZero() || !now.Before(c.finalResultDeadlineLocked()) {
+	if c.responderDone || !c.config.Composition.Responds() || !c.earlyStopRetryAt.IsZero() || !now.Before(c.finalResultDeadlineLocked()) {
 		return
 	}
 	closure := c.pendingClosure
@@ -429,7 +429,7 @@ func (c *Controller) earlyReportWakeLocked() time.Time {
 	if !c.earlyStopRetryAt.IsZero() {
 		return c.earlyStopRetryAt
 	}
-	if c.responderDone || c.config.WatchOnly {
+	if c.responderDone || !c.config.Composition.Responds() {
 		return c.clock()
 	}
 	return c.finalResultDeadlineLocked()
@@ -462,7 +462,7 @@ func (c *Controller) finishEarlyReport(ctx context.Context, now time.Time) {
 	// structured result is provisional, and the changes made after it are in the
 	// final one. Wait for the session to finish, bounded by the response
 	// deadline.
-	if !done && !c.config.WatchOnly && now.Before(c.finalResultDeadlineLocked()) {
+	if !done && c.config.Composition.Responds() && now.Before(c.finalResultDeadlineLocked()) {
 		c.mu.Unlock()
 		return
 	}

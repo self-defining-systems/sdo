@@ -19,6 +19,8 @@ type Composition struct {
 	Playbooks PlaybookCatalog
 	// View is everything the responder agent sees.
 	View ResponderView
+	// Incidents is how incidents enter and leave: SDO's detectors or an external pager.
+	Incidents IncidentSource
 }
 
 // Compose builds the composition the settings select. The settings must be valid (settings.Config.Validate).
@@ -29,7 +31,8 @@ func Compose(policy settings.Config) Composition {
 // composeComponents is Compose for an already derived selection; tests build compositions from it directly.
 func composeComponents(components settings.Components) Composition {
 	catalog := newPlaybookCatalog(components)
-	return Composition{Selected: components, Playbooks: catalog, View: newResponderView(components, catalog)}
+	return Composition{Selected: components, Playbooks: catalog, View: newResponderView(components, catalog),
+		Incidents: newIncidentSource(components)}
 }
 
 // DefaultComposition is the composition of the default settings: detectors open incidents, learned playbooks and

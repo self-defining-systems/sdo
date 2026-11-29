@@ -92,7 +92,7 @@ func nativeBrokerFromLaunch(_ context.Context, config *contracts.ControllerConfi
 	if err != nil {
 		return nil, nil, err
 	}
-	frozenMemory := policy.Mode != settings.ModeOperate
+	frozenMemory := Compose(policy).FrozenMemory()
 	repairs, err := repairsFromLaunch(config, frozenMemory, client, repository, repairDeployer)
 	if err != nil {
 		return nil, nil, err

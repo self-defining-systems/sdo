@@ -302,9 +302,13 @@ func (c *Controller) responderVerification(ctx context.Context, incidentID strin
 }
 func (c *Controller) responderResultVerification(ctx context.Context, incidentID string, result *IncidentResult) ToolResponse {
 	defer c.lockObservation("responder_verify")()
-	if c.config.ExternalIncidentsOnly {
-		return ToolResponse{Command: "verify", VerificationStatus: VerificationAwaitingResponderCompletion, Summary: "External incident: declare completion by returning your result. No detector verification is available."}
-	}
+	return c.incidents().verify(ctx, c, incidentID, result)
+}
+
+// detectorVerification is a detected incident's verification: the closure
+// checker on a fresh snapshot (detectedIncidents.verify). Caller holds the
+// observation lock.
+func (c *Controller) detectorVerification(ctx context.Context, incidentID string, result *IncidentResult) ToolResponse {
 	ctx = c.observationPhaseCtx(ctx)
 	endSnapshot := c.observationPhase("snapshot")
 	snapshot, err := c.provider.Snapshot(ctx)

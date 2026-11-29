@@ -25,11 +25,7 @@ var (
 
 // compositionReadAllowance is the shrink-only ratchet of reads that still sit outside the composition root, per
 // file. The target is an empty map.
-var compositionReadAllowance = map[string]int{
-	"automatic_recovery.go": 1, "controller.go": 17, "early_closure.go": 3, "external_incident.go": 1,
-	"investigators_loop.go": 2, "memory_activation.go": 2, "native_launch.go": 2, "page.go": 2,
-	"responder_continuation.go": 1, "responder_loop.go": 1, "responder_reads.go": 1, "run.go": 8,
-}
+var compositionReadAllowance = map[string]int{}
 
 // TestCompositionSettingsAreReadOnlyInTheCompositionRoot keeps the choice of incident sources, detectors, playbooks
 // and findings in one place: an `if setting` check elsewhere would make two configurations diverge silently.

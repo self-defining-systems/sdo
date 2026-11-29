@@ -23,7 +23,7 @@ func (l *ResponderLoop) HandleInvestigatorRead(ctx context.Context, request Tool
 	l.locked(func() {
 		l.startNotes()
 		read = &ResponderLoop{
-			ExternalClues: l.ExternalClues, Request: l.liveRequest(), Programs: l.Programs, Provider: l.Provider, Detectors: l.Detectors,
+			Incidents: l.Incidents, Request: l.liveRequest(), Programs: l.Programs, Provider: l.Provider, Detectors: l.Detectors,
 			Executor: l.Executor, Traffic: l.Traffic, ReadView: l.ReadView, DiagnosisDeadline: l.DiagnosisDeadline,
 			Now: l.Now, GitRead: l.GitRead, Trust: l.Trust, MenuConfig: l.MenuConfig,
 			IncidentStatus: l.IncidentStatus, RecoveryWaiting: l.RecoveryWaiting, CurrentEvidence: l.CurrentEvidence, MutationGate: l.MutationGate, IncidentSources: l.IncidentSources,
@@ -99,8 +99,8 @@ func (l *ResponderLoop) responderProgressed() bool {
 }
 
 // hasCandidateView reports whether the incident can show the candidate view the briefs come from: every
-// incident with detectors can, and an external incident only with response.external_clues (otherwise
-// `sdo detect` is disabled for it and no brief can be rendered).
+// detected incident can, and a paged one only when its source keeps detectors as clues (otherwise `sdo detect` is
+// disabled for it and no brief can be rendered).
 func (l *ResponderLoop) hasCandidateView(request IncidentRequest) bool {
-	return l != nil && (request.ExternalMessage == "" || l.ExternalClues)
+	return l != nil && l.incidentSource(request).candidateView()
 }

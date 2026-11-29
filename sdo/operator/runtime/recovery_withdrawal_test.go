@@ -164,7 +164,7 @@ func TestJoinWhileTheSessionIsRetiredDoesNotResumeIt(t *testing.T) {
 	for name, retire := range map[string]func(*Controller){
 		"response deadline passed": func(c *Controller) { c.currentIncidentRequest.ResponseDeadline = c.pendingClosure.VerifiedAt },
 		"stop being retried":       func(c *Controller) { c.earlyStopRetryAt = c.clock().Add(time.Second) },
-		"watch only":               func(c *Controller) { c.config.WatchOnly = true },
+		"watch only":               func(c *Controller) { c.config.Composition = composeComponents(watchOnlyComponents) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, gate := verifiedRunningSession(t)

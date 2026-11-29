@@ -42,17 +42,13 @@ type Dispatcher interface {
 }
 
 type ControllerConfig struct {
-	ExternalIncidentsOnly bool
-	// ExternalClues keeps detectors observing in an external-incidents
-	// controller; their findings are clues and never open, join or close.
-	ExternalClues bool
+	// Composition is the controller's swappable parts (Compose): its incident
+	// source, whether detectors are wired, and whether it responds. The zero
+	// value is DefaultComposition.
+	Composition Composition
 	// RequestMetricsOpens lets a request-metrics finding open an incident. The
 	// zero value is shadow mode: those findings are clues and never open one.
 	RequestMetricsOpens bool
-	// WatchOnly detects, opens, verifies and closes incidents as usual but never
-	// responds: the controller's dispatcher is replaced by one that idles until
-	// the incident ends, and no automatic stage is selected.
-	WatchOnly bool
 	// Telemetry is the launch revision's telemetry context; a memory swap
 	// replaces it with the new revision's (RemoteMemory.Telemetry).
 	Telemetry        *contracts.TelemetryContext
@@ -405,16 +401,14 @@ func (c ControllerConfig) WithSettings(policy settings.Config) ControllerConfig 
 	c.AfterPlaybook = policy.Response.AfterPlaybook
 	c.AfterPlaybookWait = time.Duration(policy.Response.AfterPlaybookWait)
 	c.DispatchPrepareBound = time.Duration(policy.Response.DispatchPrepareBound)
-	c.ExternalClues = policy.Response.ExternalClues
 	c.RequestMetricsOpens = !policy.Detection.RequestMetricsShadow
-	return c
+	return c.WithComposition(Compose(policy))
 }
 
-// WithMode applies the operator configuration's mode: watch-only never
-// responds, external accepts external alerts only. Frozen memory is the
-// broker's (NativeIncidentBroker.FrozenMemory).
-func (c ControllerConfig) WithMode(mode settings.Mode) ControllerConfig {
-	c.ExternalIncidentsOnly, c.WatchOnly = mode == settings.ModeExternal, mode == settings.ModeWatchOnly
+// WithComposition sets the controller's parts. Tests build one from a
+// selection (composeComponents); production takes it from WithSettings.
+func (c ControllerConfig) WithComposition(composition Composition) ControllerConfig {
+	c.Composition = composition
 	return c
 }
 
@@ -431,19 +425,11 @@ func NewController(
 	if config.Replay == "off" {
 		config.CorpusSessionRoot = ""
 	}
-	if config.ExternalIncidentsOnly {
-		if !config.ExternalClues {
-			detectors = nil
-		}
-		config.CodePath.Overrides.ResponseStages = []string{"agent"}
+	if config.Composition.Incidents == nil {
+		config.Composition = DefaultComposition()
 	}
-	if config.WatchOnly {
-		if config.ExternalIncidentsOnly {
-			return nil, fmt.Errorf("watch-only conflicts with external incidents")
-		}
-		config.CodePath.Overrides.ResponseStages = []string{"agent"}
-		dispatcher = watchOnlyDispatcher{}
-	}
+	detectors = config.Composition.Detectors(detectors)
+	dispatcher = config.Composition.Dispatcher(dispatcher)
 	registry := config.CodePathRegistry
 	if registry == nil {
 		registry = NewCodePathRegistry()
@@ -452,6 +438,7 @@ func NewController(
 	if err != nil {
 		return nil, err
 	}
+	resolvedPath.Selection.ResponseStages = config.Composition.ResponseStages(resolvedPath.Selection.ResponseStages)
 	if provider == nil {
 		return nil, fmt.Errorf("snapshot provider is required")
 	}
@@ -506,7 +493,7 @@ func NewController(
 	}
 	sort.Strings(healthDetectorIDs)
 	var startup *startupPeriod
-	if config.StartupBound > 0 && !config.ExternalIncidentsOnly {
+	if config.StartupBound > 0 && config.Composition.Incidents.holdsStartup() {
 		startup = newStartupPeriod(start.UTC(), start.UTC().Add(config.StartupBound))
 	}
 	controller := &Controller{
@@ -686,29 +673,8 @@ func (c *Controller) StepEvents(ctx context.Context, now time.Time, events []sdk
 	}
 	c.retryDeploymentReceipt(ctx, now)
 	c.timePhase("head_poll", func() { c.driveHeadPoll(ctx, now) })
-	if c.config.ExternalIncidentsOnly {
-		c.maybeCloseIncident(ctx, now, nil)
-		if c.ExternalIncidents != nil {
-			alert, err := c.ExternalIncidents(ctx)
-			if err == nil && alert != nil {
-				err = c.openExternalIncident(now, *alert)
-			}
-			switch {
-			case err == nil || errors.Is(err, ErrExternalIncidentBusy):
-				c.rejectedExternalIncident = ""
-			case errors.Is(err, ErrInvalidExternalIncident):
-				if reason := err.Error(); reason != c.rejectedExternalIncident {
-					c.rejectedExternalIncident = reason
-					slog.Warn("external_incident_rejected", "error", reason)
-				}
-			default:
-				return err
-			}
-		}
-		if !c.config.ExternalClues {
-			c.refreshIncidentView(now, false)
-			return nil
-		}
+	if observe, err := c.incidents().beforeObservation(ctx, c, now); err != nil || !observe {
+		return err
 	}
 	if err := c.timePhaseErr("source_inventory", func() error { return c.prepareSourceInventory(ctx) }); err != nil {
 		return err
@@ -1066,8 +1032,8 @@ func (c *Controller) EvaluateAll(ctx context.Context, now time.Time) error {
 // alert set is due a join capture (queueFindingCapture); a joined alert takes
 // one through joinAlertSet.
 func (c *Controller) admitActivation(ctx context.Context, finding sdk.Finding, now time.Time, spec sdk.DetectorSpec) {
-	if c.config.ExternalIncidentsOnly {
-		// External clues: tracked for the candidate view only.
+	if !c.incidents().admitsFindings() {
+		// Clues behind a page: tracked for the candidate view only.
 		return
 	}
 	if c.mergeIntoOpenIncident(finding) {
@@ -1467,7 +1433,7 @@ func (c *Controller) nextWake() (time.Time, string) {
 		consider(retry, "closure freeze retry")
 	}
 	incidentOpen := c.incidentOpen
-	externalCompleted := c.config.ExternalIncidentsOnly && incidentOpen && c.responderDone
+	externalCompleted := c.incidents().closesOnReturn() && incidentOpen && c.responderDone
 	retireDeadline := c.retirementWakeLocked(c.clock())
 	c.mu.Unlock()
 	if externalCompleted {
@@ -1959,10 +1925,12 @@ func (c *Controller) maybeCloseIncident(ctx context.Context, now time.Time, snap
 
 func (c *Controller) maybeCloseIncidentObserved(ctx, observationCtx context.Context, now time.Time, snapshot sdk.DetectionContext, observationErr error) bool {
 	defer c.resumePendingLearnedPass(ctx)
-	if c.config.ExternalIncidentsOnly {
-		c.closeExternalIncident(now)
-		return false
-	}
+	return c.incidents().close(ctx, observationCtx, c, now, snapshot, observationErr)
+}
+
+// closeRecoveredIncident closes a detected incident whose alert set has
+// recovered (detectedIncidents.close).
+func (c *Controller) closeRecoveredIncident(ctx, observationCtx context.Context, now time.Time, snapshot sdk.DetectionContext, observationErr error) bool {
 	c.mu.Lock()
 	if !c.incidentOpen || c.currentIncidentRequest == nil ||
 		now.Before(c.closureFreezeRetryAt) && c.awaitingAutomaticRecoveryLocked() == nil {
@@ -2731,7 +2699,7 @@ func (c *Controller) exportState(unencodable func(protoreflect.Name, error)) (*c
 
 func (c *Controller) RestoreState(state *contracts.ControllerState) error {
 	for _, request := range []*contracts.IncidentRequest{state.GetIncidentRequest(), state.GetPendingClosure().GetRequest()} {
-		if request != nil && (request.GetExternalMessage() != "") != c.config.ExternalIncidentsOnly {
+		if request != nil && !c.incidents().admitsRequest(request) {
 			return fmt.Errorf("incident admission policy differs from persisted request")
 		}
 	}

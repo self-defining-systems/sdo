@@ -306,7 +306,8 @@ func TestNoPeriodForExternalModeOrAZeroBound(t *testing.T) {
 		t.Fatalf("zero bound: period = %v", period)
 	}
 	cfg := testControllerConfig()
-	cfg.StartupBound, cfg.ExternalIncidentsOnly = 30*time.Minute, true
+	cfg.StartupBound = 30 * time.Minute
+	cfg = cfg.WithComposition(composeComponents(pagedComponents))
 	c, err := NewController(cfg, nil, staticProvider{}, &recordingDispatcher{}, at(0))
 	if err != nil {
 		t.Fatal(err)

@@ -250,7 +250,7 @@ func TestDetectWorksTheSameForAPagedIncident(t *testing.T) {
 	world := &detectWorld{healAfter: 4}
 	loop, _ := detectWorldLoop(world)
 	loop.Request.ExternalMessage = "Page: users are seeing failures: item create"
-	loop.ExternalClues = true
+	loop.Incidents = composeComponents(cluesComponents).Incidents
 	summary := loop.Handle(context.Background(), ToolRequest{Command: "detect"})
 	if !strings.Contains(summary.Text, "opened on: page") || !strings.Contains(summary.Text, "create  HTTP 500") {
 		t.Fatalf("paged summary:\n%s", summary.Text)
