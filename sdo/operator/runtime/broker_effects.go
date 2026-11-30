@@ -862,6 +862,7 @@ func (c *Controller) ExecuteClosureAcknowledgmentEffect(
 	effect ClosureAcknowledgmentEffect,
 ) error {
 	if c.memoryRefresh != nil {
+		c.followAcceptedHead(ctx)
 		ready, err := c.memoryRefresh(ctx)
 		if err != nil {
 			c.reportBrokerError("memory activation", err)
@@ -1026,11 +1027,53 @@ func (c *Controller) handleClosureCompletion(completion closureCompletion) {
 		}
 		return
 	}
-	c.config.SourceCommit = completion.receipt.OutcomeCommit
-	if completion.receipt.ReflectionCommit != "" {
-		c.config.SourceCommit = completion.receipt.ReflectionCommit
-	}
+	c.config.SourceCommit = acceptedCommitAfterClosure(c.config.SourceCommit, completion.receipt)
 	c.emitLifecycleLocked(&contracts.LifecycleEvent{Event: PhaseClosureCommitted, RecordedAt: contractTimestamp(c.clock()), IncidentId: completion.receipt.IncidentID, Worktree: completion.receipt.Worktree, BaseCommit: completion.receipt.BaseCommit, ProposalCommit: completion.receipt.ProposalCommit, OutcomeCommit: completion.receipt.OutcomeCommit, ReflectionCommit: completion.receipt.ReflectionCommit})
+	c.mu.Unlock()
+}
+
+// acceptedCommitAfterClosure is the controller's accepted memory commit once a
+// closure committed: only a commit the closure published moves it. A frozen
+// receipt names the incident's base, which after the accepted branch moved
+// under the open incident (a reinstall with a new export, an engineer's push)
+// is no longer accepted. The acknowledgment follows the accepted head itself
+// (followAcceptedHead).
+func acceptedCommitAfterClosure(current string, receipt ClosureReceipt) string {
+	if receipt.ReflectionCommit != "" {
+		return receipt.ReflectionCommit
+	}
+	if receipt.OutcomeCommit != "" && receipt.OutcomeCommit != receipt.BaseCommit {
+		return receipt.OutcomeCommit
+	}
+	return current
+}
+
+// followAcceptedHead sets the controller's accepted memory commit to the
+// accepted branch head before memory is activated at it. The memory host
+// builds only the head, and the head moves without the controller: a queued
+// reflection or another publication can commit between a closure's commit and
+// its acknowledgment, and a closure's receipt names commits as of the
+// incident's checkout. Activating at any other commit is refused on every
+// attempt, so the acknowledgment that waits on it would never run and the
+// committed closure would hold every later incident. A failed read leaves the
+// commit as it was; the next attempt reads again.
+func (c *Controller) followAcceptedHead(ctx context.Context) {
+	c.mu.Lock()
+	reader, ok := c.broker.(acceptedHeadBroker)
+	c.mu.Unlock()
+	if !ok {
+		return
+	}
+	head, err := reader.AcceptedHead(ctx)
+	if err != nil {
+		c.reportBrokerError("read the accepted head", err)
+		return
+	}
+	if head == "" {
+		return
+	}
+	c.mu.Lock()
+	c.config.SourceCommit = head
 	c.mu.Unlock()
 }
 

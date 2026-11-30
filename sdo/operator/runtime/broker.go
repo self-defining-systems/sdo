@@ -56,6 +56,12 @@ type closureCompletion struct {
 	err      error
 }
 
+// acceptedHeadBroker reads the tip of the accepted branch: the one commit the
+// controller's memory can be activated at.
+type acceptedHeadBroker interface {
+	AcceptedHead(context.Context) (string, error)
+}
+
 type acknowledgmentCompletion struct {
 	effectID, deployedRevision string
 	err                        error
