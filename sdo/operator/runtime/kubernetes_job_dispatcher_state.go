@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 
 	"google.golang.org/protobuf/proto"
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
@@ -20,7 +21,7 @@ func (d KubernetesJobDispatcher) restoreToolState(ctx context.Context, request I
 	if d.Client == nil {
 		return nil
 	}
-	store := lifecycleio.NewConfigMapStateStore(d.Client, d.Namespace, IncidentJobName(request.IncidentID)+"-tools-state")
+	store := d.toolStateStore(request.IncidentID)
 	state, revision, err := store.Load(ctx)
 	if err != nil {
 		return err
@@ -57,6 +58,22 @@ func (d KubernetesJobDispatcher) restoreToolState(ctx context.Context, request I
 		return nil
 	}
 	return nil
+}
+
+// controllerEvidenceRoot is where controller state stores keep, by digest, what does not fit their
+// ConfigMap, on the repository volume. Empty without a mount: such a store has no evidence and refuses an
+// oversized document.
+func controllerEvidenceRoot(repositoryMountPath string) string {
+	if repositoryMountPath == "" {
+		return ""
+	}
+	return filepath.Join(repositoryMountPath, ".sdo-runtime", "controller-evidence")
+}
+
+// toolStateStore is an incident's responder attempt journal. It shares the controller's evidence root, so a
+// journal of any size is saved and restored.
+func (d KubernetesJobDispatcher) toolStateStore(incidentID string) *lifecycleio.ConfigMapStateStore {
+	return lifecycleio.NewConfigMapStateStore(d.Client, d.Namespace, IncidentJobName(incidentID)+"-tools-state", controllerEvidenceRoot(d.RepositoryMountPath))
 }
 
 // packToolState gzips the attempt journal. Every plan application keeps its pre-images and patches, so a

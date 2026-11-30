@@ -84,6 +84,12 @@ The closure receipt (`BrokerLedger.receipt`) is the acknowledgment-time statemen
 as content-addressed `sdo-failed-closure-*` ConfigMaps (`failed-closure.json`, label
 `sdo.dev/closure-archive=failed`). Exhausted closures retain evidence and allow
 later incidents; archives are runtime evidence, not operational memory.
+A record over the 768 KiB ConfigMap budget is kept whole under
+`.sdo-runtime/controller-evidence/<sha256>.json` (annotation
+`sdo.dev/closure-evidence-sha256`) and the ConfigMap holds a fitted copy (annotation
+`sdo.dev/closure-elided` lists the shortened fields and their original sizes). Builds
+before this failed every state save on such a record ("failed closure archive" ... over
+the 786432 byte budget), so the controller could not restart.
 
 
 For incident restart evidence, read [native incident recovery](native-incident-recovery.md).

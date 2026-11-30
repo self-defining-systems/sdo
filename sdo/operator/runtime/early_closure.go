@@ -528,7 +528,7 @@ func (d KubernetesJobDispatcher) responderJobNames(ctx context.Context, id strin
 	if d.Client == nil {
 		return nil, errors.New("incident worker client is required")
 	}
-	store := lifecycleio.NewConfigMapStateStore(d.Client, d.Namespace, IncidentJobName(id)+"-tools-state")
+	store := d.toolStateStore(id)
 	state, _, err := store.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read responder termination journal: %w", err)

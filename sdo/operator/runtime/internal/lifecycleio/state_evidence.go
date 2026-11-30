@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"google.golang.org/protobuf/proto"
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
@@ -16,6 +17,10 @@ import (
 
 const StateEvidenceAnnotation = "sdo.dev/state-evidence-sha256"
 const inlineStateEvidenceBytes = 32 << 10
+
+// documentEvidencePrefix marks a StateEvidenceAnnotation whose evidence is the whole controller state, not
+// only its incident records. A bare digest is the incident-records evidence.
+const documentEvidencePrefix = "document:"
 
 // stageEvidence moves verbose incident records to the repository volume. The
 // digest is committed with the state CAS, so a lost reply or stale writer cannot
@@ -60,6 +65,29 @@ func (s *ConfigMapStateStore) stageEvidence(state *contracts.ControllerState) (*
 	return document, digest, nil
 }
 
+// stageDocument keeps the whole state, whose canonical encoding is payload, in the evidence store when even
+// its staged form is over the ConfigMap budget, and returns a copy fitted to the budget for the ConfigMap with
+// its encoding. Load restores the whole state from the evidence, so nothing the fitted copy shortened is lost,
+// and no state is too large to save or to restart from. A fitted copy that breaks the state contract (a
+// shortened list its rules need) gives way to the bare version: Load never reads it.
+func (s *ConfigMapStateStore) stageDocument(state *contracts.ControllerState, payload []byte) (*contracts.ControllerState, []byte, string, error) {
+	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
+	if err := s.writeEvidence(digest, payload); err != nil {
+		return nil, nil, "", fmt.Errorf("archive controller state: %w", err)
+	}
+	reference := documentEvidencePrefix + digest
+	fitted, inline, _, err := fitDocument(state, MaxConfigMapBytes)
+	if err == nil && wire.Validate(fitted) == nil {
+		return fitted.(*contracts.ControllerState), inline, reference, nil
+	}
+	bare := &contracts.ControllerState{Version: state.GetVersion()}
+	inline, err = encodeControllerState(bare)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return bare, inline, reference, nil
+}
+
 func (s *ConfigMapStateStore) writeEvidence(digest string, payload []byte) error {
 	if err := os.MkdirAll(s.evidenceRoot, 0700); err != nil {
 		return err
@@ -100,10 +128,11 @@ func (s *ConfigMapStateStore) writeEvidence(digest string, payload []byte) error
 	return dir.Sync()
 }
 
-func (s *ConfigMapStateStore) restoreEvidence(state *contracts.ControllerState, digest string) error {
-	if digest == "" {
+func (s *ConfigMapStateStore) restoreEvidence(state *contracts.ControllerState, reference string) error {
+	if reference == "" {
 		return nil
 	}
+	digest, whole := strings.CutPrefix(reference, documentEvidencePrefix)
 	decoded, err := hex.DecodeString(digest)
 	if err != nil || len(decoded) != sha256.Size || s.evidenceRoot == "" {
 		return fmt.Errorf("controller evidence requires its archive root and a SHA-256 reference")
@@ -119,6 +148,12 @@ func (s *ConfigMapStateStore) restoreEvidence(state *contracts.ControllerState, 
 	var invalid *protovalidate.ValidationError
 	if err := wire.UnmarshalDurable(payload, evidence); err != nil && !errors.As(err, &invalid) {
 		return fmt.Errorf("decode controller evidence: %w", err)
+	}
+	if whole {
+		// The ConfigMap held a copy fitted to its budget; the evidence is the state.
+		proto.Reset(state)
+		proto.Merge(state, evidence)
+		return wire.Validate(state)
 	}
 	// All three are frozen together; restore the full values before validation or
 	// closure derivation, never a truncated prefix that could alter trust credit.
