@@ -311,7 +311,8 @@ func TestIncidentsNotified(t *testing.T) {
 		{"a page outside any incident", sim.Log{sim.Notified{At: at(1), ID: "f", Kind: "alert_firing"}}, true},
 		{"restart repeats the opening", sim.Log{opened, note(1, "o", "incident_opened"), note(5, "o", "incident_opened")}, true},
 		{"opening never left", sim.Log{opened, sim.Opened{At: at(2), Incident: "k"}, note(3, "o", "incident_opened")}, false},
-		{"page sent twice", sim.Log{opened, note(1, "o", "incident_opened"), note(2, "j", "alert_firing"), note(3, "j", "alert_firing")}, false},
+		{"restart repeats a page", sim.Log{opened, note(1, "o", "incident_opened"), note(2, "j", "alert_firing"), note(3, "j", "alert_firing")}, true},
+		{"resolved sent twice", sim.Log{opened, note(1, "o", "incident_opened"), note(2, "r", "alert_resolved"), note(3, "r", "alert_resolved")}, false},
 		{"unknown incident", sim.Log{note(1, "o", "incident_opened")}, false},
 	} {
 		err := sim.IncidentsNotified(c.log)

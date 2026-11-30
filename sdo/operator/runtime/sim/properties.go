@@ -86,7 +86,9 @@ func Check(log Log, cfg Config) []error {
 // log (a restart repeats it with the same ID, so a crash between the durable
 // save and the send loses none); every notification that names an incident
 // names one the log opened (an alert page names the open incident, if any, as
-// context), and a notification ID other than incident_opened's is sent once.
+// context), and a notification ID other than incident_opened's and
+// alert_firing's is sent once (a restart repeats both with the same ID: an
+// alert still failing pages again for the receiver to drop).
 // A log that holds no notification at all checks nothing (a harness that
 // attached no notifier).
 func IncidentsNotified(log Log) error {
@@ -107,6 +109,9 @@ func IncidentsNotified(log Log) error {
 			}
 			if e.Kind == "incident_opened" {
 				notifiedOpen[e.Incident] = true
+				continue
+			}
+			if e.Kind == "alert_firing" {
 				continue
 			}
 			if sent[e.ID] {
