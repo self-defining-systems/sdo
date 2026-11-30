@@ -643,6 +643,7 @@ func (e *Engine) IterateWithTrace(ctx context.Context, iteration uint64, trace f
 	sample.Latency = max(e.since(started)-waited, time.Nanosecond)
 	sample.Done = e.clock.Now().UTC()
 	e.cleanup(ctx, scenario, iteration, rng, state, []State{passwords, keys}, &sample, trace)
+	e.classifyMonitorSide(scenario, &sample)
 	return scenario.ID, sample
 }
 
@@ -680,6 +681,10 @@ func (e *Engine) setup(ctx context.Context, scenario Scenario, rng *rand.Rand, s
 				sample.Observed, sample.DialFailed = result.observed, result.dial
 				sample.Defect, sample.ByteCap = result.defect, result.byteCap
 				sample.Latency = e.since(started)
+				if result.outcome == OutcomeError && result.defect == "" && !result.pending && refusedByApplication(result.status) {
+					// The probe's own fixture or credential was refused.
+					sample.Outcome, sample.Defect = OutcomeInvalid, DefectProbeSetup
+				}
 				return true
 			}
 			e.setups.advance(scenario, index+1, saved)
@@ -711,11 +716,13 @@ func (r *setupRecord) advance(scenario Scenario, done int, saved State) {
 
 type stepResult struct {
 	outcome Outcome
-	status  int
-	exit    *int
-	sent    int
-	request string
-	err     string
+	// notSaved: the request templates a key no earlier step saved.
+	notSaved bool
+	status   int
+	exit     *int
+	sent     int
+	request  string
+	err      string
 	// observed is the server's body excerpt or the bare transport cause.
 	observed string
 	// answer is the body excerpt of a passing answer, kept only for the step log.
@@ -774,7 +781,7 @@ func (e *Engine) sendStep(ctx context.Context, scenario Scenario, step Step, rng
 		return stepResult{outcome: OutcomeOK, emptySample: true}
 	}
 	if err != nil {
-		return stepResult{outcome: OutcomeInvalid, err: "build: " + err.Error()}
+		return stepResult{outcome: OutcomeInvalid, err: "build: " + err.Error(), notSaved: errors.Is(err, ErrNotSaved)}
 	}
 	if list, others := sampledFromOthers(step.Endpoint, state); others && request.writes() {
 		return stepResult{outcome: OutcomeInvalid, err: fmt.Sprintf("a write samples %q, which no marked write of this scenario saved: users' records are sampled only to read", list)}

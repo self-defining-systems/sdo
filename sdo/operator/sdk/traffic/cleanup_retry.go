@@ -127,7 +127,13 @@ func (e *Engine) runCleanup(ctx context.Context, scenario Scenario, from int, rn
 		if trace != nil {
 			trace(step.Name)
 		}
-		if result := e.step(ctx, scenario, step, rng, state, passwords, phaseCleanup); result.outcome != OutcomeOK && failed < 0 {
+		result := e.step(ctx, scenario, step, rng, state, passwords, phaseCleanup)
+		if result.notSaved && from == 0 {
+			// The write that would have saved its key never succeeded:
+			// there is nothing for this step to remove.
+			continue
+		}
+		if result.outcome != OutcomeOK && failed < 0 {
 			failed, failure = index, step.Name+": "+result.err
 		}
 	}
@@ -138,7 +144,7 @@ func (e *Engine) runCleanup(ctx context.Context, scenario Scenario, from int, rn
 		if trace != nil {
 			trace(gone.Name)
 		}
-		if result := e.step(ctx, scenario, gone, rng, state, passwords, phaseCleanup); result.outcome != OutcomeOK {
+		if result := e.step(ctx, scenario, gone, rng, state, passwords, phaseCleanup); result.outcome != OutcomeOK && !result.notSaved {
 			return len(scenario.Cleanup), gone.Name + ": still there after DELETE (SDO reads a deleted path back and expects 404 or 410; if the application answers it otherwise, end Cleanup with your own read): " + result.err
 		}
 	}

@@ -43,6 +43,8 @@ const DateLayout = "2006-01-02"
 const DefaultDetectionTarget = time.Duration(DefaultMinSamples) * MinSampleInterval
 const DefaultHealthMinDuration = 9 * time.Second
 const DefaultRateLimitWait = time.Minute
+const DefectProbeLimit = "probe_limit"
+const DefectProbeSetup = "probe_setup_refused"
 const DefectRateLimited = "rate_limited"
 const DefectResponseTruncated = "response_truncated"
 const ExistingMembersKey = "sdo.existing-members"
@@ -55,6 +57,7 @@ const RuleIDPrefix = "scenario-slo."
 const SentRetention = 6 * time.Minute
 const StateNow = "sdo.now"
 const UniqueWidth = 16
+var ErrNotSaved = errors.New("the key was never saved")
 var RequiredFaultClasses = []FaultClass{ ... }
 var Watch = sdk.WatchKind{ ... }
 func BuildHTTPRequest(ctx context.Context, baseURL string, request Request) (*http.Request, error)
