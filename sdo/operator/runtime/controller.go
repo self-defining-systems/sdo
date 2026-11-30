@@ -288,8 +288,12 @@ type Controller struct {
 	prepareRetries *retryLedger
 	// driftRetries and driftDeferred bound the retry of drift changes whose
 	// classification failed (retryDrift): a backoff per object, then give up.
-	driftRetries               *retryLedger
-	driftDeferred              map[string]deferredDrift
+	driftRetries  *retryLedger
+	driftDeferred map[string]deferredDrift
+	// driftClueChecked is when each active unexplained-drift clue was last
+	// compared with accepted source (clearRestoredDrift). Not persisted: a
+	// restart rechecks every restored clue at its first snapshot.
+	driftClueChecked           map[string]time.Time
 	lastAcknowledgedIncidentID string
 	// rejectedExternalIncident is the last invalid inbox alert logged, so a
 	// retained bad alert is reported once rather than every cycle.
