@@ -3,7 +3,13 @@
 - A journey is what a user does: write something with a fresh unique name, then read it back exactly through the
   route a user reads, including the background effect (wrap that read in `traffic.Eventually`, or return `NotYet`). Read journeys check exact content of
   fixtures Setup made, and one step lists records users already have. Each invariant checked on fixtures
-  is also checked, read-only, on a sample of users' records: a fault in users' data never touches fixtures.
+  is also checked, read-only, on a sample of users' records: a fault in users' data (one record lost, read-only,
+  renamed, archived or rewritten) never touches fixtures. Per journey on a data store, list the top-level records
+  users see first (`ReadsExistingRecords`, `SaveJSON` of the list), `SampleSaved` one, and read it as users do: its
+  detail, its children, and the reference or tree reads (branches, the default branch's tree, attachments). Address it
+  by the path or name users use where the application takes both, so a broken rename or route shows. One sampled
+  record per iteration bounds the load; pick by that rule, never by name. Writes stay on fixtures (the SDK refuses a
+  write to a sampled record); with `Test writes: shared`, write to users' records only where the write leaves no trace.
 - Write values the size and shape users write. The goal's `Test writes:` line says whose data probes act on:
   `own` (the default) means probe accounts and probe records only; `shared` also allows users' own records and
   the accounts the goal names, so a fault that hits only users' data is seen.
@@ -39,6 +45,13 @@
   admin actions, token minting, repeated sign-in. Probe the effect through the path users take instead. A 429 pauses
   every probe of that target, so one limited request blinds them all, and once the probes have run clean at their
   schedule a 429 at that schedule fails every user test of the target and pages.
+
+## Coverage gaps
+
+`onboarding journeys` (also `--plan`) marks a journey `coverage-gap` when its probes leave out what real users
+exercise, read from the steps. Close each as its line says; one scenario can close it for several journeys. Only
+where it cannot apply, record why in the map: `reasons: [{item: <gap>, subject: <journey>, reason: <why>}]`.
+- `real-data`: the journey's path holds data, but its probes read only their own fixtures (see the first bullet above).
 
 ## Budget and cadence
 

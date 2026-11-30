@@ -21,6 +21,9 @@ const (
 	JourneyMissingProbe = "missing-probe"
 	// JourneyFailing: a probe of it is red in this run.
 	JourneyFailing = "failing"
+	// JourneyCoverageGap: its probes leave out something real users exercise
+	// (Gaps), and the map records no reason.
+	JourneyCoverageGap = "coverage-gap"
 	// JourneyUnchecked: a probe of it was not judged in this run (--only or
 	// --plan); nothing of it is red.
 	JourneyUnchecked = "unchecked"
@@ -28,7 +31,7 @@ const (
 	JourneyPassed = "passed"
 )
 
-var journeyOrder = []string{JourneyPassed, JourneyFailing, JourneyMissingProbe, JourneyMissingMap, JourneyUnchecked}
+var journeyOrder = []string{JourneyPassed, JourneyFailing, JourneyCoverageGap, JourneyMissingProbe, JourneyMissingMap, JourneyUnchecked}
 
 // JourneyItem is one given journey's row of the checklist. Typical and Worst
 // are the seconds until a full failure of the journey is noticed: each
@@ -46,6 +49,9 @@ type JourneyItem struct {
 	Bottleneck string   `json:"bottleneck,omitempty"`
 	// Cost is the requests per second of its scenarios.
 	Cost float64 `json:"requests_per_second,omitempty"`
+	// Gaps are the coverage gaps (journeycheck coverage rules) its probes
+	// leave open, each "<gap>: <what to add>".
+	Gaps []string `json:"gaps,omitempty"`
 }
 
 // AddChecklist turns the goal's journeys, in the goal's order, into the
@@ -80,10 +86,17 @@ func (r *Report) journey(g appmap.GivenJourney, m appmap.Map, schedules map[stri
 	var bottleneck Schedule
 	seen := map[string]bool{}
 	complete := true
+	var ops []appmap.Operation
+	coverage := map[string]traffic.ScenarioCoverage{}
+	for _, c := range r.Coverage {
+		coverage[c.Scenario] = c
+	}
+	var covered []traffic.ScenarioCoverage
 	for _, op := range m.Operations {
 		if op.Journey != g.ID {
 			continue
 		}
+		ops = append(ops, op)
 		item.Operations = append(item.Operations, op.ID)
 		var named, scheduled []string
 		reads := false
@@ -105,6 +118,9 @@ func (r *Report) journey(g appmap.GivenJourney, m appmap.Map, schedules map[stri
 			if !seen[p.Scenario] {
 				seen[p.Scenario] = true
 				item.Scenarios = append(item.Scenarios, p.Scenario)
+				if c, ok := coverage[p.Scenario]; ok {
+					covered = append(covered, c)
+				}
 				item.Cost += s.Cost
 				switch why := r.redOf(p.Scenario); {
 				case why != "":
@@ -143,6 +159,10 @@ func (r *Report) journey(g appmap.GivenJourney, m appmap.Map, schedules map[stri
 			detection += fmt.Sprintf("; sampling %s every %d s instead costs +%.2f req/s (%.2f left)", bottleneck.Scenario, int(floor), extra, r.Cap-r.PlannedRate)
 		}
 	}
+	var gapNotes []string
+	if len(item.Scenarios) > 0 && len(r.Coverage) > 0 {
+		item.Gaps, gapNotes = journeyGaps(g.ID, m, ops, covered)
+	}
 	switch {
 	case len(item.Operations) == 0:
 		item.Status = JourneyMissingMap
@@ -153,6 +173,9 @@ func (r *Report) journey(g appmap.GivenJourney, m appmap.Map, schedules map[stri
 	case len(failing) > 0:
 		item.Status = JourneyFailing
 		item.Detail = strings.Join(failing, "; ")
+	case len(item.Gaps) > 0:
+		item.Status = JourneyCoverageGap
+		item.Detail = strings.Join(item.Gaps, "; ")
 	case len(unchecked) > 0:
 		item.Status = JourneyUnchecked
 		item.Detail = "not judged in this run: " + strings.Join(unchecked, ", ")
@@ -162,6 +185,12 @@ func (r *Report) journey(g appmap.GivenJourney, m appmap.Map, schedules map[stri
 		if len(notRun) > 0 {
 			item.Detail += "; not run: " + strings.Join(inOrder(notRun, notRunItems), ", ")
 		}
+	}
+	if len(item.Gaps) > 0 && item.Status != JourneyCoverageGap {
+		item.Detail += "; " + strings.Join(item.Gaps, "; ")
+	}
+	if len(gapNotes) > 0 {
+		item.Detail += "; " + strings.Join(gapNotes, "; ")
 	}
 	if detection != "" {
 		item.Detail += "; " + detection
@@ -216,10 +245,16 @@ func (r Report) JourneyCounts() map[string]int {
 }
 
 // Red reports whether anything needs fixing: a red item, or a journey that is
-// unmapped, without a probe or failing.
+// unmapped, without a probe, failing or with a coverage gap.
 func (r Report) Red() bool {
+	return r.Reds() > 0 || r.journeysToFix() > 0
+}
+
+// journeysToFix counts the journeys that are unmapped, without a probe,
+// failing or with a coverage gap.
+func (r Report) journeysToFix() int {
 	counts := r.JourneyCounts()
-	return r.Reds() > 0 || counts[JourneyMissingMap]+counts[JourneyMissingProbe]+counts[JourneyFailing] > 0
+	return counts[JourneyMissingMap] + counts[JourneyMissingProbe] + counts[JourneyFailing] + counts[JourneyCoverageGap]
 }
 
 func (r Report) checklistText() string {

@@ -41,6 +41,9 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
     missing-probe    an operation of it has no probe a health-probe workload schedules, or writes
                      with only call probes
     failing          a probe of it is red in this run
+    coverage-gap     its probes leave out what real users exercise, read from the steps (also --plan):
+                     real-data, a path through a data store whose probes read only their own fixtures;
+                     a map reason (reasons: item GAP, subject JOURNEY) makes it a note
     unchecked        a probe of it was not judged in this run (--only, --plan); never passed
     passed           every probe of it judged, none red; says which optional items did not run
   with how soon a full failure of the journey is noticed (each operation by its soonest probe, the
@@ -88,7 +91,7 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
   Probe users get the installed controller's probe-identity seed once a controller is installed for NS
   (before any install, the checkout's), so a run never changes their passwords under the controller.
   Exit 0 when nothing is red and
-  no journey is missing or failing, 1 otherwise, 2 for usage or infrastructure errors.`
+  no journey is missing, failing or has a coverage gap, 1 otherwise, 2 for usage or infrastructure errors.`
 
 func onboardingJourneys(ctx context.Context, args []string, stdout, stderr io.Writer) (int, error) {
 	ctx, stop := processio.TerminationContext(ctx)

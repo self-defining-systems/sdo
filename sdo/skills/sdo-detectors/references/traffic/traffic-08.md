@@ -19,6 +19,19 @@ func (s Scenario) WaitsForEffect() bool
     WaitsForEffect reports whether a step of the scenario waits for an
     asynchronous effect (Eventually).
 
+type ScenarioCoverage struct {
+	Scenario string `json:"scenario"`
+	// UsersRecordReads are the steps that read one record users made: a read
+	// that samples (SampleSaved) a list no write of the scenario saved, and
+	// checks the answer's content. A fault confined to users' own records
+	// (one record lost, read-only, renamed or rewritten) never touches the
+	// probe's fixtures, so only such a read sees it.
+	UsersRecordReads []string `json:"users_record_reads,omitempty"`
+}
+    ScenarioCoverage is what a scenario's steps exercise of what real
+    users exercise, read from the declared steps alone (nothing is sent):
+    the onboarding check compares it, per journey, with the application map.
+
 type ScenarioObservations struct {
 	Scenario Descriptor `json:"scenario"`
 	Samples  []Sample   `json:"samples"`
@@ -222,18 +235,4 @@ func (w Window) ExistingRecordsExercised() int
 func (w Window) IdentityWait() time.Duration
     IdentityWait is the longest provisioning run any scenario is still waiting
     for, zero when none waits on a probe user.
-
-func (w Window) LinkSetting() LinkSetting
-    LinkSetting returns the setting of the window's link-probe workload.
-
-func (w Window) Ready() bool
-    Ready reports whether the window holds what its own detectors need to judge
-    it: every observed scenario has the usable samples its SLO requires (failed
-    samples count, so an outage is judged rather than waited out), and every
-    link has a sample. The traffic detector's ConfirmationReason is built on the
-    same predicate, so a ready window can differ from a confirmed one only by
-    scenarios that have not yet succeeded.
-
-func (w Window) SLO() SLO
-    SLO returns the workload's effective SLO, defaults included.
 ```
