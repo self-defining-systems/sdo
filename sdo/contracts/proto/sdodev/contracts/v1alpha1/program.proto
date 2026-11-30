@@ -371,6 +371,10 @@ message RecoveryWait {
     // The stage bound no learned plan: only SDO's built-in restore wrote, so
     // the agent starts as its apply returns, with no recovery wait.
     EXIT_REASON_BUILTIN_ONLY = 7;
+    // The stage's writes settled and every applied playbook's own Diagnose
+    // answers NoMatch again, yet an alert of the set still fails: the stage
+    // did all it can, so the agent starts within the stability window.
+    EXIT_REASON_REPAIRED = 8;
   }
   ExitReason exit_reason = 1 [(buf.validate.field).enum.defined_only = true];
   google.protobuf.Duration duration = 2 [(buf.validate.field).duration.gte = {}];

@@ -47,6 +47,11 @@ type recoveryCheck struct {
 	uncoveredCauses []string
 	// untouchedJoiners are joined alerts no write or plan of the stage reaches.
 	untouchedJoiners []string
+	// repairedStage are the alerts still failing after the stage did all it
+	// can (repairedStageAlerts), and repairedRuns the applied playbooks'
+	// fresh NoMatch diagnoses that showed it.
+	repairedStage []string
+	repairedRuns  []ProgramRun
 }
 
 // verificationInput is the live view, the incident alert set and SDO writes.

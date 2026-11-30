@@ -68,14 +68,15 @@ func (d *stuckUserTest) Detect(context.Context, sdk.DetectionContext) ([]sdk.Fin
 }
 
 // freshWorld is the applied restart of Deployment api with user test buy
-// joined to the alert set.
+// joined to the alert set. The opening alert clears a second after the
+// write, so only the user test judges what the writes did.
 func freshWorld(t *testing.T, test *buyTest, policy string) (*Controller, *settlingWorld, string) {
 	t.Helper()
 	if test.every == 0 {
 		test.every = 2 * time.Second
 	}
 	detector := &stuckUserTest{}
-	c, world, _ := automaticRecoveryWorld(t, settlingCase{}, policy, detector)
+	c, world, _ := automaticRecoveryWorld(t, settlingCase{healAfter: time.Second}, policy, detector)
 	test.start = world.clock.Now()
 	world.probes = test.window
 	found, _ := detector.Detect(t.Context(), nil)

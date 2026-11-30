@@ -244,6 +244,9 @@ type Controller struct {
 	// stageWritesReadyAt is when the stage's writes settled with their rollouts Ready, zero unless they were at the last observation.
 	stageWritesReadyAt time.Time
 	stageRollout       time.Duration
+	// stageRepairCheckedAt is when repairedStageAlerts last diagnosed the
+	// stage's applied playbooks again; it does so at most once a stability window.
+	stageRepairCheckedAt time.Time
 
 	closureMutationRevision string
 	earlyLastMutationAt     time.Time
@@ -2080,6 +2083,7 @@ func (c *Controller) closeRecoveredIncident(ctx, observationCtx context.Context,
 		if recovery.observed && recovery.record.GetWritesSettled() && len(source.Rollouts) == 0 {
 			recovery.beyondStage = c.beyondStageAlerts(observationCtx, now, snapshot, *request, recovery)
 			recovery.uncoveredCauses = c.uncoveredStageCauses(observationCtx, snapshot, *request)
+			recovery.repairedStage, recovery.repairedRuns = c.repairedStageAlerts(observationCtx, now, snapshot, *request, loop)
 		}
 	}
 	if observationCtx.Err() != nil {
