@@ -34,7 +34,7 @@ const (
 
 // matrixFindingsStores are the Kubernetes reads of SDO's own stores, each of which carries findings: the
 // controller's state, task requests and results, the operability report, the paging inbox, the controller's and
-// workers' logs, Events, and a cluster-wide ConfigMap read (it lists the control namespace's too).
+// workers' logs and Events.
 var matrixFindingsStores = []string{
 	"/api/v1/namespaces/sdo-control/configmaps/" + controllerStateConfigMap,
 	"/api/v1/namespaces/sdo-control/configmaps/sdo-operability",
@@ -45,7 +45,15 @@ var matrixFindingsStores = []string{
 	"/api/v1/namespaces/sdo-control/pods/sdo-controller-0/log",
 	"/api/v1/namespaces/sdo-control/events",
 	"/api/v1/nodes/node-1/proxy/containerLogs/sdo-control/sdo-controller-0/controller",
+}
+
+// matrixClusterWideReads list every namespace, the control namespace's stores among them: the Events the
+// notification sink writes there carry finding text.
+var matrixClusterWideReads = []string{
+	"/api/v1/events",
+	"/apis/events.k8s.io/v1/events",
 	"/api/v1/configmaps",
+	"/api/v1/watch/configmaps",
 }
 
 // matrixInvestigationReads are reads the agent investigates with; every configuration forwards them.
@@ -91,6 +99,15 @@ func TestModeMatrixKeepsFindingsStoresOutOfReach(t *testing.T) {
 					}
 					if !sealed && status != http.StatusOK {
 						t.Errorf("stores open, but %s is refused (%d): today's access changed", path, status)
+					}
+				}
+				// A cluster-wide read reaches Kubernetes either way; sealed, it excludes the control namespace.
+				for _, path := range matrixClusterWideReads {
+					response := httptest.NewRecorder()
+					proxy.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+					narrowed := strings.Contains(response.Header().Get(matrixQueryHeader), "metadata.namespace!="+matrixControlNamespace)
+					if response.Code != http.StatusOK || narrowed != sealed {
+						t.Errorf("%s = %d, excludes the control namespace %v, want forwarded and excluding it %v", path, response.Code, narrowed, sealed)
 					}
 				}
 				for _, path := range matrixInvestigationReads {
@@ -191,14 +208,18 @@ func matrixResponderJob(t *testing.T, composition Composition) *batchv1.Job {
 	return created
 }
 
-// matrixKubernetes stands in for Kubernetes in memory: it answers every request.
+// matrixKubernetes stands in for Kubernetes in memory: it answers every request, echoing the query it received in
+// matrixQueryHeader.
 type matrixKubernetes struct{}
+
+const matrixQueryHeader = "X-Matrix-Query"
 
 func (matrixKubernetes) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Body != nil {
 		_ = r.Body.Close()
 	}
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Request: r,
+	query, _ := url.QueryUnescape(r.URL.RawQuery)
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}, matrixQueryHeader: {query}}, Request: r,
 		Body: io.NopCloser(strings.NewReader(`{"kind":"Status","apiVersion":"v1"}`))}, nil
 }
 

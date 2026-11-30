@@ -13,7 +13,7 @@ import (
 //
 // A sealed Job's proxy refuses the agent's requests into SDO's control namespace, where the controller keeps its
 // state, every task's request and result, the operability report, the paging inbox and the logs of its own Pods
-// (kubeproxy.Seal), and lets the worker create and read only its own result ConfigMap there. The agent container
+// (kubeproxy.Seal), narrows every cluster-wide read so it excludes that namespace, and lets the worker create and read only its own result ConfigMap there. The agent container
 // holds no service-account token, so no client can go around the proxy: only the proxy sidecar gets one. A sealed
 // responder does not see the incident's controller captures in its session directory either (the snapshot SDO's
 // findings chose and each join's alerts). The closing turn keeps them: it replays its playbook against them with

@@ -63,8 +63,8 @@ func sealedCall(t *testing.T, proxy http.Handler, method, path, body string) (in
 
 // sealedFindingsStores are the requests that read SDO's own stores in its control namespace ("sdo-control"): the
 // controller's state, every request, result and execution ConfigMap, the operability report, the paging inbox,
-// Events, Secrets, Jobs, worker and controller logs (each log line can carry a finding), node-proxied container logs
-// and a cluster-wide ConfigMap read, which lists the control namespace's too.
+// Events, Secrets, Jobs, worker and controller logs (each log line can carry a finding) and node-proxied container
+// logs. A cluster-wide read is narrowed instead (proxy_seal_clusterwide_test.go).
 var sealedFindingsStores = []struct{ method, path string }{
 	{"GET", "/api/v1/namespaces/sdo-control/configmaps/sdo-controller-state"},
 	{"GET", "/api/v1/namespaces/sdo-control/configmaps/sdo-operability"},
@@ -87,9 +87,6 @@ var sealedFindingsStores = []struct{ method, path string }{
 	{"POST", "/api/v1/namespaces/sdo-control/serviceaccounts/sdo-responder/token"},
 	{"GET", "/api/v1/nodes/node-1/proxy/containerLogs/sdo-control/sdo-controller-0/controller"},
 	{"GET", "/api/v1/nodes/node-1/proxy/logs/pods/"},
-	{"GET", "/api/v1/configmaps"},
-	{"GET", "/api/v1/watch/configmaps"},
-	{"GET", "/api/v1/configmaps?watch=1"},
 	{"POST", "/api/v1/namespaces/app/serviceaccounts/default/token"},
 	// Dot segments and empty segments never reach the namespace check unparsed.
 	{"GET", "/api/v1/namespaces/app/configmaps/../../sdo-control/configmaps"},

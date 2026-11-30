@@ -911,9 +911,13 @@ mirrored recording as `act` and `read` lanes (`benchmarks/fuzzops/view.py`).
 `sealed_namespace`, without forwarding: every request into the control namespace (the
 controller's state, every task's request, result and execution ConfigMap,
 `sdo-operability`, the paging inbox, Events, Secrets, Jobs, Services, and the logs, exec
-and attach of the controller and worker Pods), a cluster-wide ConfigMap read, a node
-proxy (the kubelet serves every container's logs), a service-account token request in
-any namespace, and a path with an empty or dot segment. It still forwards a Pod get by
+and attach of the controller and worker Pods), a node proxy (the kubelet serves every
+container's logs), a service-account token request in any namespace, and a path with an
+empty or dot segment. A cluster-wide list or watch of a built-in namespaced kind
+(`kubectl get events -A`) would list the control namespace's objects too, among them the
+Events the Kubernetes-Event notification sink writes there with finding text: the proxy
+forwards it with `metadata.namespace!=<control>` ANDed into its field selector, so the
+agent sees every other namespace and human operators keep the Events. It still forwards a Pod get by
 name in the control namespace (a worker confirms an earlier worker's Pod ended) and the
 worker's own result create (the body must name it) and get, which are SDO's worker
 answering: unrecorded, unfenced, without a field manager and allowed in a read-only scope.
