@@ -128,3 +128,30 @@ func TestAWriteJourneyWithoutUserTextOrALaterReadIsACoverageGap(t *testing.T) {
 		t.Fatalf("a journey that writes nothing generated has no content gap: %+v", j)
 	}
 }
+
+// The map must list the identities real clients use, or say why it has none,
+// and each listed identity needs a read-only credential-health check unless
+// the map says why it cannot have one: an application-level coverage gap.
+func TestRealClientIdentitiesNeedACredentialHealthCheck(t *testing.T) {
+	given, m, r := coverageFixture()
+	m.NoUserRecords = "synthetic"
+	r.AddChecklist(given, m)
+	if len(r.Gaps) != 1 || !strings.HasPrefix(r.Gaps[0], GapRealIdentities) || !r.Red() || !strings.Contains(r.Text(), "coverage-gap "+GapRealIdentities) {
+		t.Fatalf("an undeclared set of client identities is a gap: %v\n%s", r.Gaps, r.Text())
+	}
+	m.ClientIdentities = []appmap.ClientIdentity{{Name: "build-bot", Kind: "api-token", Evidence: "config"}, {Name: "sync", Kind: "account", Evidence: "observed", Unchecked: "no read shows it"}}
+	r.AddChecklist(given, m)
+	if len(r.Gaps) != 1 || !strings.Contains(r.Gaps[0], "build-bot") || !strings.Contains(r.Gaps[0], "ChecksIdentity") || strings.Contains(r.Gaps[0], "sync") {
+		t.Fatalf("an unchecked identity without a reason is a gap: %v", r.Gaps)
+	}
+	r.Coverage[1].IdentityChecks = []string{"build-bot"}
+	r.AddChecklist(given, m)
+	if len(r.Gaps) != 0 || r.Red() {
+		t.Fatalf("every identity checked or excused: %v", r.Gaps)
+	}
+	m.ClientIdentities, m.NoClientIdentities = nil, "no client uses its own account"
+	r.AddChecklist(given, m)
+	if len(r.Gaps) != 0 {
+		t.Fatalf("a recorded reason closes the declaration gap: %v", r.Gaps)
+	}
+}

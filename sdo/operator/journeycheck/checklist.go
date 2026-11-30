@@ -58,7 +58,7 @@ type JourneyItem struct {
 // report's checklist, from the map's operations and probes and this run's
 // results and schedules.
 func (r *Report) AddChecklist(given []appmap.GivenJourney, m appmap.Map) {
-	r.Journeys, r.Unlisted = nil, len(given) == 0
+	r.Journeys, r.Unlisted, r.Gaps = nil, len(given) == 0, nil
 	if len(given) == 0 {
 		return
 	}
@@ -77,6 +77,9 @@ func (r *Report) AddChecklist(given []appmap.GivenJourney, m appmap.Map) {
 	}
 	for _, g := range given {
 		r.Journeys = append(r.Journeys, r.journey(g, m, schedules))
+	}
+	if len(r.Coverage) > 0 {
+		r.Gaps = applicationGaps(m, r.Coverage)
 	}
 }
 
@@ -247,7 +250,7 @@ func (r Report) JourneyCounts() map[string]int {
 // Red reports whether anything needs fixing: a red item, or a journey that is
 // unmapped, without a probe, failing or with a coverage gap.
 func (r Report) Red() bool {
-	return r.Reds() > 0 || r.journeysToFix() > 0
+	return r.Reds() > 0 || r.journeysToFix() > 0 || len(r.Gaps) > 0
 }
 
 // journeysToFix counts the journeys that are unmapped, without a probe,
@@ -276,6 +279,9 @@ func (r Report) checklistText() string {
 		if counts[status] > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", counts[status], status))
 		}
+	}
+	for _, gap := range r.Gaps {
+		fmt.Fprintf(&b, "  coverage-gap %s\n", gap)
 	}
 	fmt.Fprintf(&b, "journeys: %s of %d; budget %.2f of %.1f requests/s, %.2f left\n", strings.Join(parts, ", "), len(r.Journeys), r.PlannedRate, r.Cap, r.Cap-r.PlannedRate)
 	return b.String()

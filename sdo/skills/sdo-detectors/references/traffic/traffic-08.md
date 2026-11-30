@@ -97,6 +97,9 @@ type ScenarioCoverage struct {
 	TextWrites      []string `json:"text_writes,omitempty"`
 	// LaterReads are the steps that read again after a delay (Later).
 	LaterReads []string `json:"later_reads,omitempty"`
+	// IdentityChecks are the real client identities its steps check
+	// (ChecksIdentity), in step order.
+	IdentityChecks []string `json:"identity_checks,omitempty"`
 }
     ScenarioCoverage is what a scenario's steps exercise of what real
     users exercise, read from the declared steps alone (nothing is sent):

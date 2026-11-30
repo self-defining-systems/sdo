@@ -72,6 +72,28 @@ type Map struct {
 	// NoUserRecords is the one escape from map.records-unread: why users keep
 	// no records in this application that a probe could read.
 	NoUserRecords string `yaml:"no_user_records,omitempty"`
+	// ClientIdentities are the accounts, API tokens and keys the
+	// application's real clients use (an integration, a CI system, a sync
+	// job), by name, never a credential. Each needs a read-only
+	// credential-health check (traffic ChecksIdentity) unless it records why
+	// it cannot have one (Unchecked).
+	ClientIdentities []ClientIdentity `yaml:"client_identities,omitempty"`
+	// NoClientIdentities says why the application has no client identities
+	// to check; a map lists identities or says this.
+	NoClientIdentities string `yaml:"no_client_identities,omitempty"`
+}
+
+// ClientIdentity is one identity a real client of the application uses.
+type ClientIdentity struct {
+	// Name is the account, token or key name as the application knows it.
+	Name string `yaml:"name"`
+	// Kind is what it is, in the application's terms (account, api-token,
+	// deploy-key, service-account).
+	Kind string `yaml:"kind"`
+	// Evidence is where it was found: goal, config, manifest or observed.
+	Evidence string `yaml:"evidence"`
+	// Unchecked, when set, says why no read-only check of its state exists.
+	Unchecked string `yaml:"unchecked,omitempty"`
 }
 
 // Component is one application workload that is part of the app.
@@ -354,6 +376,7 @@ func (c *checker) schema() {
 	if c.m.Version != Version {
 		c.add(RuleSchema, "write `version: 1`", "map version is %d; this validator reads only version %d", c.m.Version, Version)
 	}
+	c.clientIdentities()
 	for _, comp := range c.m.Components {
 		switch {
 		case !idPattern.MatchString(comp.Name):
@@ -974,4 +997,23 @@ func (m Map) NeedsExistingRecords() bool {
 		}
 	}
 	return false
+}
+
+// clientIdentities checks the client_identities list: each names the
+// identity, its kind and its evidence, names are unique, and a map that lists
+// identities does not also say it has none.
+func (c *checker) clientIdentities() {
+	seen := map[string]bool{}
+	for _, identity := range c.m.ClientIdentities {
+		switch {
+		case strings.TrimSpace(identity.Name) == "" || strings.TrimSpace(identity.Kind) == "" || strings.TrimSpace(identity.Evidence) == "":
+			c.add(RuleSchema, "give each client identity a name (as the application knows it, never a credential), a kind and evidence (goal, config, manifest or observed)", "client identity %q lacks a name, kind or evidence", identity.Name)
+		case seen[identity.Name]:
+			c.add(RuleSchema, "list each client identity once", "client identity %q is listed more than once", identity.Name)
+		}
+		seen[identity.Name] = true
+	}
+	if len(c.m.ClientIdentities) > 0 && strings.TrimSpace(c.m.NoClientIdentities) != "" {
+		c.add(RuleSchema, "list the client identities or say why there are none, not both", "the map lists client identities and also sets no_client_identities")
+	}
 }

@@ -1,5 +1,7 @@
 package traffic
 
+import "slices"
+
 // ScenarioCoverage is what a scenario's steps exercise of what real users
 // exercise, read from the declared steps alone (nothing is sent): the
 // onboarding check compares it, per journey, with the application map.
@@ -18,6 +20,9 @@ type ScenarioCoverage struct {
 	TextWrites      []string `json:"text_writes,omitempty"`
 	// LaterReads are the steps that read again after a delay (Later).
 	LaterReads []string `json:"later_reads,omitempty"`
+	// IdentityChecks are the real client identities its steps check
+	// (ChecksIdentity), in step order.
+	IdentityChecks []string `json:"identity_checks,omitempty"`
 }
 
 // Coverage reports the scenario's ScenarioCoverage.
@@ -29,6 +34,9 @@ func (s Scenario) Coverage() ScenarioCoverage {
 			coverage.LaterReads = append(coverage.LaterReads, step.Name)
 		}
 		endpoint, ok := declaredHTTP(step.Endpoint)
+		if ok && endpoint.identity != "" && !slices.Contains(coverage.IdentityChecks, endpoint.identity) {
+			coverage.IdentityChecks = append(coverage.IdentityChecks, endpoint.identity)
+		}
 		if ok && (Request{Method: endpoint.Method, readOnly: endpoint.readOnly}).writes() {
 			if len(endpoint.Query)+len(endpoint.Form)+len(endpoint.JSONParams) > 0 {
 				coverage.GeneratedWrites = append(coverage.GeneratedWrites, step.Name)

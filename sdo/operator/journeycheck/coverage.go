@@ -26,7 +26,38 @@ const (
 	// again later, so a record rewritten or lost seconds after the write
 	// answered is invisible.
 	GapDelayedRead = appmap.ItemDelayedRead
+	// GapRealIdentities (application level): the map neither lists the
+	// identities real clients use nor says why there are none, or a listed
+	// identity has no credential-health check (ChecksIdentity) and records no
+	// reason, so a credential fault only that client has is invisible.
+	GapRealIdentities = "real-identities"
 )
+
+// applicationGaps are the coverage gaps of the application as a whole.
+func applicationGaps(m appmap.Map, coverage []traffic.ScenarioCoverage) []string {
+	if len(m.ClientIdentities) == 0 {
+		if strings.TrimSpace(m.NoClientIdentities) != "" {
+			return nil
+		}
+		return []string{GapRealIdentities + ": list in the map the identities the application's real clients use (client_identities: accounts, API tokens, keys of integrations, CI systems or sync jobs, found in the goal, the deployment's configuration and the accounts the live application shows in use besides the probes'), or say why there are none (no_client_identities: <why>)"}
+	}
+	checked := map[string]bool{}
+	for _, c := range coverage {
+		for _, name := range c.IdentityChecks {
+			checked[name] = true
+		}
+	}
+	var missing []string
+	for _, identity := range m.ClientIdentities {
+		if !checked[identity.Name] && strings.TrimSpace(identity.Unchecked) == "" {
+			missing = append(missing, identity.Name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s: %s have no credential-health check: in a probe, read what the application shows of each (the account is active; the credential is valid, unexpired and keeps its scopes) in a step marked .ChecksIdentity(name), read-only, never rotating or extending it; or set unchecked: <why> on the identity", GapRealIdentities, strings.Join(missing, ", "))}
+}
 
 // gapRule says what a journey's probes lack ("" when nothing): ops are the
 // journey's operations, covered their probed scenarios' coverage.

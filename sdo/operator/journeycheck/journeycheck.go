@@ -76,6 +76,9 @@ type Report struct {
 	// its declared steps (a plan run too); AddChecklist judges each journey's
 	// coverage gaps from it.
 	Coverage []traffic.ScenarioCoverage `json:"coverage,omitempty"`
+	// Gaps are the application-level coverage gaps (AddChecklist), each
+	// "<gap>: <what to add>".
+	Gaps []string `json:"gaps,omitempty"`
 	// Journeys is the goal's journeys in its order (AddChecklist).
 	Journeys []JourneyItem `json:"journeys,omitempty"`
 	// Unlisted says the checklist found no journeys in the goal.

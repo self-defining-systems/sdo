@@ -183,6 +183,20 @@ func (e *HTTPEndpoint) ChecksContent() bool
     ChecksContent reports whether the endpoint checks anything beyond the
     status: body text, saved JSON fields or cookies, or exact JSON content.
 
+func (e *HTTPEndpoint) ChecksIdentity(name string) *HTTPEndpoint
+    ChecksIdentity marks a read-only check of a real client identity:
+    an account, API token or key that the application's own clients (an
+    integration, a CI system, a sync job) use, named as the application map's
+    client_identities list names it. Probes sign in as their own fresh accounts,
+    so an expired or revoked credential, a deactivated account or a lost scope
+    that only the real client's identity has is invisible to them; this read
+    asserts that identity's state through what the application shows (the
+    account is active, the credential is valid, unexpired and keeps the scopes
+    it has now). The step may only read (GET, HEAD or Reads): Build refuses
+    a write, so a probe never rotates, extends, creates or revokes anyone's
+    credential. Check the content the healthy application returns (JSONEquals,
+    Includes), not only the status.
+
 func (e *HTTPEndpoint) Contains(text string) *HTTPEndpoint
     Contains requires the response body to contain text.
 
@@ -218,16 +232,4 @@ func (e *HTTPEndpoint) JSONEquals(path string, want string) *HTTPEndpoint
 func (e *HTTPEndpoint) MarksExistingRecords() bool
     MarksExistingRecords reports whether the step was built with
     ReadsExistingRecords.
-
-func (e *HTTPEndpoint) OrExisting(status int, text string) *HTTPEndpoint
-    OrExisting makes the step an ensure step: a response with status whose body
-    contains text means the data the step creates already exists, and the step
-    passes without its Contains and SaveJSON checks. Use it for setup steps that
-    create a test identity or fixture, which must pass on a fresh application
-    and on one that already has the data.
-
-func (e *HTTPEndpoint) Reads() *HTTPEndpoint
-    Reads marks a POST, PUT or PATCH that changes nothing (a search, a sign-in):
-    it counts as a read for the scenario's side effect and runs in a read
-    scenario's steps. Mark only requests whose method misleads.
 ```

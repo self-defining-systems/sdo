@@ -45,6 +45,8 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
                      real-data, a path through a data store whose probes read only their own fixtures;
                      user-content, writes of generated values with no traffic.Text; delayed-read, writes
                      never read again with traffic.Later;
+                     after the journeys, the application-level real-identities gap: the map's
+                     client_identities (or no_client_identities) and a ChecksIdentity read of each;
                      a map reason (reasons: item GAP, subject JOURNEY) makes it a note
     unchecked        a probe of it was not judged in this run (--only, --plan); never passed
     passed           every probe of it judged, none red; says which optional items did not run
