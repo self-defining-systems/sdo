@@ -1,8 +1,8 @@
 // Package notify carries SDO's incident notifications to the people on call.
 //
-// The controller (sdo/operator/runtime) emits one typed Event per incident
-// transition a human must hear about: an incident opened, an alert joined an
-// open incident, a late page, and the incident closed. The runtime stays
+// The controller (sdo/operator/runtime) emits one typed Event per alert
+// onset (alert_firing) and recovery (alert_resolved), whatever the incidents
+// do, and, as context, one when an incident opens or closes. The runtime stays
 // transport-neutral: it knows only Event and Sink. A Queue fans each Event out
 // to the configured Routes (the sinks package's webhook and Kubernetes Event
 // deliverers) on its own goroutines, so delivery never blocks detection or
@@ -23,27 +23,30 @@ import (
 // Schema names the JSON document version of Event.
 const Schema = "sdo.dev/incident-notification/v1"
 
-// Kind is the incident transition a notification reports.
+// Kind is what a notification reports.
 type Kind string
 
 const (
+	// Firing: one alert (a failing user test, failing user traffic on a
+	// route, or a Kubernetes failure condition) started failing. Sent once
+	// per outage of its key, whatever the incidents do; IncidentID names the
+	// open incident, if any, as context.
+	Firing Kind = "alert_firing"
+	// Resolved: an alert that fired passed for the closure stability window.
+	Resolved Kind = "alert_resolved"
 	// Opened: an incident opened; Alerts are its opening alerts (empty for an
-	// incident a page opened, whose text is in Page).
+	// incident a page opened, whose text is in Page). Context, not a page.
 	Opened Kind = "incident_opened"
-	// Joined: a user test or failing user traffic started failing inside the
-	// open incident's join window and joined its alert set.
-	Joined Kind = "alert_joined"
-	// Paged: a user test or failing user traffic started failing while an
-	// incident was open but outside its alert set (a late page).
-	Paged Kind = "alert_paged"
-	// Closed: the incident closed; Outcome says how.
+	// Closed: the incident closed; Outcome says how. Context, not a page.
 	Closed Kind = "incident_closed"
 )
 
-// Status is firing for every kind but Closed, which is resolved.
+// Status is firing for Firing, resolved for Resolved and info for the
+// incident context kinds: a receiver pages on firing alone.
 const (
 	StatusFiring   = "firing"
 	StatusResolved = "resolved"
+	StatusInfo     = "info"
 )
 
 // The outcomes of a Closed notification.
@@ -81,8 +84,9 @@ type Alert struct {
 // page (IncidentPage) holds the detail.
 type Event struct {
 	Schema string `json:"schema"`
-	// ID is stable per (incident, kind, alert key), so a receiver can drop a
-	// duplicate delivery.
+	// ID is stable per (alert key, outage, kind) for alerts and per
+	// (incident, kind) for incidents, so a receiver can drop a duplicate
+	// delivery.
 	ID          string    `json:"id"`
 	Kind        Kind      `json:"kind"`
 	Status      string    `json:"status"`

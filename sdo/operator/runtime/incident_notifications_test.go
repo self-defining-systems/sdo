@@ -47,11 +47,11 @@ func (n *notifications) kinds() []notify.Kind {
 	return out
 }
 
-// A user test that joins the open incident inside its window is told to the
-// people on call once, with the journey and when it began failing; it still
-// never reaches the agent. A late page notifies once per key too, and a joined
-// key that fails again notifies nothing more.
-func TestJoinsAndLatePagesNotifyOncePerKeyWithoutPromptingTheAgent(t *testing.T) {
+// Joining the alert set and paging late change the incident, not what is
+// paged: neither sends a notification of its own (the alert's alert_firing,
+// sent from its detector's evaluation, is the page), and neither reaches the
+// agent.
+func TestJoinsAndLatePagesSendNoNotificationOfTheirOwn(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1000, 0).UTC()
 	opening := &switchedProbe{id: memory.TrafficDetectorPrefix + "opening", scenario: "ssh"}
@@ -61,42 +61,58 @@ func TestJoinsAndLatePagesNotifyOncePerKeyWithoutPromptingTheAgent(t *testing.T)
 	c.SetNotifier(sent, "demo-sdo/sdo-controller-state")
 	dispatcher := c.dispatcher.(*recordingDispatcher)
 
-	joinerProbe := &switchedProbe{id: memory.TrafficDetectorPrefix + "joiner", scenario: "clone"}
-	joiner := joinerProbe.finding()
-	failedAt := now.Add(-4 * time.Second)
-	joiner.Metadata = map[string]any{sdk.MetaFirstFailureAt: failedAt.Format(time.RFC3339Nano)}
+	joiner := (&switchedProbe{id: memory.TrafficDetectorPrefix + "joiner", scenario: "clone"}).finding()
 	c.admitActivation(ctx, joiner, now, sdk.DetectorSpec{})
-	c.admitActivation(ctx, joiner, now.Add(time.Second), sdk.DetectorSpec{})
-	joins := sent.of(notify.Joined)
-	if len(joins) != 1 {
-		t.Fatalf("joined notifications = %d, want 1: %v", len(joins), sent.kinds())
-	}
-	join := joins[0]
-	if join.IncidentID != "synthetic" || join.Status != notify.StatusFiring || join.IncidentPage != "demo-sdo/sdo-controller-state" ||
-		len(join.Alerts) != 1 || join.Alerts[0].Key != findingKey(joiner) || join.Alerts[0].Journey != "clone" ||
-		join.Alerts[0].Description != "clone fails" || join.Alerts[0].FirstFailureAt == nil || !join.Alerts[0].FirstFailureAt.Equal(failedAt) {
-		t.Fatalf("join notification = %+v", join)
-	}
 	if !slices.Contains(c.currentIncidentRequest.JoinedKeys, findingKey(joiner)) {
 		t.Fatalf("the join itself changed: joined keys %v", c.currentIncidentRequest.JoinedKeys)
 	}
-
 	late := c.incidentDetectedAt.Add(AlertJoinWindow + time.Second)
 	paged := (&switchedProbe{id: memory.TrafficDetectorPrefix + "late", scenario: "write"}).finding()
 	c.admitActivation(ctx, paged, late, sdk.DetectorSpec{})
-	c.admitActivation(ctx, paged, late.Add(time.Second), sdk.DetectorSpec{})
-	pages := sent.of(notify.Paged)
-	if len(pages) != 1 || pages[0].Alerts[0].Journey != "write" || !pages[0].At.Equal(late) {
-		t.Fatalf("late-page notifications = %+v", pages)
+	if len(c.currentIncidentRequest.LatePages) != 1 {
+		t.Fatalf("the late page itself changed: %v", c.currentIncidentRequest.LatePages)
 	}
-	if pages[0].ID == join.ID {
-		t.Fatal("notification IDs must differ per event")
+	if got := sent.kinds(); len(got) != 0 {
+		t.Fatalf("a join or late page notified on its own: %v", got)
 	}
 	if calls := dispatcher.callCount(); calls != 0 {
 		t.Fatalf("a join or late page dispatched the agent %d times", calls)
 	}
-	if got := sent.kinds(); len(got) != 2 {
-		t.Fatalf("notifications = %v, want one join and one late page", got)
+}
+
+// Every opener pages when it starts failing, with the journey and when it
+// began failing, and resolves once it has passed for the stability window; a
+// clue never pages.
+func TestOpenersPageFiringAndResolvedAndCluesNever(t *testing.T) {
+	now := time.Unix(1000, 0).UTC()
+	opening := &switchedProbe{id: memory.TrafficDetectorPrefix + "opening", scenario: "ssh"}
+	test := &switchedProbe{id: memory.TrafficDetectorPrefix + "joiner", scenario: "clone"}
+	clue := &switchedProbe{id: "resource-saturation", scenario: "cpu"}
+	c, _ := alertSetController(t, now, opening, test, clue)
+	c.config.ClosureStabilityWindow = 10 * time.Second
+	sent := &notifications{}
+	c.SetNotifier(sent, "demo-sdo/sdo-controller-state")
+	test.failing.Store(true)
+	clue.failing.Store(true)
+	stepFor(t, c, now, 3)
+	firing := sent.of(notify.Firing)
+	if len(firing) != 1 {
+		t.Fatalf("firing pages = %+v, want one for the user test", sent.events)
+	}
+	page := firing[0]
+	if page.Status != notify.StatusFiring || page.IncidentID != "synthetic" || page.IncidentPage != "demo-sdo/sdo-controller-state" ||
+		len(page.Alerts) != 1 || page.Alerts[0].Key != findingKey(test.finding()) || page.Alerts[0].Journey != "clone" || page.Alerts[0].Description != "clone fails" {
+		t.Fatalf("firing page = %+v", page)
+	}
+	test.failing.Store(false)
+	stepFor(t, c, now.Add(3*time.Second), 5)
+	if len(sent.of(notify.Resolved)) != 0 {
+		t.Fatal("resolved before the stability window passed")
+	}
+	stepFor(t, c, now.Add(8*time.Second), 10)
+	resolved := sent.of(notify.Resolved)
+	if len(resolved) != 1 || resolved[0].Status != notify.StatusResolved || resolved[0].Alerts[0].Key != findingKey(test.finding()) || resolved[0].ID == page.ID {
+		t.Fatalf("resolved pages = %+v", resolved)
 	}
 }
 
@@ -139,14 +155,14 @@ func TestOpeningAndResetNotify(t *testing.T) {
 	first := currentRequest(c).IncidentID
 	opened := sent.of(notify.Opened)
 	if len(opened) != 1 || opened[0].IncidentID != first || len(opened[0].Alerts) != 1 || opened[0].Alerts[0].Journey != "browse-items" ||
-		opened[0].Status != notify.StatusFiring || opened[0].DetectedAt.IsZero() || opened[0].Summary == "" {
+		opened[0].Status != notify.StatusInfo || opened[0].DetectedAt.IsZero() || opened[0].Summary == "" {
 		t.Fatalf("opened notifications = %+v", opened)
 	}
 	if _, err := c.ResetIncidents(context.Background(), time.Unix(1, 0).UTC()); err != nil {
 		t.Fatal(err)
 	}
 	closed := sent.of(notify.Closed)
-	if len(closed) != 1 || closed[0].IncidentID != first || closed[0].Outcome != notify.OutcomeReset || closed[0].Status != notify.StatusResolved {
+	if len(closed) != 1 || closed[0].IncidentID != first || closed[0].Outcome != notify.OutcomeReset || closed[0].Status != notify.StatusInfo {
 		t.Fatalf("closed notifications = %+v", closed)
 	}
 	c.Wait()
@@ -193,5 +209,98 @@ func TestOpenedNotifiesAfterTheDurableSaveAndRepeatsItsIDAfterARestart(t *testin
 	restarted.SetNotifier(again, "")
 	if got := again.of(notify.Opened); len(got) != 1 || got[0].ID != opened[0].ID {
 		t.Fatalf("a restart must repeat incident_opened with its ID: %+v, want ID %s", got, opened[0].ID)
+	}
+}
+
+// An incident that never closes must not silence later outages. One member
+// of the alert set keeps failing (a probe whose leftovers broke it), so the
+// incident stays open for hours; outages then arrive one after another, each
+// breaking a user test that already joined the alert set and one that already
+// paged late, both of which passed in between. Every outage is a new failure
+// a person on call must hear about while it happens: each failing test pages
+// once per outage (alert_firing) while the outage lasts, even when it lasts
+// ten seconds and ends before anything closes, and the agent is never
+// prompted again.
+func TestEveryOutageInsideALongOpenIncidentPagesOnce(t *testing.T) {
+	now := time.Unix(1000, 0).UTC()
+	leaked := &switchedProbe{id: memory.TrafficDetectorPrefix + "leaked", scenario: "hooks"}
+	joined := &switchedProbe{id: memory.TrafficDetectorPrefix + "joined", scenario: "issues"}
+	late := &switchedProbe{id: memory.TrafficDetectorPrefix + "late", scenario: "groups"}
+	c, closed := alertSetController(t, now, leaked, joined, late)
+	c.config.ClosureStabilityWindow = 30 * time.Second
+	c.config.ResponseTimeout = 24 * time.Hour
+	c.currentIncidentRequest.ResponseDeadline = now.Add(24 * time.Hour)
+	clock := now
+	c.now = func() time.Time { return clock }
+	sent := &notifications{}
+	c.SetNotifier(sent, "demo-sdo/sdo-controller-state")
+	dispatcher := c.dispatcher.(*recordingDispatcher)
+	step := func(seconds int) {
+		for range seconds {
+			if err := c.Step(context.Background(), clock, nil); err != nil {
+				t.Fatal(err)
+			}
+			clock = clock.Add(time.Second)
+		}
+	}
+
+	leaked.failing.Store(true)
+	joined.failing.Store(true)
+	step(3)
+	clock = c.incidentDetectedAt.Add(AlertJoinWindow + time.Second)
+	late.failing.Store(true)
+	step(3)
+	if !slices.Contains(c.currentIncidentRequest.JoinedKeys, findingKey(joined.finding())) || len(c.currentIncidentRequest.LatePages) != 1 {
+		t.Fatalf("setup: joined %v, notifications %+v", c.currentIncidentRequest.JoinedKeys, sent.events)
+	}
+	joined.failing.Store(false)
+	late.failing.Store(false)
+	step(120)
+
+	firing := func(from, to time.Time) map[string]int {
+		perKey := map[string]int{}
+		for _, event := range sent.events {
+			if event.Status == notify.StatusFiring && !event.At.Before(from) && event.At.Before(to) {
+				for _, alert := range event.Alerts {
+					perKey[alert.Key]++
+				}
+			}
+		}
+		return perKey
+	}
+	calls := dispatcher.callCount()
+	for outage := range 3 {
+		start := clock
+		joined.failing.Store(true)
+		late.failing.Store(true)
+		step(10)
+		joined.failing.Store(false)
+		late.failing.Store(false)
+		step(120)
+		if during := firing(start, start.Add(10*time.Second)); len(during) != 2 {
+			t.Fatalf("outage %d: a page must leave while the ten-second outage lasts, not after: %v", outage, during)
+		}
+		pages := firing(start, clock)
+		if pages[findingKey(joined.finding())] != 1 || pages[findingKey(late.finding())] != 1 || len(pages) != 2 {
+			t.Fatalf("outage %d: firing pages per key %v, want one for each failing test; notifications %v", outage, pages, sent.kinds())
+		}
+	}
+	if c.currentIncidentRequest == nil || closed.Result != nil {
+		t.Fatal("the incident must stay open while its leaked member fails")
+	}
+	if after := dispatcher.callCount(); after != calls {
+		t.Fatalf("a page re-prompted the agent %d times", after-calls)
+	}
+	// A test that flaps back within the stability window is the same
+	// outage, not a new one.
+	start := clock
+	joined.failing.Store(true)
+	step(5)
+	joined.failing.Store(false)
+	step(5)
+	joined.failing.Store(true)
+	step(5)
+	if pages := firing(start, clock); pages[findingKey(joined.finding())] != 1 {
+		t.Fatalf("a flap inside the stability window paged again: %v", pages)
 	}
 }

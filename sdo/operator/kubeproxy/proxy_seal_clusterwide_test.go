@@ -39,8 +39,8 @@ func (u *eventsUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 	list := corev1.EventList{TypeMeta: metav1.TypeMeta{Kind: "EventList", APIVersion: "v1"}}
 	for _, event := range []corev1.Event{
 		{ObjectMeta: metav1.ObjectMeta{Name: "api.1", Namespace: "app"}, Reason: "BackOff", Message: "Back-off restarting failed container"},
-		{ObjectMeta: metav1.ObjectMeta{Name: "sdo-notify-1", Namespace: "sdo-control"}, Reason: "SDOAlertJoined",
-			Message: "alert joined incident inc-1: user test call-packages: synthetic scenario call-packages violates its SLO"},
+		{ObjectMeta: metav1.ObjectMeta{Name: "sdo-notify-1", Namespace: "sdo-control"}, Reason: "SDOAlertFiring",
+			Message: "alert firing (incident inc-1 open): user test call-packages: synthetic scenario call-packages violates its SLO"},
 	} {
 		if selector.Matches(fields.Set{"metadata.namespace": event.Namespace, "metadata.name": event.Name}) {
 			list.Items = append(list.Items, event)

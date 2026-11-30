@@ -229,7 +229,7 @@ type Telemetry struct {
 // transition is sent once; delivery never blocks detection or incident
 // handling, and a failed delivery is logged and counted.
 type Notify struct {
-	Events           bool     `yaml:"events" doc:"whether each incident notification is also written as a Kubernetes Event (reason SDOIncidentOpened, SDOAlertJoined, SDOAlertPaged or SDOIncidentClosed) on the sdo-controller-state ConfigMap in the control namespace, so kubectl get events shows it"`
+	Events           bool     `yaml:"events" doc:"whether each incident notification is also written as a Kubernetes Event (reason SDOAlertFiring, SDOAlertResolved, SDOIncidentOpened or SDOIncidentClosed) on the sdo-controller-state ConfigMap in the control namespace, so kubectl get events shows it"`
 	WebhookURL       string   `yaml:"webhook_url" doc:"absolute http or https URL each incident notification is POSTed to as one small JSON document (docs/architecture.md, Incident notifications); empty sends none. The URL must not carry credentials: use webhook_token_file"`
 	WebhookTokenFile string   `yaml:"webhook_token_file" doc:"absolute path, inside the controller, of a file whose trimmed content is sent as Authorization: Bearer with every webhook POST, read at each delivery; empty sends no Authorization header. The installer requires a key of the credentials Secret, which the controller mounts at /sdo/credentials (for example /sdo/credentials/NOTIFY_WEBHOOK_TOKEN)"`
 	WebhookTimeout   Duration `yaml:"webhook_timeout" doc:"limit of one webhook POST"`

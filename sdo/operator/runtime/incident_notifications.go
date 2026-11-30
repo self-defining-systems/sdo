@@ -12,21 +12,20 @@ import (
 	"sdo.dev/operator/sdk/traffic"
 )
 
-// Incident notifications tell the people on call what the controller's
-// incident transitions already decided: an incident opened, a user test or
-// failing user traffic joined its alert set, a late page, and the incident
-// closed. They change no transition: they are emitted where the transition is
-// made, after it, and never reach the agent. The runtime knows only
+// Notifications tell the people on call about every alert onset and recovery
+// (alert_firing, alert_resolved: symptom_pages.go), whatever the incidents
+// do, and, as context (status info), what the incident transitions decided:
+// an incident opened and closed. They change no transition: they are emitted
+// where the transition is made, after it, and never reach the agent. The runtime knows only
 // notify.Event and notify.Sink; the transports (webhook, Kubernetes Events)
 // are supplied by the composition root through RuntimeOptions.Notifiers.
 //
-// Each notification is sent once: incident_opened when the save that holds
-// the incident is durable (with incident_opened lifecycle telemetry), once
-// more after a restart that restored the open incident (same ID, so a sink or
-// receiver drops it); a join once per key, since a joined key is in the alert
-// set and never joins again; a late page once per key (LatePages); a close
-// once per incident. A flapping member of the alert set withdraws recovery and
-// notifies nothing.
+// Each incident notification is sent once: incident_opened when the save
+// that holds the incident is durable (with incident_opened lifecycle
+// telemetry), once more after a restart that restored the open incident (same
+// ID, so a sink or receiver drops it); a close once per incident. Joins and
+// late pages change the incident, not what is paged: the alert that joined or
+// paged late already sent its alert_firing.
 
 // SetNotifier attaches the incident notification sink. incidentPage locates
 // the incident view SDO publishes (the controller state ConfigMap as
@@ -66,11 +65,6 @@ func (c *Controller) openedNotificationLocked(request *IncidentRequest, at time.
 	return event
 }
 
-// alertNotificationLocked is the join or late-page notification of one finding.
-func (c *Controller) alertNotificationLocked(kind notify.Kind, request *IncidentRequest, finding sdk.Finding, at time.Time) notify.Event {
-	return c.notificationLocked(kind, request, at, []notify.Alert{notificationAlert(finding, request.DetectedAt)}, findingKey(finding))
-}
-
 // closedNotificationLocked is the incident_closed notification: the whole
 // alert set, and how the incident ended.
 func (c *Controller) closedNotificationLocked(request *IncidentRequest, at time.Time, outcome string) notify.Event {
@@ -80,10 +74,6 @@ func (c *Controller) closedNotificationLocked(request *IncidentRequest, at time.
 }
 
 func (c *Controller) notificationLocked(kind notify.Kind, request *IncidentRequest, at time.Time, alerts []notify.Alert, discriminator string) notify.Event {
-	status := notify.StatusFiring
-	if kind == notify.Closed {
-		status = notify.StatusResolved
-	}
 	detected := request.DetectedAt
 	if detected.IsZero() {
 		detected = c.incidentDetectedAt
@@ -93,7 +83,7 @@ func (c *Controller) notificationLocked(kind notify.Kind, request *IncidentReque
 	}
 	return notify.Event{
 		Schema: notify.Schema, ID: contentAddressedID("notification", request.IncidentID, string(kind), discriminator),
-		Kind: kind, Status: status, IncidentID: request.IncidentID, Application: c.config.Application,
+		Kind: kind, Status: notify.StatusInfo, IncidentID: request.IncidentID, Application: c.config.Application,
 		Namespace: c.config.Namespace, At: at.UTC(), DetectedAt: detected.UTC(), Alerts: alerts,
 		Summary: notificationSummary(kind, request.IncidentID, alerts, pageText(*request)), IncidentPage: c.incidentPage,
 	}
@@ -161,11 +151,19 @@ func notificationSummary(kind notify.Kind, incident string, alerts []notify.Aler
 	if len(what) == 0 && page != "" {
 		what = append(what, "page: "+page)
 	}
-	head := map[notify.Kind]string{
-		notify.Opened: "incident %s opened", notify.Joined: "alert joined incident %s",
-		notify.Paged: "alert paged while incident %s is open", notify.Closed: "incident %s closed",
-	}[kind]
-	return boundText(fmt.Sprintf(head, incident)+": "+strings.Join(what, "; "), 1000)
+	var head string
+	switch kind {
+	case notify.Opened:
+		head = fmt.Sprintf("incident %s opened", incident)
+	case notify.Closed:
+		head = fmt.Sprintf("incident %s closed", incident)
+	case notify.Firing, notify.Resolved:
+		head = map[notify.Kind]string{notify.Firing: "alert firing", notify.Resolved: "alert resolved"}[kind]
+		if incident != "" {
+			head += fmt.Sprintf(" (incident %s open)", incident)
+		}
+	}
+	return boundText(head+": "+strings.Join(what, "; "), 1000)
 }
 
 func boundText(text string, limit int) string {

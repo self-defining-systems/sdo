@@ -342,7 +342,9 @@ type Controller struct {
 	pendingLifecycle []pendingLifecycleEvent
 	// notifier receives incident notifications for the people on call; nil
 	// sends none. incidentPage is the incident view every one points at.
-	notifier     notify.Sink
+	notifier notify.Sink
+	// symptoms are the per-key pages (symptom_pages.go).
+	symptoms     map[string]*symptomPage
 	incidentPage string
 	// evaluationIteration counts evaluation passes that took a snapshot. It is
 	// durable so telemetry iterations keep increasing across restarts.
