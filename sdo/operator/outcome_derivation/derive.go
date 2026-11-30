@@ -177,8 +177,10 @@ func difference(left, right []string) []string {
 // classify reduces the closure to four outcomes: the responder Job failed, a
 // page closed at its bound or the incident was reset (failed), a verified repair
 // whose closure recheck window never completed (unconfirmed), health cleared
-// with no repair mutation (cleared_without_action), or anything else that
-// cleared (success). SDO never escalates, so no new closure is escalated.
+// with no repair mutation (cleared_without_action; an SDO write that took
+// effect before the clear is one, whatever its receipt says about credit), or
+// anything else that cleared (success). SDO never escalates, so no new closure
+// is escalated.
 func classify(closure *contractsv1alpha1.IncidentClosure, repairCommit string, healthVerified, recorded bool) string {
 	result := closure.GetResult()
 	if closure.GetStatePersistenceFailure() != nil || closure.GetRequest() == nil || closure.GetDispatchError() != "" || result == nil {
@@ -199,12 +201,39 @@ func classify(closure *contractsv1alpha1.IncidentClosure, repairCommit string, h
 				return outcomeclass.Success
 			}
 		}
-		if !recorded && agentChangeBeforeClear(closure) {
+		if sdoWriteBeforeClear(closure) || !recorded && agentChangeBeforeClear(closure) {
 			return outcomeclass.Success
 		}
 		return outcomeclass.ClearedWithoutAction
 	}
 	return outcomeclass.Success
+}
+
+// sdoWriteBeforeClear reports whether one of SDO's own plan applications wrote between detection and the clear. A
+// write's receipt can read FAILED for reasons about credit, not effect (an apply-time rollout_pending that settled
+// seconds later, a stage write handed off at its deadline and SUPERSEDED in settlement), yet Recovered counted the
+// write and the alert set cleared after it: the clear followed a repair mutation. Credit stays with settlement and
+// ProgramCreditIndex; a write that changed nothing, was rolled back or dry-run, or landed outside detection..clear
+// is not a repair.
+func sdoWriteBeforeClear(closure *contractsv1alpha1.IncidentClosure) bool {
+	cleared := closure.GetHealthClearedAt()
+	if cleared == nil || !cleared.IsValid() {
+		cleared = closure.GetVerifiedAt()
+	}
+	if cleared == nil || !cleared.IsValid() {
+		return false
+	}
+	for _, application := range closure.GetResult().GetPlanApplications() {
+		completed := application.GetCompletedAt()
+		if !application.GetApplied() || application.GetDryRun() || len(application.GetActionsApplied()) == 0 ||
+			application.GetRolledBack() || application.GetRollbackError() != "" || completed == nil || !completed.IsValid() {
+			continue
+		}
+		if !completed.AsTime().After(cleared.AsTime()) && !completed.AsTime().Before(closure.GetDetectedAt().AsTime()) {
+			return true
+		}
+	}
+	return false
 }
 
 // agentChangeBeforeClear reports whether the agent reported a change that took effect before the alert set cleared
