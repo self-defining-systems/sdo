@@ -45,17 +45,28 @@ const (
 const DefectResponseTruncated = "response_truncated"
 
 // DefectRateLimited marks an invalid sample the application refused with HTTP
-// 429 (a step whose check does not expect it), or one the engine did not send
-// because that refusal's wait has not passed. The application is limiting the
-// probe's own user: that is the probe's load, not an application failure, and
-// the probe honours Retry-After (DefaultRateLimitWait without one, at most
-// MaxRateLimitWait) before it sends to that target again. Real users the
-// application limits show up in its request metrics, not here.
+// 429 (a step whose check does not expect it) while the probe was sending to
+// that target faster than the application had served it before, or one the
+// engine did not send because that refusal's wait has not passed. The probe's
+// own extra load (a verify burst, confirmations, a first run with no history)
+// drew it: that is the monitor's defect, not an application failure, and the
+// probe honours Retry-After (DefaultRateLimitWait without one, at most
+// MaxRateLimitWait) before it sends to that target again. A 429 at a rate the
+// application served the probe before (its trailing RateWindow count no higher
+// than the most it answered in one without 429) is not this defect: nothing
+// about the probe changed, so the application lowered its limit or limits
+// everyone, and that refusal, and every sample held back during its wait, is
+// an application error with status 429 that fails the user test.
 const DefectRateLimited = "rate_limited"
 
 // DefaultRateLimitWait is how long the probe waits after a 429 without a
 // usable Retry-After: the per-minute windows rate limiters use.
 const DefaultRateLimitWait = time.Minute
+
+// RateWindow is the trailing span over which the probe counts its own
+// requests to a target to judge a 429: the per-minute windows rate limiters
+// use.
+const RateWindow = time.Minute
 
 // MaxRateLimitWait caps the wait a Retry-After can ask for, so a broken header
 // cannot blind the probe for long.
@@ -258,29 +269,62 @@ func (l StepLog) String() string {
 func (e *Engine) UseStepLog(log func(StepLog)) { e.stepLog = log }
 
 // rateLimits is, per target base URL, the end of the wait the application
-// last asked for.
+// last asked for and whether that refusal was the application's (a 429 at a
+// rate it served the probe before), with the probe's recent requests to it
+// and the most it answered in one RateWindow without 429.
 type rateLimits struct {
-	mu    sync.Mutex
-	until map[string]time.Time
+	mu     sync.Mutex
+	until  map[string]time.Time
+	byApp  map[string]bool
+	sent   map[string][]time.Time
+	served map[string]int
 }
 
-// waiting is the end of the wait for base, if it has not passed at now.
-func (r *rateLimits) waiting(base string, now time.Time) (time.Time, bool) {
+// waiting is the end of the wait for base, if it has not passed at now, and
+// whether the application imposed it on a rate it served before.
+func (r *rateLimits) waiting(base string, now time.Time) (time.Time, bool, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	until, ok := r.until[base]
-	return until, ok && now.Before(until)
+	return until, r.byApp[base], ok && now.Before(until)
 }
 
-// wait records that the application asked the probe to wait for base until until.
-func (r *rateLimits) wait(base string, until time.Time) {
+// answered records a request to base answered with status at now and
+// reports, for a 429, whether the probe had sent no more in the trailing
+// RateWindow than the application served it in one before: the refusal is
+// then the application's, not the probe's load.
+func (r *rateLimits) answered(base string, status int, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sent == nil {
+		r.sent, r.served = map[string][]time.Time{}, map[string]int{}
+	}
+	recent := r.sent[base]
+	kept := recent[:0]
+	for _, at := range recent {
+		if now.Sub(at) < RateWindow {
+			kept = append(kept, at)
+		}
+	}
+	kept = append(kept, now)
+	r.sent[base] = kept
+	if status != http.StatusTooManyRequests {
+		r.served[base] = max(r.served[base], len(kept))
+		return false
+	}
+	return r.served[base] > 0 && len(kept) <= r.served[base]
+}
+
+// wait records that the application asked the probe to wait for base until
+// until; byApp says the refusal was the application's.
+func (r *rateLimits) wait(base string, until time.Time, byApp bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.until == nil {
-		r.until = map[string]time.Time{}
+		r.until, r.byApp = map[string]time.Time{}, map[string]bool{}
 	}
 	if until.After(r.until[base]) {
-		r.until[base] = until
+		r.until[base], r.byApp[base] = until, byApp
 	}
 }
 
@@ -907,7 +951,13 @@ func (e *Engine) send(ctx context.Context, scenario Scenario, step Step, target 
 		return e.execStep(ctx, scenario, step, target, request, state, line)
 	}
 	base := e.baseURL(target)
-	if until, waiting := e.limits.waiting(base, e.clock.Now()); waiting {
+	if until, byApp, waiting := e.limits.waiting(base, e.clock.Now()); waiting {
+		if byApp {
+			return stepResult{
+				outcome: OutcomeError, status: http.StatusTooManyRequests, request: line,
+				err: fmt.Sprintf("not sent: the application refused this probe with HTTP 429 at a rate it served before and asked it to wait until %s; users are refused too", until.UTC().Format(time.RFC3339)),
+			}
+		}
 		return stepResult{
 			outcome: OutcomeInvalid, request: line, defect: DefectRateLimited,
 			err: fmt.Sprintf("%s: not sent; the application asked the probe to wait (HTTP 429) until %s: the probe's load, not an application failure", DefectRateLimited, until.UTC().Format(time.RFC3339)),
@@ -932,6 +982,7 @@ func (e *Engine) send(ctx context.Context, scenario Scenario, step Step, target 
 		e.sentLog(SentRequest{Service: target.Service, Method: built.Method, Path: built.URL.EscapedPath(), Status: response.StatusCode, At: e.clock.Now().UTC()})
 	}
 	defer response.Body.Close()
+	byApp := e.limits.answered(base, response.StatusCode, e.clock.Now())
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, MaxResponseBody+1))
 	if readErr != nil {
 		outcome := OutcomeError
@@ -954,11 +1005,18 @@ func (e *Engine) send(ctx context.Context, scenario Scenario, step Step, target 
 	}
 	if !verdict.OK && response.StatusCode == http.StatusTooManyRequests {
 		wait := retryAfter(response.Header, e.clock.Now())
-		e.limits.wait(base, e.clock.Now().Add(wait))
+		e.limits.wait(base, e.clock.Now().Add(wait), byApp)
+		if byApp {
+			return stepResult{
+				outcome: OutcomeError, status: response.StatusCode, sent: 1, request: line,
+				observed: observed.excerpt(""),
+				err:      fmt.Sprintf("step %q was refused with HTTP 429 at a rate the application served this probe before, so it refuses users too; the probe waits %s before it sends to this target again", step.Name, wait),
+			}
+		}
 		return stepResult{
 			outcome: OutcomeInvalid, status: response.StatusCode, sent: 1, request: line, defect: DefectRateLimited,
 			observed: observed.excerpt(""),
-			err:      fmt.Sprintf("%s: step %q was refused with HTTP 429; the probe waits %s before it sends to this target again: the probe's load, not an application failure (lower the probe's rate if it recurs)", DefectRateLimited, step.Name, wait),
+			err:      fmt.Sprintf("%s: step %q was refused with HTTP 429; the probe waits %s before it sends to this target again: the probe's load (it sent faster than the application served it before), not an application failure (lower the probe's rate if it recurs)", DefectRateLimited, step.Name, wait),
 		}
 	}
 	if !verdict.OK {
