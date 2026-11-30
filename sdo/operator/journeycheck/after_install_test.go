@@ -95,3 +95,65 @@ func TestSoakFollowUpRechecksEveryRedScenarioInOneRun(t *testing.T) {
 		t.Fatalf("follow-up message:\n%s", message)
 	}
 }
+
+func identityPending(at time.Time, iteration uint64) traffic.Sample {
+	return traffic.Sample{At: at, Iteration: iteration, Outcome: traffic.OutcomeInvalid, Step: "probe-users",
+		Error: "probe user sdoprobe-a: identity pending: procedure probe-user is provisioning the user", IdentityWait: time.Minute}
+}
+
+// A sample that could not run because SDO was still provisioning its probe
+// user says nothing about the probe or the application: the soak's window
+// starts once the scenario's identity is ready, and such samples are never red.
+// A real failure in the same soak stays red.
+func TestInstalledSoakStartsOnceProbeUsersAreProvisionedAndNeverCountsTheWait(t *testing.T) {
+	began := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
+	soak := NewInstalledSoak(began, 5*time.Minute)
+	workload := traffic.Workload{Name: "probe-call", Purpose: traffic.PurposeHealthProbe}.WithDefaults()
+	var waiting, broken []traffic.Sample
+	for i := range 8 {
+		at := began.Add(time.Duration(i) * 20 * time.Second)
+		waiting = append(waiting, identityPending(at, uint64(i)))
+		broken = append(broken, soakSample(at, uint64(100+i), traffic.OutcomeError))
+	}
+	ready := waiting[len(waiting)-1].At
+	for i := range 10 {
+		waiting = append(waiting, soakSample(ready.Add(time.Duration(i+1)*30*time.Second), uint64(50+i), traffic.OutcomeOK))
+	}
+	soak.Observe(map[string]traffic.Window{"probe-call": {Workload: workload, Scenarios: []traffic.ScenarioObservations{
+		{Scenario: traffic.Descriptor{ID: "browse"}, Qualified: true, Samples: waiting},
+		{Scenario: traffic.Descriptor{ID: "tokens"}, Samples: broken},
+	}}})
+	if want := ready.Add(5 * time.Minute); !soak.Until().Equal(want) || soak.Due(began.Add(5*time.Minute)) {
+		t.Fatalf("until %s, want the window to start once the probe user was ready (%s)", soak.Until(), want)
+	}
+	record := soak.Judge(soak.Until())
+	red := record.Red()
+	if len(red) != 1 || red[0].Subject != "probe-call/tokens" {
+		t.Fatalf("want only the real failure red: %+v", record.Results)
+	}
+	for _, r := range record.Results {
+		if r.Subject == "probe-call/browse" && (r.Status != Green || !strings.Contains(r.Detail, "10 samples")) {
+			t.Fatalf("the provisioning wait counted against the probe: %+v", r)
+		}
+	}
+}
+
+// Provisioning that outlasts the bound ends the soak anyway; a scenario that
+// never ran is reported skipped, SDO's to finish, never red.
+func TestInstalledSoakReportsAScenarioStillWaitingForItsProbeUserAsSkipped(t *testing.T) {
+	began := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
+	soak := NewInstalledSoak(began, 5*time.Minute)
+	var samples []traffic.Sample
+	for i := range 60 {
+		samples = append(samples, identityPending(began.Add(time.Duration(i)*30*time.Second), uint64(i)))
+	}
+	soak.Observe(map[string]traffic.Window{"probe-call": {Workload: traffic.Workload{Purpose: traffic.PurposeHealthProbe}.WithDefaults(),
+		Scenarios: []traffic.ScenarioObservations{{Scenario: traffic.Descriptor{ID: "browse"}, Samples: samples, IdentityWait: time.Minute}}}})
+	if bound := began.Add(5*time.Minute + soakIdentityWait); !soak.Until().Equal(bound) {
+		t.Fatalf("until %s, want the bound %s", soak.Until(), bound)
+	}
+	record := soak.Judge(soak.Until())
+	if len(record.Red()) != 0 || len(record.Results) != 1 || record.Results[0].Status != Skipped || !strings.Contains(record.Results[0].Detail, "provisioning") {
+		t.Fatalf("%+v", record.Results)
+	}
+}

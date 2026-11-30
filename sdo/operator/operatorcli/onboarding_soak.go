@@ -16,10 +16,11 @@ import (
 )
 
 // OnboardingSoakUsage documents "sdo-operator onboarding soak".
-const OnboardingSoakUsage = `usage: sdo-operator onboarding soak --control-namespace NS [--kubeconfig FILE] [--wait 20m]
+const OnboardingSoakUsage = `usage: sdo-operator onboarding soak --control-namespace NS [--kubeconfig FILE] [--wait 35m]
 
   Reads the installed controller's onboarding soak: once every opener detector has been evaluated,
-  a new install runs the committed probes on their schedule for onboarding.soak (5m) and judges
+  a new install runs the committed probes on their schedule for onboarding.soak (5m; from the
+  last sample that waited for SDO's probe users, at most 10m late) and judges
   them like onboarding journeys --soak, and runs every probe's full checks once beside it, like
   onboarding journeys --alter. A scenario whose workload sets no maxLatency gets one calibrated from
   the soak: 3x its slowest healthy sample, at least 1s. Its reds never open an incident. An install soaks once.
@@ -35,7 +36,7 @@ func onboardingSoak(ctx context.Context, args []string, stdout, stderr io.Writer
 	flags.SetOutput(io.Discard)
 	control := flags.String("control-namespace", "", "operator namespace of the installed controller")
 	kubeconfig := flags.String("kubeconfig", "", "kubeconfig file")
-	wait := flags.Duration("wait", 20*time.Minute, "how long to wait for the soak to end")
+	wait := flags.Duration("wait", 35*time.Minute, "how long to wait for the soak to end")
 	if err := flags.Parse(args); err != nil {
 		return 0, err
 	}

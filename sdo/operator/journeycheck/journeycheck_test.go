@@ -364,3 +364,26 @@ func TestSinglePassNeedsNoWorkload(t *testing.T) {
 		t.Fatalf("%+v", r.Results)
 	}
 }
+
+type pendingUsers struct{}
+
+func (pendingUsers) Password(context.Context, string) (string, error) {
+	return "", &traffic.IdentityPendingError{Reason: "provisioning", Wait: time.Minute}
+}
+
+// A probe user SDO is still provisioning after the checks' wait is SDO's
+// setup, not a finding against the probe: the checks are skipped, never red.
+func TestJourneyChecksSkipAScenarioWhoseProbeUserIsStillProvisioned(t *testing.T) {
+	sc := scenario(true)
+	sc.Users = []traffic.ProbeUser{{Name: "sdoprobe-owner", As: "password"}}
+	c := config(&store{items: map[string]string{}}, sc)
+	c.Passwords = pendingUsers{}
+	r := Run(context.Background(), c)
+	if got := find(r, ItemPasses); r.Reds() != 0 || got.Status != Skipped || !strings.Contains(got.Detail, "provisioning") {
+		t.Fatalf("%+v", r.Results)
+	}
+	c.Once, c.Only = true, []string{sc.ID}
+	if r := Run(context.Background(), c); r.Reds() != 0 || find(r, ItemSinglePass).Status != Skipped {
+		t.Fatalf("single pass: %+v", r.Results)
+	}
+}
