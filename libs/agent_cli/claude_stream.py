@@ -12,7 +12,9 @@ itself reports ``session_state_changed: idle`` with no registered background tas
 and background Bash alike: the CLI reports idle after a result while a background Bash runs, and
 starts a turn of its own when it finishes; see ``SessionWatch.working``), and returns the last
 structured result. SDO injects no turn and no context; it only does not stop reading. A CLI that
-reports no session state gives no such signal, and then the first result stands.
+reports no session state gives no such signal, and then the first result stands. Either way a result
+for a turn the CLI started itself (``answers_message``: a resumed session can first finish a notification
+for a task its earlier process left running) never answers SDO's message; reading goes on until one does.
 """
 
 from __future__ import annotations
@@ -85,6 +87,17 @@ def disallowed_tools_args(extra: Sequence[str] = ()) -> tuple[str, ...]:
     return ("--disallowedTools", ",".join((*HEADLESS_DISALLOWED_TOOLS, *extra)))
 
 
+def answers_message(frame: Mapping[str, Any]) -> bool:
+    """Whether a ``result`` frame ends the turn of a message SDO sent.
+
+    The CLI tags a turn it starts itself (a background task finished, or a resumed session replays a
+    notification for a task the earlier process left running) with an ``origin``; the turn of a sent
+    message carries none.
+    """
+    origin = frame.get("origin")
+    return not isinstance(origin, dict) or cast("dict[str, Any]", origin).get("kind") in (None, "user")
+
+
 #: How often the drain looks at the process again; it decides nothing.
 POLL_SECONDS = 0.2
 
@@ -99,6 +112,9 @@ class SessionWatch:
     tasks: int = 0
     #: A task finished while the CLI was idle, so it will start a turn of its own; not yet running.
     wake_pending: bool = False
+    #: A result answered SDO's message. agentshim ends a turn at any ``result``, including one for a turn
+    #: the CLI started itself before reading the message (``answers_message``).
+    answered: bool = False
     results: list[dict[str, Any]] = field(default_factory=lambda: cast("list[dict[str, Any]]", []))
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -125,6 +141,14 @@ class SessionWatch:
                     self.wake_pending = True
             elif record.get("type") == "result":
                 self.results.append(record)
+                self.answered = self.answered or answers_message(record)
+
+    @property
+    def waiting(self) -> bool:
+        """SDO's message has no answer yet, or the CLI is still ``working``."""
+        with self._lock:
+            answered = self.answered
+        return not answered or self.working
 
     @property
     def working(self) -> bool:
@@ -252,7 +276,7 @@ class ClaudeStreamSession:
         )
         if result.interrupted or self._cancelled.is_set():
             raise TurnCancelledError("the turn was interrupted")
-        if self.watch.working:
+        if self.watch.waiting:
             self._drain(started)
         final = self.watch.final_result()
         text = final.get("result") if final is not None else None
@@ -265,7 +289,7 @@ class ClaudeStreamSession:
         deadline = None if self._timeout is None else started + self._timeout
         while not self._cancelled.is_set():
             alive = conversation.poll_idle(self._on_event)
-            if not self.watch.working or not alive:
+            if not self.watch.waiting or not alive:
                 return
             if deadline is not None and time.monotonic() >= deadline:
                 raise CliTimeoutError([], self._timeout or 0.0)

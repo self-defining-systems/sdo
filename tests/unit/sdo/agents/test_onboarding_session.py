@@ -256,3 +256,80 @@ if Path('.sdo/detector').read_text() == 'Rejected follow-up.':
     assert "Onboarding export validated:" not in rejected.stdout
     assert "Claude exited before" not in rejected.stderr
     assert "AssertionError" not in rejected.stderr
+
+
+@pytest.mark.parametrize("turn", ["initial", "resume", "correction"])
+def test_a_task_notification_result_never_ends_the_turn_for_the_launchers_message(
+    tmp_path: Path, checkout: tuple[Path, str], turn: str
+) -> None:
+    """A result Claude produces for a background-task notification is not the reply to our message.
+
+    A resumed session can replay a stale notification for a shell the earlier
+    session left running and emit a zero-turn result for it before it reads the
+    launcher's message; the turn ends only on the result that answers it.
+    """
+    repo, base = checkout
+    executable(
+        tmp_path / "claude",
+        """
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+def event(kind, **fields):
+    print(json.dumps(dict(type=kind, **fields)), flush=True)
+
+def stale_notification():
+    event('system', subtype='task_notification', task_id='left-running', status='stopped')
+    event('system', subtype='init', session_id='synthetic-session')
+    event('result', subtype='success', is_error=False, num_turns=0, result='',
+          origin={'kind': 'task-notification'})
+
+def answer(text):
+    Path('.sdo/detector').write_text(text)
+    subprocess.run(['git', 'add', '-A'], check=True)
+    subprocess.run(['git', 'commit', '-qm', 'agent changes'], check=True)
+    event('result', subtype='success', is_error=False, num_turns=3, result='done')
+
+turn = os.environ['TEST_TURN']
+text = json.loads(sys.stdin.readline())['message']['content'][0]['text']
+if turn == 'correction':
+    answer('bad')
+    sys.stdin.readline()
+    stale_notification()
+    answer('good')
+else:
+    stale_notification()
+    answer(text)
+assert sys.stdin.read() == '', 'the launcher sent a correction for an unanswered message'
+""",
+    )
+    executable(
+        tmp_path / "operator",
+        """
+import sys
+from pathlib import Path
+detector = Path('.sdo/detector')
+if not detector.is_file() or detector.read_text() == 'bad':
+    print('.sdo/detector: missing or invalid')
+    sys.exit(1)
+""",
+    )
+    prompt = tmp_path / "prompt"
+    prompt.write_text("Fix the red probe.")
+    run = subprocess.run(
+        [sys.executable, str(LAUNCHER), "--base", base, "--operator", str(tmp_path / "operator")]
+        + (["--resume", "synthetic-session"] if turn == "resume" else [])
+        + [str(prompt), str(tmp_path / "transcript.jsonl"), str(repo)],
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "TEST_TURN": turn},
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr
+    assert (repo / ".sdo/detector").read_text() == ("good" if turn == "correction" else "Fix the red probe.")
+    assert f"Onboarding export validated: {git(repo, 'rev-parse', 'HEAD')}" in run.stdout
+    assert '"origin": {"kind": "task-notification"}' in (tmp_path / "transcript.jsonl").read_text()

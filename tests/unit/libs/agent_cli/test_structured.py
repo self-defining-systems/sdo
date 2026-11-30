@@ -1090,6 +1090,47 @@ def test_a_task_stopped_during_the_turn_holds_nothing() -> None:
     assert not watch.working
 
 
+def test_a_result_for_a_replayed_task_notification_is_not_the_answer_to_the_message(tmp_path: Path) -> None:
+    """A resumed session first finishes a notification for a task its earlier process left running.
+
+    The CLI emits a zero-turn result for that notification before it reads SDO's message; the answer is the
+    result of the message's own turn.
+    """
+    stale = {"type": "system", "subtype": "task_notification", "task_id": "left-running", "status": "stopped"}
+    notification_result = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "result": "",
+        "session_id": "s-bg",
+        "num_turns": 0,
+        "duration_ms": 1,
+        "total_cost_usd": 0,
+        "usage": {"input_tokens": 0, "output_tokens": 0},
+        "permission_denials": [],
+        "origin": {"kind": "task-notification"},
+    }
+    frames = [
+        stale,
+        {"type": "system", "subtype": "init", "session_id": "s-bg"},
+        notification_result,
+        *_claude_frames({"answer": "the message's answer"}, working_after_first=False),
+    ]
+    executor = FakeExecutor(FakeRun(), peers=lambda _spawn: ClaudeFramePeer([frames]))
+
+    turn = run_structured_turn(
+        "claude",
+        "prompt",
+        output_schema=_SCHEMA,
+        cwd=tmp_path,
+        access="danger-full-access",
+        executor=executor,
+        resume_session_id="s-bg",
+    )
+
+    assert json.loads(turn.output_json) == {"answer": "the message's answer"}
+
+
 def test_the_first_result_stands_once_the_cli_says_idle(tmp_path: Path) -> None:
     frames = _claude_frames({"answer": "only"}, working_after_first=False)
     executor = FakeExecutor(FakeRun(), peers=lambda _spawn: ClaudeFramePeer([frames]))
