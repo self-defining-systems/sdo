@@ -53,8 +53,18 @@ type Sample struct {
 	ExistingMarked int `json:"existingMarked,omitempty"`
 	// Convergence says, for each step that answered NotYet, how many attempts
 	// it took and for how long, whether it passed or ran out of time.
-	Convergence  []Convergence `json:"convergence,omitempty"`
-	CleanupError string        `json:"cleanupError,omitempty"`
+	Convergence []Convergence `json:"convergence,omitempty"`
+	// CleanupError is the first cleanup step of this iteration that failed.
+	// The later steps still ran, and the failed rest is kept and retried by
+	// later iterations of the scenario with the values this one saved.
+	CleanupError string `json:"cleanupError,omitempty"`
+	// CleanupPending is how many of the scenario's failed cleanups are kept
+	// for a retry after this iteration; CleanupDropped how many were given up
+	// since the prober started (MaxPendingCleanups, MaxCleanupAttempts). A
+	// count that stays up after a fault cleared means the probe leaves data
+	// behind.
+	CleanupPending int `json:"cleanupPending,omitempty"`
+	CleanupDropped int `json:"cleanupDropped,omitempty"`
 	// Done is when the sample's steps finished (cleanup excluded): when its
 	// outcome was observed. See ObservedAt.
 	Done time.Time `json:"done,omitempty"`
@@ -196,27 +206,4 @@ func SentFrom(ctx sdk.DetectionContext) []SentRequest
     context carries, oldest first. An operator's own traffic is never evidence
     that users are failing: readers of the application's request metrics
     subtract these requests from what the application counted.
-
-type SetupLocker interface {
-	Lock(ctx context.Context, key string) (release func(), err error)
-}
-    SetupLocker serializes a setup request across probe processes (a hot-swapped
-    memory host overlaps its predecessor, a restart replays setup). key names
-    the request, not the scenario, so every scenario and process that would
-    write the same fixture waits for the others. The in-process lock is always
-    held too.
-
-type SideEffect string
-    SideEffect classifies what a scenario does to application state.
-
-const (
-	// SideEffectRead scenarios send only GET and HEAD requests.
-	SideEffectRead SideEffect = "read"
-	// SideEffectIdempotentWrite scenarios write the same dedicated synthetic
-	// data every time, so repeating them changes nothing further.
-	SideEffectIdempotentWrite SideEffect = "idempotent-write"
-	// SideEffectWriteWithCleanup scenarios create synthetic data and remove
-	// it again with their Cleanup steps.
-	SideEffectWriteWithCleanup SideEffect = "write-with-cleanup"
-)
 ```
