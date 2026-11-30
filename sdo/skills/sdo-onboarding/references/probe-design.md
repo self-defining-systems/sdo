@@ -17,6 +17,10 @@
   DELETEd path back itself; any other cleanup ends with a read that shows the data gone (404, or absent from the list). A delete answered 2xx may only schedule
   the removal (delayed deletion, trash, soft delete): use the application's remove-for-good path, and accept only
   success or not-found, never a refusal. Data that cannot be deleted stays one fixed object (`idempotent-write`, no `Unique`), or is bounded and noted.
+- A cleanup can fail while the application is faulted. SDO still runs the later cleanup steps and retries the failed
+  rest later, with the values the iteration saved, so make every cleanup step safe to repeat and order independent
+  deletes so each one can run alone (a child, then its parent). Nest per-iteration objects and fixtures under one
+  probe group or namespace, never at the top of lists users see.
 - Probe data left behind must never change what users see. The read of records users already have lists the way a user first
   sees them (default order, first page, no filter that hides other people's records) by a member that shows names,
   so probe records left behind show up there and the healthy run turns red.

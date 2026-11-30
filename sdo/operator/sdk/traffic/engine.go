@@ -112,8 +112,18 @@ type Sample struct {
 	ExistingMarked int `json:"existingMarked,omitempty"`
 	// Convergence says, for each step that answered NotYet, how many attempts
 	// it took and for how long, whether it passed or ran out of time.
-	Convergence  []Convergence `json:"convergence,omitempty"`
-	CleanupError string        `json:"cleanupError,omitempty"`
+	Convergence []Convergence `json:"convergence,omitempty"`
+	// CleanupError is the first cleanup step of this iteration that failed.
+	// The later steps still ran, and the failed rest is kept and retried by
+	// later iterations of the scenario with the values this one saved.
+	CleanupError string `json:"cleanupError,omitempty"`
+	// CleanupPending is how many of the scenario's failed cleanups are kept
+	// for a retry after this iteration; CleanupDropped how many were given up
+	// since the prober started (MaxPendingCleanups, MaxCleanupAttempts). A
+	// count that stays up after a fault cleared means the probe leaves data
+	// behind.
+	CleanupPending int `json:"cleanupPending,omitempty"`
+	CleanupDropped int `json:"cleanupDropped,omitempty"`
 	// Done is when the sample's steps finished (cleanup excluded): when its
 	// outcome was observed. See ObservedAt.
 	Done time.Time `json:"done,omitempty"`
@@ -197,6 +207,9 @@ type Engine struct {
 	stepLog func(StepLog)
 	// sentLog receives every answered HTTP request (UseSentLog).
 	sentLog func(SentRequest)
+	// debt keeps failed cleanups for a later retry; engines that ShareSetup
+	// use one record.
+	debt *cleanupDebt
 }
 
 // UseSentLog sends every HTTP request the engine sends and the application
@@ -398,7 +411,7 @@ func NewEngine(workload Workload, catalog Catalog, client Doer, baseURL func(Tar
 		nonce:    newRunNonce(clock.Now()),
 		workload: workload, scenarios: scenarios, plan: workload.SamplingPlan(),
 		client: client, baseURL: baseURL, clock: clock, setups: &setupRecord{progress: map[string]setupProgress{}},
-		limits: &rateLimits{}, identities: &identityLocks{}, identityKeys: identityKeys,
+		limits: &rateLimits{}, identities: &identityLocks{}, identityKeys: identityKeys, debt: &cleanupDebt{},
 	}, nil
 }
 
@@ -417,6 +430,7 @@ func (e *Engine) ShareSetup(source *Engine) {
 	e.setups = source.setups
 	e.limits = source.limits
 	e.identities = source.identities
+	e.debt = source.debt
 	if e.setups.locker == nil {
 		e.setups.mu.Lock()
 		e.setups.locker = locker
@@ -525,8 +539,12 @@ func (e *Engine) PlanAt(ctx context.Context, iteration uint64, at time.Time) ([]
 // this engine (or an engine it shares setup with); a retry resumes at the
 // first step that has not succeeded. A failed setup step fails the sample, and
 // setup time is not part of its latency. Cleanup steps of a write-with-cleanup scenario run after any
-// request was sent, even when a step failed; their failures are reported in
-// CleanupError and do not change the outcome.
+// request was sent, even when a step failed; a failed cleanup step does not
+// stop the later ones, is reported in CleanupError and does not change the
+// outcome. The failed rest of a cleanup is kept, with the State the iteration
+// saved, and retried by later iterations of the scenario after a backoff
+// (CleanupRetryBackoff), a few per iteration (MaxCleanupRetriesPerIteration),
+// so a cleanup a fault broke still finishes once the fault clears.
 //
 // A writing scenario's iteration first waits until no other iteration of this
 // engine, or of one it shares setup with, is acting on the same synthetic
@@ -614,28 +632,7 @@ func (e *Engine) IterateWithTrace(ctx context.Context, iteration uint64, trace f
 	// Waiting for a NotYet step to pass is in Convergence, not in latency.
 	sample.Latency = max(e.since(started)-waited, time.Nanosecond)
 	sample.Done = e.clock.Now().UTC()
-	if scenario.SideEffect == SideEffectWriteWithCleanup && sample.Requests > 0 {
-		cleanupCtx, cancelCleanup := e.withTimeout(context.WithoutCancel(ctx), e.workload.IterationTimeout.Duration())
-		defer cancelCleanup()
-		for _, step := range scenario.Cleanup {
-			if trace != nil {
-				trace(step.Name)
-			}
-			result := e.step(cleanupCtx, scenario, step, rng, state, passwords, phaseCleanup)
-			if result.outcome != OutcomeOK {
-				sample.CleanupError = step.Name + ": " + result.err
-				break
-			}
-		}
-		if gone, ok := scenario.DeleteReadBack(); ok && sample.CleanupError == "" {
-			if trace != nil {
-				trace(gone.Name)
-			}
-			if result := e.step(cleanupCtx, scenario, gone, rng, state, passwords, phaseCleanup); result.outcome != OutcomeOK {
-				sample.CleanupError = gone.Name + ": still there after DELETE (SDO reads a deleted path back and expects 404 or 410; if the application answers it otherwise, end Cleanup with your own read): " + result.err
-			}
-		}
-	}
+	e.cleanup(ctx, scenario, iteration, rng, state, []State{passwords, keys}, &sample, trace)
 	return scenario.ID, sample
 }
 

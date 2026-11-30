@@ -33,6 +33,23 @@ and nothing calls an LLM.
 CONSTANTS
 
 const (
+	// MaxPendingCleanups caps the failed cleanups an engine, and every engine
+	// that shares its setup, keeps for a later retry. When a new one would
+	// exceed it, the oldest is dropped (Sample.CleanupDropped).
+	MaxPendingCleanups = 64
+	// MaxCleanupRetriesPerIteration caps the kept cleanups one iteration
+	// retries, after its own cleanup.
+	MaxCleanupRetriesPerIteration = 2
+	// MaxCleanupAttempts drops a kept cleanup after this many failed retries:
+	// one that never succeeds is a probe defect, not a fault to wait out.
+	MaxCleanupAttempts = 48
+	// CleanupRetryBackoff is the wait before the first retry of a failed
+	// cleanup; each failed retry doubles it, up to CleanupRetryMaxBackoff.
+	CleanupRetryBackoff = 30 * time.Second
+	// CleanupRetryMaxBackoff caps the wait between retries.
+	CleanupRetryMaxBackoff = 10 * time.Minute
+)
+const (
 	// MaxErrorExcerpt bounds the response body or transport error kept per sample.
 	MaxErrorExcerpt = 240
 	// MaxResponseBody bounds how much of a response the engine reads.
@@ -204,18 +221,4 @@ const DefectResponseTruncated = "response_truncated"
 const ExistingMembersKey = "sdo.existing-members"
     ExistingMembersKey is the State key a ReadsExistingRecords step saves the
     JSON array of the member values it read, for the engine's exercised note.
-
-const MaxExecStderr = 512
-    MaxExecStderr bounds the standard error of an EXEC kept for a failure
-    reason.
-
-const MaxKnownBrokenReason = 200
-    MaxKnownBrokenReason bounds a KnownBroken reason.
-
-const MaxLinkExcerpt = 256
-    MaxLinkExcerpt bounds response and error text stored in samples.
-
-const MaxRateLimitWait = 5 * time.Minute
-    MaxRateLimitWait caps the wait a Retry-After can ask for, so a broken header
-    cannot blind the probe for long.
 ```
