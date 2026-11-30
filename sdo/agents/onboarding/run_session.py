@@ -91,6 +91,17 @@ def send_message(stream: IO[str], message: str) -> None:
     stream.flush()
 
 
+def answers_message(result: dict[str, Any]) -> bool:
+    """Whether a result frame ends the turn of a message written to stdin.
+
+    Claude tags a turn it starts itself (a background task finished, or a
+    resumed session replays a notification for a task the earlier process left
+    running) with an `origin`; the turn of a sent message carries none.
+    """
+    origin = result.get("origin")
+    return not isinstance(origin, dict) or origin.get("kind") in (None, "user")
+
+
 def finish_turn(
     stdin: IO[str],
     stdout: IO[str],
@@ -101,16 +112,20 @@ def finish_turn(
     *,
     allow_export_corrections: bool,
 ) -> tuple[str, str | None]:
-    """Wait for a terminal result and drain registered background work, then validate.
+    """Wait for the result that answers the sent message and drain background work, then validate.
 
-    The reply is printed on stderr and never decides the outcome; only
-    `check_export` does. An unsuccessful result event still raises.
+    A result for a turn Claude started itself (a task notification) is recorded
+    in the transcript and never stands for the reply. The reply is printed on
+    stderr and never decides the outcome; only `check_export` does. An
+    unsuccessful result event still raises.
     """
     state = None
     session_id: str | None = None
     pending: set[str] = set()
     reported_tasks = False
-    result: dict[str, Any] | None = None
+    reply: dict[str, Any] | None = None
+    # A turn is running that has not produced its result yet.
+    turn_open = False
     for line in stdout:
         transcript.write(line)
         transcript.flush()
@@ -126,9 +141,11 @@ def finish_turn(
         if kind == "result":
             if subtype != "success" or event.get("is_error") is not False:
                 raise RuntimeError("Claude returned an unsuccessful result. See the transcript.")
-            result = event
+            turn_open = False
+            if answers_message(event):
+                reply = event
         elif kind == "assistant":
-            result = None
+            turn_open = True
         elif kind == "system":
             if subtype == "session_state_changed":
                 state = event.get("state")
@@ -136,15 +153,14 @@ def finish_turn(
                 reported_tasks = bool(event.get("tasks"))
             elif subtype == "task_started":
                 pending.add(event["task_id"])
-                result = None
             elif subtype == "task_notification":
                 pending.discard(event["task_id"])
-                # The notification can wake another turn even after a result.
-                result = None
-        if result is None or state not in (None, "idle") or pending or reported_tasks:
+                # The notification wakes a turn of its own, even after the reply.
+                turn_open = True
+        if reply is None or turn_open or state not in (None, "idle") or pending or reported_tasks:
             continue
 
-        answer = result.get("result")
+        answer = reply.get("result")
         if isinstance(answer, str) and answer.strip():
             print(f"Onboarding reply: {answer.strip().splitlines()[0]}", file=sys.stderr)
         try:
@@ -158,7 +174,7 @@ def finish_turn(
                 "The onboarding export was rejected. Fix the issues below, commit your changes, and finish again."
                 f"\n\n{error}",
             )
-            result = None
+            reply = None
     raise RuntimeError("Claude exited before an onboarding export passed validation. See the transcript.")
 
 
