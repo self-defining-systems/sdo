@@ -47,6 +47,7 @@ func (c *Controller) processDrift(ctx context.Context, now time.Time, snapshot s
 	}
 	view := c.drift.View(snapshot)
 	classifier := DriftClassifier{}
+	defer c.clearRestoredDrift(now, view, changes)
 	for _, change := range changes {
 		object := change.New
 		if object == nil {
@@ -469,6 +470,8 @@ func (c *Controller) observeUnexplainedDrift(now time.Time, finding sdk.Finding)
 	}
 	c.tracker.SetPolicy(finding.DetectorID, 1, 1, 0)
 	changes := c.tracker.Observe(now, finding.DetectorID, findings)
+	// Raising the clue compared the object with accepted source just now.
+	c.markDriftClueChecked(FindingStateKey(finding.DetectorID, FindingFingerprint(finding)), now)
 	c.recordEvaluation(finding.DetectorID, now, findings, nil)
 	c.recordFiring(sdk.DetectorSpec{ID: finding.DetectorID, Class: sdk.DetectorClassLearned, Owner: sdk.DetectorOwnerResponder}, now, findings, changes)
 }
@@ -627,4 +630,70 @@ func scopedRefDeclared(view any, ref sdk.ObjectRef) bool {
 		}
 	}
 	return false
+}
+
+// driftClueRecheck bounds how often an active unexplained-drift clue on an
+// object that did not change is compared with accepted source again.
+const driftClueRecheck = time.Minute
+
+func (c *Controller) markDriftClueChecked(key string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.driftClueChecked == nil {
+		c.driftClueChecked = map[string]time.Time{}
+	}
+	c.driftClueChecked[key] = now
+}
+
+// clearRestoredDrift clears every active unexplained-drift clue whose drifted
+// fields match accepted source again, however it was raised (a live drift
+// event, a restart's restored state) and whether or not an incident is open.
+// A clue has no scheduled detector to clear it, so this is its clear path.
+// The object's own configuration change prompts the comparison at once; a
+// restore the controller did not see as a change is found on a bounded
+// recheck. Source-inventory clues are recomputed and cleared by
+// observeSourceInventory; closure rechecks the incident's clues itself.
+func (c *Controller) clearRestoredDrift(now time.Time, view program.ReadView, changes []ObjectChange) {
+	touched := map[sdk.ObjectRef]bool{}
+	for _, change := range changes {
+		if change.Old != nil && change.New != nil && reflect.DeepEqual(flattenDriftObject(change.Old), flattenDriftObject(change.New)) {
+			continue
+		}
+		for _, object := range []*unstructured.Unstructured{change.Old, change.New} {
+			if object != nil {
+				touched[sdk.ObjectRef{APIVersion: object.GetAPIVersion(), Kind: object.GetKind(), Namespace: object.GetNamespace(), Name: object.GetName()}] = true
+			}
+		}
+	}
+	active := map[string]bool{}
+	for key, state := range c.tracker.Snapshot() {
+		if state.DetectorID != "drift.unexplained" || !state.Active || inventoryFinding(state.Finding) {
+			continue
+		}
+		active[key] = true
+		c.mu.Lock()
+		checked, known := c.driftClueChecked[key]
+		c.mu.Unlock()
+		due := !known || now.Sub(checked) >= driftClueRecheck || touched[state.Finding.PrimaryResource] && checked.Before(now)
+		if !due {
+			continue
+		}
+		c.markDriftClueChecked(key, now)
+		events := driftEventsForFindings(nil, []sdk.Finding{state.Finding})
+		diff, err := declaredSourceDiff(view, state.Finding.PrimaryResource)
+		if err != nil || len(events) != 1 || !sourceDriftRestored(diff, events) {
+			continue
+		}
+		changes := c.tracker.ObserveBinding(now, state.Finding, false)
+		c.batcher.RemoveKeys(changes.Cleared)
+		c.recordFiring(sdk.DetectorSpec{ID: state.DetectorID, Class: sdk.DetectorClassLearned, Owner: sdk.DetectorOwnerResponder}, now, nil, changes)
+		delete(active, key)
+	}
+	c.mu.Lock()
+	for key := range c.driftClueChecked {
+		if !active[key] {
+			delete(c.driftClueChecked, key)
+		}
+	}
+	c.mu.Unlock()
 }
