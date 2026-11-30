@@ -223,7 +223,7 @@ func (c *Controller) retirementWakeLocked(now time.Time) time.Time {
 
 func (c *Controller) clearIncidentLocked() {
 	c.stageSettledAt, c.stageRollout, c.stageUnsettled, c.stageGaveUp = time.Time{}, 0, false, false
-	c.stageWritesReadyAt = time.Time{}
+	c.stageWritesReadyAt, c.stageRepairCheckedAt = time.Time{}, time.Time{}
 	c.closureFreezeDelay, c.closureFreezeRetryAt, c.closureFreezeCauses = 0, time.Time{}, nil
 	c.closureStableSince = time.Time{}
 	c.recoveryWaitingOn, c.recoveryWaitingSince = "", time.Time{}

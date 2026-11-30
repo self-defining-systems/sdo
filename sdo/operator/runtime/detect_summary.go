@@ -1272,7 +1272,12 @@ func alertSetLine(request *IncidentRequest) string {
 func stageReportLines(reports []*contracts.StageReport) []string {
 	var lines []string
 	for _, report := range reports {
+		repaired := report.GetRecoveryWait().GetExitReason() == contracts.RecoveryWait_EXIT_REASON_REPAIRED
 		for _, mitigation := range report.GetMitigations() {
+			if repaired && mitigation.GetPostApplyDiagnose().GetVerdict().GetResult() == contracts.Verdict_RESULT_NO_MATCH {
+				lines = append(lines, stageRepairedLine(mitigation))
+				continue
+			}
 			if line := stageAttemptLine(mitigation); line != "" {
 				lines = append(lines, line)
 			}
@@ -1281,8 +1286,33 @@ func stageReportLines(reports []*contracts.StageReport) []string {
 	return lines
 }
 
+// stageRepairedLine tells the agent that one playbook the stage applied
+// repaired its cause: its writes settled and its own diagnosis no longer
+// matches, so what still fails is another cause.
+func stageRepairedLine(mitigation *contracts.StageMitigation) string {
+	return strings.TrimSuffix(stageAttemptPrefix(mitigation), ": ") +
+		": repaired its cause (its writes settled and its diagnosis no longer matches); the alerts still failing have another cause"
+}
+
 // stageAttemptLine tells the agent what SDO did with one matched playbook.
 func stageAttemptLine(mitigation *contracts.StageMitigation) string {
+	by := stageAttemptPrefix(mitigation)
+	if mitigation.GetRolloutUnsettledAtDeadline() && mitigation.GetResult() != "rollout_pending_at_handoff" {
+		by = strings.TrimSuffix(by, ": ") + " (rollout still running at handoff): "
+	}
+	switch {
+	case automaticPlanRefused(mitigation):
+		return by + "plan validation refused: " + redactDetectText(mitigation.GetError(), 200)
+	case applicationRefused(mitigation.GetApplyReceipt()):
+		return by + redactDetectText(mitigation.GetError(), 200)
+	case mitigation.GetResult() != "skipped":
+		return by + redactDetectText(mitigation.GetResult(), 40)
+	}
+	return ""
+}
+
+// stageAttemptPrefix names the playbook, the objects it touched and when.
+func stageAttemptPrefix(mitigation *contracts.StageMitigation) string {
 	by := fmt.Sprintf("stage: by sdo (playbook %s)", mitigation.GetPlaybookId())
 	var objects []string
 	for _, ref := range mitigation.GetTouchedObjects() {
@@ -1298,17 +1328,5 @@ func stageAttemptLine(mitigation *contracts.StageMitigation) string {
 		}
 		by += " at " + hms(at.AsTime())
 	}
-	by += ": "
-	if mitigation.GetRolloutUnsettledAtDeadline() && mitigation.GetResult() != "rollout_pending_at_handoff" {
-		by = strings.TrimSuffix(by, ": ") + " (rollout still running at handoff): "
-	}
-	switch {
-	case automaticPlanRefused(mitigation):
-		return by + "plan validation refused: " + redactDetectText(mitigation.GetError(), 200)
-	case applicationRefused(mitigation.GetApplyReceipt()):
-		return by + redactDetectText(mitigation.GetError(), 200)
-	case mitigation.GetResult() != "skipped":
-		return by + redactDetectText(mitigation.GetResult(), 40)
-	}
-	return ""
+	return by + ": "
 }

@@ -243,7 +243,7 @@ func automaticCreditApplications(report *contracts.StageReport, applications []*
 	// An early handoff leaves attribution to the agent's changes below: an alert
 	// set that cleared without one was the program's repair, shown late.
 	exit := report.GetRecoveryWait().GetExitReason()
-	early := len(report.GetHandoffKeys()) > 0 && exit == contracts.RecoveryWait_EXIT_REASON_UNCOVERED
+	early := len(report.GetHandoffKeys()) > 0 && (exit == contracts.RecoveryWait_EXIT_REASON_UNCOVERED || exit == contracts.RecoveryWait_EXIT_REASON_REPAIRED)
 	if recovered.IsZero() || !early && (report.GetHandoffSelected() || exit != contracts.RecoveryWait_EXIT_REASON_CLEARED) {
 		return nil
 	}

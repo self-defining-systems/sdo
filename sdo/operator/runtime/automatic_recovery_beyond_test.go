@@ -178,9 +178,11 @@ func TestPartialProgramFixHandsOffTheConditionItCannotClear(t *testing.T) {
 	}
 }
 
-// What waits its whole bound: a full fix whose alerts clear slowly, a condition
-// that can be a consequence of what was repaired, one that clears by itself,
-// one not observed now, and an application whose map does not say.
+// What waits its whole bound while the playbook's own diagnosis still matches
+// (once it no longer does, TestARepairedPlaybookHandsOffTheRestPromptly): a
+// fix whose alerts clear slowly, a condition that can be a consequence of what
+// was repaired, one that clears by itself, one not observed now, and an
+// application whose map does not say.
 func TestAlertsTheWritesCanStillClearWaitTheBound(t *testing.T) {
 	for name, prepare := range map[string]func(*testing.T, *Controller, *settlingWorld, *storeDown){
 		"request alerts clear slowly": func(*testing.T, *Controller, *settlingWorld, *storeDown) {},
@@ -264,7 +266,7 @@ func TestAlertsTheWritesCanStillClearWaitTheBound(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, world, store, _ := beyondWorld(t, settlingCase{}, settings.AfterPlaybookAgent)
+			c, world, store, _ := beyondWorld(t, settlingCase{blind: true}, settings.AfterPlaybookAgent)
 			prepare(t, c, world, store)
 			bound := autoReport(c).GetRecoveryDeadline().AsTime()
 			for world.clock.Now().Before(bound.Add(-time.Second)) {
@@ -277,9 +279,10 @@ func TestAlertsTheWritesCanStillClearWaitTheBound(t *testing.T) {
 	}
 }
 
-// A program that fixed everything closes alone, however slowly its alerts clear.
+// A program that fixed everything closes alone while its alerts clear within
+// their detectors' clearing horizon (here a 60 s window) after the settle.
 func TestFullProgramFixWithSlowAlertsClosesWithoutTheAgent(t *testing.T) {
-	c, world, _, closed := beyondWorld(t, settlingCase{healAfter: 80 * time.Second}, settings.AfterPlaybookAgent)
+	c, world, _, closed := beyondWorld(t, settlingCase{healAfter: 55 * time.Second}, settings.AfterPlaybookAgent)
 	for i := 0; i < 120 && c.IncidentOpen(); i++ {
 		autoStep(t, c, world.clock, time.Second)
 	}

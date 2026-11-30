@@ -64,7 +64,11 @@ func (c *Controller) automaticRecoveryLocked(now time.Time, report *contracts.St
 	// there is no learned repair to wait for, so the agent starts as its apply
 	// returns, beside the restore's rollout.
 	builtinOnly := applied && report.StabilityDeadline == nil && !learnedPlanBound(report) && agentMayFollowPlaybook(c.config.AfterPlaybook, request.PriorStages)
-	if !failed && !gaveUp && !beyond && !builtinOnly && !page && (applied || refused && report.StabilityDeadline != nil) && observedAt.Before(deadline) && !stageOutOfReachIn(request.PriorStages) {
+	// Nor once the stage did all it can: its writes settled, every applied
+	// playbook's own diagnosis no longer matches, and an alert still fails.
+	repaired := canDispatch && applied && report.StabilityDeadline == nil && agentMayFollowPlaybook(c.config.AfterPlaybook, request.PriorStages) &&
+		c.alertBeyondStageLocked(now, *request, check.repairedStage)
+	if !failed && !gaveUp && !beyond && !builtinOnly && !repaired && !page && (applied || refused && report.StabilityDeadline != nil) && observedAt.Before(deadline) && !stageOutOfReachIn(request.PriorStages) {
 		return
 	}
 	if stabilityOnly && scoped {
@@ -99,6 +103,9 @@ func (c *Controller) automaticRecoveryLocked(now time.Time, report *contracts.St
 			exit = contracts.RecoveryWait_EXIT_REASON_UNCOVERED
 		case builtinOnly:
 			exit = contracts.RecoveryWait_EXIT_REASON_BUILTIN_ONLY
+		case repaired:
+			exit = contracts.RecoveryWait_EXIT_REASON_REPAIRED
+			stampRepairDiagnoses(report, check.repairedRuns)
 		}
 		markAutomaticRecovery(report, observedAt, exit)
 		markUnsettledRollouts(report, check.record, rolloutBlockers)
