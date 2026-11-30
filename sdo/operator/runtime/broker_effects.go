@@ -471,15 +471,7 @@ func (c *Controller) ExecuteClosureEffect(ctx context.Context, effect ClosureEff
 		} else {
 			receipt, processErr = broker.ProcessClosure(actionCtx, closure)
 		}
-		completion := closureCompletion{effectID: effect.Identity, receipt: receipt, err: processErr}
-		if reader, ok := broker.(acceptedHeadBroker); ok && processErr == nil {
-			head, err := reader.AcceptedHead(actionCtx)
-			if err != nil {
-				c.reportBrokerError("read the accepted head after the closure", err)
-			}
-			completion.acceptedHead = head
-		}
-		c.closureResults <- completion
+		c.closureResults <- closureCompletion{effectID: effect.Identity, receipt: receipt, err: processErr}
 	})
 	return nil
 }
@@ -870,6 +862,7 @@ func (c *Controller) ExecuteClosureAcknowledgmentEffect(
 	effect ClosureAcknowledgmentEffect,
 ) error {
 	if c.memoryRefresh != nil {
+		c.followAcceptedHead(ctx)
 		ready, err := c.memoryRefresh(ctx)
 		if err != nil {
 			c.reportBrokerError("memory activation", err)
@@ -1034,32 +1027,54 @@ func (c *Controller) handleClosureCompletion(completion closureCompletion) {
 		}
 		return
 	}
-	c.config.SourceCommit = acceptedCommitAfterClosure(c.config.SourceCommit, completion)
+	c.config.SourceCommit = acceptedCommitAfterClosure(c.config.SourceCommit, completion.receipt)
 	c.emitLifecycleLocked(&contracts.LifecycleEvent{Event: PhaseClosureCommitted, RecordedAt: contractTimestamp(c.clock()), IncidentId: completion.receipt.IncidentID, Worktree: completion.receipt.Worktree, BaseCommit: completion.receipt.BaseCommit, ProposalCommit: completion.receipt.ProposalCommit, OutcomeCommit: completion.receipt.OutcomeCommit, ReflectionCommit: completion.receipt.ReflectionCommit})
 	c.mu.Unlock()
 }
 
-// acceptedCommitAfterClosure is the controller's accepted commit once a closure
-// committed. A receipt names commits as of the incident's checkout: when the
-// accepted branch moved under an open incident (a reinstall with a new export,
-// an engineer's push), the incident's base is no longer accepted, and a
-// controller set back to it can never activate its memory again, so the
-// closure is never acknowledged and holds every later incident. The accepted
-// head the broker reads after committing is the answer; without one, only a
-// commit the closure published moves the accepted commit.
-func acceptedCommitAfterClosure(current string, completion closureCompletion) string {
-	if completion.acceptedHead != "" {
-		return completion.acceptedHead
-	}
-	receipt := completion.receipt
+// acceptedCommitAfterClosure is the controller's accepted memory commit once a
+// closure committed: only a commit the closure published moves it. A frozen
+// receipt names the incident's base, which after the accepted branch moved
+// under the open incident (a reinstall with a new export, an engineer's push)
+// is no longer accepted. The acknowledgment follows the accepted head itself
+// (followAcceptedHead).
+func acceptedCommitAfterClosure(current string, receipt ClosureReceipt) string {
 	if receipt.ReflectionCommit != "" {
 		return receipt.ReflectionCommit
 	}
 	if receipt.OutcomeCommit != "" && receipt.OutcomeCommit != receipt.BaseCommit {
 		return receipt.OutcomeCommit
 	}
-	// A receipt that names its base (frozen memory) published nothing.
 	return current
+}
+
+// followAcceptedHead sets the controller's accepted memory commit to the
+// accepted branch head before memory is activated at it. The memory host
+// builds only the head, and the head moves without the controller: a queued
+// reflection or another publication can commit between a closure's commit and
+// its acknowledgment, and a closure's receipt names commits as of the
+// incident's checkout. Activating at any other commit is refused on every
+// attempt, so the acknowledgment that waits on it would never run and the
+// committed closure would hold every later incident. A failed read leaves the
+// commit as it was; the next attempt reads again.
+func (c *Controller) followAcceptedHead(ctx context.Context) {
+	c.mu.Lock()
+	reader, ok := c.broker.(acceptedHeadBroker)
+	c.mu.Unlock()
+	if !ok {
+		return
+	}
+	head, err := reader.AcceptedHead(ctx)
+	if err != nil {
+		c.reportBrokerError("read the accepted head", err)
+		return
+	}
+	if head == "" {
+		return
+	}
+	c.mu.Lock()
+	c.config.SourceCommit = head
+	c.mu.Unlock()
 }
 
 func (c *Controller) handleAcknowledgmentCompletion(completion acknowledgmentCompletion) {
