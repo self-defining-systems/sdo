@@ -3,6 +3,7 @@ package sim
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -79,12 +80,13 @@ func Check(log Log, cfg Config) []error {
 }
 
 // IncidentsNotified is the on-call check: the people on call hear of every
-// incident the controller opened, and of nothing else.
+// incident the controller opened, and nothing names an incident it did not.
 //
 // Every Opened incident has an incident_opened notification by the end of the
 // log (a restart repeats it with the same ID, so a crash between the durable
-// save and the send loses none); every notification names an incident the log
-// opened, and a notification ID other than incident_opened's is sent once.
+// save and the send loses none); every notification that names an incident
+// names one the log opened (an alert page names the open incident, if any, as
+// context), and a notification ID other than incident_opened's is sent once.
 // A log that holds no notification at all checks nothing (a harness that
 // attached no notifier).
 func IncidentsNotified(log Log) error {
@@ -100,7 +102,7 @@ func IncidentsNotified(log Log) error {
 			}
 		case Notified:
 			notified = true
-			if _, ok := opened[e.Incident]; !ok {
+			if _, ok := opened[e.Incident]; !ok && (e.Incident != "" || strings.HasPrefix(e.Kind, "incident_")) {
 				return violate(PropIncidentsNotified, i, "notification %s (%s) names incident %s, which the log never opened", e.ID, e.Kind, e.Incident)
 			}
 			if e.Kind == "incident_opened" {

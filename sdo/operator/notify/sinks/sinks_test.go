@@ -31,8 +31,8 @@ func sample() notify.Event {
 	at := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	first := at.Add(-20 * time.Second)
 	return notify.Event{
-		Schema: notify.Schema, ID: "n1", Kind: notify.Joined, Status: notify.StatusFiring, IncidentID: "inc-1",
-		Namespace: "app", At: at, DetectedAt: at.Add(-time.Minute), Summary: "alert joined incident inc-1: checkout failing",
+		Schema: notify.Schema, ID: "n1", Kind: notify.Firing, Status: notify.StatusFiring, IncidentID: "inc-1",
+		Namespace: "app", At: at, DetectedAt: at.Add(-time.Minute), Summary: "alert firing (incident inc-1 open): checkout failing",
 		Alerts:       []notify.Alert{{Key: "k", Detector: "d", Rule: "r", Description: "checkout failing", Journey: "checkout", FirstFailureAt: &first}},
 		IncidentPage: "app-sdo/sdo-controller-state",
 	}
@@ -96,7 +96,7 @@ func TestKubeEventsWritesOneEventPerNotification(t *testing.T) {
 		}
 	}
 	closed := sample()
-	closed.ID, closed.Kind, closed.Status, closed.Summary = "n2", notify.Closed, notify.StatusResolved, "incident inc-1 recovered"
+	closed.ID, closed.Kind, closed.Status, closed.Summary = "n2", notify.Closed, notify.StatusInfo, "incident inc-1 recovered"
 	if err := sink.Deliver(context.Background(), closed); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestKubeEventsWritesOneEventPerNotification(t *testing.T) {
 			t.Errorf("event %s: involved=%+v annotations=%v", item.Name, item.InvolvedObject, item.Annotations)
 		}
 	}
-	if reasons["SDOAlertJoined"] != "Warning" || reasons["SDOIncidentClosed"] != "Normal" {
+	if reasons["SDOAlertFiring"] != "Warning" || reasons["SDOIncidentClosed"] != "Normal" {
 		t.Fatalf("reasons and types = %v", reasons)
 	}
 }

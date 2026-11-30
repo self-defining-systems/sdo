@@ -19,10 +19,10 @@ const StateConfigMap = "sdo-controller-state"
 
 // Event reasons, one per notification kind.
 var eventReasons = map[notify.Kind]string{
-	notify.Opened: "SDOIncidentOpened",
-	notify.Joined: "SDOAlertJoined",
-	notify.Paged:  "SDOAlertPaged",
-	notify.Closed: "SDOIncidentClosed",
+	notify.Firing:   "SDOAlertFiring",
+	notify.Resolved: "SDOAlertResolved",
+	notify.Opened:   "SDOIncidentOpened",
+	notify.Closed:   "SDOIncidentClosed",
 }
 
 // KubeEvents writes each notification as a Kubernetes Event on the controller
@@ -38,7 +38,7 @@ func (k KubeEvents) Name() string { return "kubernetes-event" }
 func (k KubeEvents) Deliver(ctx context.Context, event notify.Event) error {
 	digest := sha256.Sum256([]byte(event.ID))
 	kind := corev1.EventTypeWarning
-	if event.Status == notify.StatusResolved {
+	if event.Status != notify.StatusFiring {
 		kind = corev1.EventTypeNormal
 	}
 	message := event.Summary

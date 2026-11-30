@@ -186,8 +186,10 @@ func (c *Controller) RestoredFromState() bool {
 // produced and maintains the incident timeline. It runs after batching
 // decisions so a finding that joined an open incident is classified correctly.
 func (c *Controller) recordFiring(spec sdk.DetectorSpec, now time.Time, findings []sdk.Finding, changes FindingChanges) {
+	pages := c.symptomKeys(findings, changes)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.pageSymptomsLocked(spec.ID, now, findings, changes, pages)
 
 	automaticOwnsRepair := len(changes.Transitions) > 0 && c.pendingStageCapacityLocked() &&
 		playbookWrote(c.awaitingAutomaticRecoveryLocked()) && c.learnedPassAllowedLocked()

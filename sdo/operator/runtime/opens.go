@@ -13,7 +13,6 @@ import (
 	contracts "sdo.dev/operator/contracts/gen/sdodev/contracts/v1alpha1"
 	"sdo.dev/operator/memory"
 	"sdo.dev/operator/memory/appmap"
-	"sdo.dev/operator/notify"
 	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/sdk/requestmetrics"
 	"sdo.dev/operator/sdk/traffic"
@@ -183,7 +182,6 @@ func (c *Controller) joinAlertSet(finding sdk.Finding, now time.Time) bool {
 	if !c.incidentDispatchedAt.IsZero() {
 		c.markLateJoinedLocked(key)
 	}
-	c.notifyLocked(c.alertNotificationLocked(notify.Joined, request, finding, now))
 	c.publishHeldLocked()
 	c.closureStableSince = time.Time{}
 	c.recoverySafetyLost = true
@@ -199,8 +197,9 @@ func (c *Controller) joinAlertSet(finding sdk.Finding, now time.Time) bool {
 // window, or after the responder returned). The controller works one incident
 // at a time, and the open one can stay open as long as its responder works or
 // its own alerts keep failing, so the page cannot wait for the next incident:
-// it is recorded on the open incident (LatePages, alert_paged) when the
-// failure is detected, once per key. It never joins the alert set or
+// it is recorded on the open incident (LatePages, alert_paged lifecycle) when
+// the failure is detected, once per key. The people on call hear of it from
+// its own alert_firing (symptom_pages.go), never from this record. It never joins the alert set or
 // re-prompts a responder; the finding still waits in the batcher and opens the
 // next incident. Kubernetes conditions and clues never page late.
 func (c *Controller) pageLate(finding sdk.Finding, now time.Time) {
@@ -225,7 +224,6 @@ func (c *Controller) pageLate(finding sdk.Finding, now time.Time) {
 		Event: PhaseAlertPaged, EventId: lifecycleEventID(request.IncidentID, PhaseAlertPaged, key),
 		RecordedAt: contractTimestamp(now), IncidentId: request.IncidentID, FindingKeys: []string{key},
 	})
-	c.notifyLocked(c.alertNotificationLocked(notify.Paged, request, finding, now))
 }
 
 // captureJoinedAlerts stores the open state alerts joined the incident in, or

@@ -179,7 +179,7 @@ func TestDetectionKeepsRunning(t *testing.T) {
 
 func TestCheckReportsEveryViolation(t *testing.T) {
 	log := sim.Log{sim.Activated{At: at(0), Detectors: []sim.DetectorDecl{{ID: "d", Interval: time.Second}}}, sim.Opened{At: at(1), Incident: "i"},
-		sim.Notified{At: at(2), ID: "n", Incident: "other", Kind: "alert_joined"}, sim.RunEnded{At: at(100)}}
+		sim.Notified{At: at(2), ID: "n", Incident: "other", Kind: "alert_firing"}, sim.RunEnded{At: at(100)}}
 	if got := sim.Check(log, sim.Config{GapFactor: 2, Settle: time.Second}); len(got) != 3 {
 		t.Fatalf("want a violation of each property, got %v", got)
 	}
@@ -307,10 +307,11 @@ func TestIncidentsNotified(t *testing.T) {
 		ok   bool
 	}{
 		{"no notifier attached", sim.Log{opened}, true},
-		{"opened, joined, closed", sim.Log{opened, note(1, "o", "incident_opened"), note(2, "j", "alert_joined"), note(3, "c", "incident_closed")}, true},
+		{"opened, firing, closed", sim.Log{opened, note(1, "o", "incident_opened"), note(2, "j", "alert_firing"), note(3, "c", "incident_closed")}, true},
+		{"a page outside any incident", sim.Log{sim.Notified{At: at(1), ID: "f", Kind: "alert_firing"}}, true},
 		{"restart repeats the opening", sim.Log{opened, note(1, "o", "incident_opened"), note(5, "o", "incident_opened")}, true},
 		{"opening never left", sim.Log{opened, sim.Opened{At: at(2), Incident: "k"}, note(3, "o", "incident_opened")}, false},
-		{"join sent twice", sim.Log{opened, note(1, "o", "incident_opened"), note(2, "j", "alert_joined"), note(3, "j", "alert_joined")}, false},
+		{"page sent twice", sim.Log{opened, note(1, "o", "incident_opened"), note(2, "j", "alert_firing"), note(3, "j", "alert_firing")}, false},
 		{"unknown incident", sim.Log{note(1, "o", "incident_opened")}, false},
 	} {
 		err := sim.IncidentsNotified(c.log)
