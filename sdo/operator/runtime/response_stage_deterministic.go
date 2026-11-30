@@ -138,15 +138,7 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 	if stage.NewLoop == nil {
 		return report, nil
 	}
-	// The budget covers everything up to the write. A write that began finishes.
-	applyCtx, diagnoseCtx := ctx, ctx
-	if page {
-		var cancel, cancelDiagnose context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, pageScanBudget)
-		defer cancel()
-		diagnoseCtx, cancelDiagnose = context.WithTimeout(ctx, pageDiagnoseBudget)
-		defer cancelDiagnose()
-	}
+	applyCtx := ctx
 	loop := stage.NewLoop(state.Request)
 	if loop == nil {
 		return report, nil
@@ -243,8 +235,8 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 		state.Coverage = nil
 	}
 	// opening is the view the opening diagnosis ran on. The first turn plans on
-	// it while it is fresh (see stageOpeningView); empty on a later pass, a
-	// page or a resumed stage.
+	// it while it is fresh (see stageOpeningView); empty on a later pass or a
+	// resumed stage.
 	var opening openingView
 	if state.Coverage == nil {
 		var runs []ProgramRun
@@ -272,14 +264,11 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 				return report, err
 			}
 			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, loop.acceptedRepository(), state.Request.SourceCommit)
-		} else if page {
-			runs = loop.scanPage(diagnoseCtx)
-			if !pageMatch(runs) {
-				report.Diagnoses = stageDiagnoses(runs)
-				stage.armRecovery(state, loop, report, progress)
-				return report, save(true)
-			}
-			fillProgramRevisionsWith(loop.gitRead(), ctx, runs, loop.acceptedRepository(), state.Request.SourceCommit)
+		} else if page && !loop.hasLearnedPlaybooks() {
+			// A page with no learned playbook has nothing to diagnose: its
+			// responder starts at once.
+			stage.armRecovery(state, loop, report, progress)
+			return report, save(true)
 		} else {
 			// The opening read of playbook detectors and the opening diagnosis
 			// share one diagnosis deadline, so the responder's dispatch slips by
@@ -466,11 +455,11 @@ func (stage *DeterministicResponseStage) Run(ctx context.Context, state *Inciden
 				turnView = fresh
 			}
 			view := turnView
-			before := program.RunDiagnose(diagnoseCtx, diagnoser, view, bindings, loop.deadline())
+			before := program.RunDiagnose(ctx, diagnoser, view, bindings, loop.deadline())
 			// An Unknown verdict is a read that did not answer (a memory host
 			// restart, a cancelled stream), not a diagnosis: ask again before
 			// giving the playbook up, and keep the reason either way.
-			for try := 1; !page && before.Result == program.Unknown && try < stageDiagnoseTries; try++ {
+			for try := 1; before.Result == program.Unknown && try < stageDiagnoseTries; try++ {
 				if err := stage.diagnoseBackoff(ctx); err != nil {
 					// Plans already made are this turn's writes: they are applied below.
 					stopErr = err

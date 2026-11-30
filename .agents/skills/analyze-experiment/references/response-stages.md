@@ -17,8 +17,13 @@ program execution or a controller restart.
 ## Stage reports
 
 `ControllerConfig.code_path.overrides.response_stages` defaults to `deterministic,agent`; `agent`
-alone is the baseline. A page that opened the incident (`page` set, no `opening_keys`) starts the
-responder directly, even during startup. Read `responder_dispatched` for the
+alone is the baseline. A page that opened the incident (`page` set, no `opening_keys`) runs the
+same deterministic stage as an alert-opened incident (bound by the clues active at page time and a
+scan of playbooks that bind without a finding; every Match applies), then starts the responder at
+once; during startup, or when `response.after_playbook` is not `agent`, it starts the responder
+directly. Builds before this change gave a page one scan of 1 s that wrote only for a single Match
+with every other answer NoMatch: a slow (exec-based) Diagnose there reads `unknown` with
+`context deadline exceeded` and `retrieval: role_less_scan` in `prior_stages`, and nothing applied. Read `responder_dispatched` for the
 dispatch and an unverified (failed) closure at the verification bound for a page without proof.
 A page-only alert set uses the responder's explicit verification of the reported
 operation and controller settlement evidence. Joined alerts use detector proof.

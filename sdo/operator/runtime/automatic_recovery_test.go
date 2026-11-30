@@ -384,13 +384,18 @@ func TestAutomaticDeadlineHandsOffAfterSlowOrUnavailableObservation(t *testing.T
 	}
 }
 
-func TestAutomaticStageLeavesAPageOpenedIncidentForTheResponder(t *testing.T) {
+// A page-opened incident's clues bind its stage like an alert-opened one's
+// findings: the matching playbook applies once.
+func TestAutomaticStageBindsAPageOpenedIncidentToItsClues(t *testing.T) {
 	world := newSettlingWorld(settlingCase{})
 	stage, state := settlingStageOn(t, settlingCase{}, world)
 	state.Request.Page = "Investigate an externally reported symptom"
+	if !pageOpened(&state.Request) {
+		t.Fatal("the request is not page-opened")
+	}
 	report, err := stage.Run(t.Context(), state)
-	if err != nil || playbookWrote(report) || world.restarts.Load() != 0 {
-		t.Fatalf("automatic stage acted on page clues: report=%v err=%v", report, err)
+	if err != nil || !playbookWrote(report) || world.restarts.Load() != 1 {
+		t.Fatalf("automatic stage did not repair from the page's clues: report=%v err=%v", report, err)
 	}
 }
 

@@ -1286,29 +1286,6 @@ func (r onlyPrograms) Mitigator(id string) (program.Mitigator, bool) {
 	return r.ProgramRegistry.Mitigator(id)
 }
 
-// scanPage diagnoses every learned playbook whose parameters bind without a
-// finding. It only reads.
-func (l *ResponderLoop) scanPage(ctx context.Context) []ProgramRun {
-	ctx, closeMemory := withMemoryScope(ctx)
-	defer closeMemory()
-	l.operationMu.Lock()
-	defer l.operationMu.Unlock()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !l.hasLearnedPlaybooks() {
-		return nil
-	}
-	view, err := l.snapshotView(ctx)
-	if err != nil {
-		return nil
-	}
-	runs := SelectKeyedProgramCandidates(ctx, l.Programs, view, nil, l.deadline(), KeyedMatching{Scan: true, Credits: l.Credits})
-	l.stampProgramRuns(runs)
-	l.lastDiagnosisView = view
-	l.runs = append(l.runs, runs...)
-	return runs
-}
-
 // selectCandidates diagnoses the candidates for findings. stage is the
 // automatic stage, which ranks a playbook's credited pairs before its
 // finding-bound bindings and keeps one Match per credited playbook.
@@ -1320,7 +1297,10 @@ func (l *ResponderLoop) selectCandidates(ctx context.Context, view program.ReadV
 // view: its credits and the suspects the findings and view point at.
 func (l *ResponderLoop) keyedMatching(view program.ReadView, findings []sdk.Finding, stage bool) KeyedMatching {
 	set := buildSuspectSet(detectInput{Request: l.Request, View: view, Findings: findings})
-	return KeyedMatching{Credits: l.Credits, OpeningKeys: l.Request.OpeningKeys, Stage: stage, Restore: set.restoreCandidates(), Suspect: set.suspects(view)}
+	// A page names no alert to bind against, so its stage also asks every
+	// playbook whose parameters bind without a finding.
+	return KeyedMatching{Credits: l.Credits, OpeningKeys: l.Request.OpeningKeys, Stage: stage, Restore: set.restoreCandidates(), Suspect: set.suspects(view),
+		Scan: stage && pageOpened(&l.Request)}
 }
 
 func (l *ResponderLoop) diagnose(ctx context.Context, findings []sdk.Finding, stage bool) []ProgramRun {
