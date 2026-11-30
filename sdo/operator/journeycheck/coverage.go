@@ -18,6 +18,14 @@ const (
 	// only their own fixtures, so a fault confined to users' records (one
 	// lost, read-only, renamed or rewritten) is invisible.
 	GapRealData = appmap.ItemRealData
+	// GapUserContent: the journey's probes write generated values but never
+	// text the size and shape users write, so a length cap, a constraint or a
+	// rewrite of identifiers or non-ASCII text is invisible.
+	GapUserContent = appmap.ItemUserContent
+	// GapDelayedRead: the journey's probes write but never read the write
+	// again later, so a record rewritten or lost seconds after the write
+	// answered is invisible.
+	GapDelayedRead = appmap.ItemDelayedRead
 )
 
 // gapRule says what a journey's probes lack ("" when nothing): ops are the
@@ -27,7 +35,48 @@ type gapRule struct {
 	judge func(m appmap.Map, ops []appmap.Operation, covered []traffic.ScenarioCoverage) string
 }
 
-var gapRules = []gapRule{{GapRealData, realDataGap}}
+var gapRules = []gapRule{{GapRealData, realDataGap}, {GapUserContent, userContentGap}, {GapDelayedRead, delayedReadGap}}
+
+// generatedWrites lists the write steps of the covered scenarios that send
+// generated values.
+func generatedWrites(covered []traffic.ScenarioCoverage) []string {
+	var out []string
+	for _, c := range covered {
+		for _, step := range c.GeneratedWrites {
+			out = append(out, c.Scenario+"/"+step)
+		}
+	}
+	return out
+}
+
+// userContentGap requires, of a journey whose probes write generated values,
+// one write that sends a traffic.Text value.
+func userContentGap(_ appmap.Map, _ []appmap.Operation, covered []traffic.ScenarioCoverage) string {
+	writes := generatedWrites(covered)
+	if len(writes) == 0 {
+		return ""
+	}
+	for _, c := range covered {
+		if len(c.TextWrites) > 0 {
+			return ""
+		}
+	}
+	return fmt.Sprintf("its writes (%s) send no text the size and shape users write: draw a free-text field (a title, description, comment) with traffic.Text(prefix, max), max the field's limit in the application's source or schema, and check the read back against the sent {param}, not the write's answer", strings.Join(writes, ", "))
+}
+
+// delayedReadGap requires, of a journey whose probes write generated values,
+// one read of the write again after a delay.
+func delayedReadGap(_ appmap.Map, _ []appmap.Operation, covered []traffic.ScenarioCoverage) string {
+	if len(generatedWrites(covered)) == 0 {
+		return ""
+	}
+	for _, c := range covered {
+		if len(c.LaterReads) > 0 {
+			return ""
+		}
+	}
+	return "its probes read their writes back only at once: before cleanup, read one again with traffic.Later(read, a few seconds) and the same checks, so a record rewritten or lost after the write answered fails"
+}
 
 // realDataGap requires, of a journey whose path lists a component that holds
 // data, one probe step that reads a record users made.

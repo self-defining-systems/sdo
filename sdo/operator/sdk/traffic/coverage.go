@@ -11,6 +11,13 @@ type ScenarioCoverage struct {
 	// (one record lost, read-only, renamed or rewritten) never touches the
 	// probe's fixtures, so only such a read sees it.
 	UsersRecordReads []string `json:"users_record_reads,omitempty"`
+	// GeneratedWrites are the write steps that send generated values (query,
+	// form or JSON parameters); TextWrites those of them that send a Text
+	// value, the size and shape users write.
+	GeneratedWrites []string `json:"generated_writes,omitempty"`
+	TextWrites      []string `json:"text_writes,omitempty"`
+	// LaterReads are the steps that read again after a delay (Later).
+	LaterReads []string `json:"later_reads,omitempty"`
 }
 
 // Coverage reports the scenario's ScenarioCoverage.
@@ -18,8 +25,20 @@ func (s Scenario) Coverage() ScenarioCoverage {
 	coverage := ScenarioCoverage{Scenario: s.ID}
 	written := s.writtenKeys()
 	for _, step := range s.Steps {
+		if _, ok := step.Endpoint.(*LaterEndpoint); ok {
+			coverage.LaterReads = append(coverage.LaterReads, step.Name)
+		}
 		endpoint, ok := declaredHTTP(step.Endpoint)
-		if !ok || (Request{Method: endpoint.Method, readOnly: endpoint.readOnly}).writes() || !endpoint.ChecksContent() {
+		if ok && (Request{Method: endpoint.Method, readOnly: endpoint.readOnly}).writes() {
+			if len(endpoint.Query)+len(endpoint.Form)+len(endpoint.JSONParams) > 0 {
+				coverage.GeneratedWrites = append(coverage.GeneratedWrites, step.Name)
+			}
+			if usesText(endpoint.Query, endpoint.Form, endpoint.JSONParams) {
+				coverage.TextWrites = append(coverage.TextWrites, step.Name)
+			}
+			continue
+		}
+		if !ok || !endpoint.ChecksContent() {
 			continue
 		}
 		for _, sample := range endpoint.samples {

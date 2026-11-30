@@ -107,6 +107,28 @@ type KnownBroken struct {
 }
     KnownBroken is why a scenario fails at baseline and how.
 
+type LaterEndpoint struct {
+	Endpoint Endpoint
+	After    time.Duration
+}
+    LaterEndpoint is a read sent again once a delay passed. See Later.
+
+func Later(endpoint Endpoint, after time.Duration) *LaterEndpoint
+    Later wraps a read of what an earlier step wrote, to be sent once after
+    waits (bounded by the iteration's deadline): users read their records again
+    later, and an application that rewrites, truncates or loses a record seconds
+    after the write answered (a hook, a background job, a delayed policy)
+    passes an immediate read back but fails this one. Use the same checks as the
+    immediate read. Only a GET or HEAD may be wrapped. The wait is not part of
+    the sample's latency; it lengthens the iteration, so keep it to seconds and
+    under the workload's iterationTimeout.
+
+func (l *LaterEndpoint) Build(ctx context.Context, rng *rand.Rand, state State) (Request, error)
+    Build builds the wrapped read and refuses anything but GET or HEAD.
+
+func (l *LaterEndpoint) Check(response Response, state State) Verdict
+    Check is the wrapped read's check.
+
 type Link struct {
 	From     string           `json:"from"`
 	To       string           `json:"to"`
@@ -205,31 +227,4 @@ func JudgeLink(window Window, observed LinkObservations) (LinkJudgement, bool)
 func JudgeLinkIn(setting LinkSetting, observed LinkObservations) (LinkJudgement, bool)
     JudgeLinkIn judges dials with an explicit setting, so the same rules judge a
     link-probe workload's dials and a vantage probe's dials from a client Pod.
-
-type LinkObservations struct {
-	Link    Link         `json:"link"`
-	Samples []LinkSample `json:"samples"`
-	// Qualified reports whether a dial of this link has ever succeeded. A
-	// link that never did may simply not admit the prober, so it is not a
-	// health signal; only a link that worked and stopped is.
-	Qualified bool `json:"qualified"`
-	// BaselineLatency is the median latency of the link's first
-	// LinkBaselineSamples successful dials, recorded once by the prober. Zero
-	// means no baseline yet, and latency is then not judged.
-	BaselineLatency time.Duration `json:"baselineLatencyNs,omitempty"`
-	// BaselineSpread is the median absolute deviation of those same dials
-	// from BaselineLatency.
-	BaselineSpread time.Duration `json:"baselineSpreadNs,omitempty"`
-	// Vantage is where the dials were made from; empty means the prober.
-	Vantage LinkVantage `json:"vantage,omitempty"`
-	// ClientPod names the client Pod a client-vantage series was dialed from.
-	ClientPod string `json:"clientPod,omitempty"`
-}
-    LinkObservations are one link's recent samples, oldest first.
-
-func (o LinkObservations) EffectiveVantage() LinkVantage
-    EffectiveVantage is the observation's vantage, the prober by default.
-
-type LinkProtocol string
-    LinkProtocol is how an edge is probed.
 ```

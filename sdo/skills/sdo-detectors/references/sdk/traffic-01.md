@@ -113,6 +113,8 @@ type HeldFailure struct{ ... }
     func HeldFailures(spec sdk.DetectorSpec, ctx sdk.DetectionContext, workload string) []HeldFailure
 type IdentityPendingError struct{ ... }
 type KnownBroken struct{ ... }
+type LaterEndpoint struct{ ... }
+    func Later(endpoint Endpoint, after time.Duration) *LaterEndpoint
 type Link struct{ ... }
 type LinkCondition string
     const LinkUnreachable LinkCondition = "unreachable" ...
@@ -142,6 +144,7 @@ type Param interface{ ... }
     func FromSeed(count int, render func(index int) string) Param
     func IntBetween(low int, high int) Param
     func OneOf(values ...string) Param
+    func Text(prefix string, max int) Param
     func Unique(prefix string) Param
 type Params map[string]Param
 type Passwords interface{ ... }

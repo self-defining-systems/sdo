@@ -86,3 +86,45 @@ func TestAPlanReportsEveryScenarioCoverage(t *testing.T) {
 		t.Fatalf("coverage = %+v", r.Coverage)
 	}
 }
+
+// contentFixture is one journey whose write probe sends a generated short name
+// and reads it back at once.
+func contentFixture() ([]appmap.GivenJourney, appmap.Map, Report) {
+	given := []appmap.GivenJourney{{ID: "notes", What: "write notes"}}
+	m := appmap.Map{
+		Components: []appmap.Component{{Name: "web"}},
+		Operations: []appmap.Operation{{ID: "create-note", Journey: "notes", Writes: true, Path: []string{"web"}}},
+		Probes:     []appmap.Probe{{Scenario: "s-note", Kind: appmap.KindWriteRead, Operations: []string{"create-note"}}},
+	}
+	r := Report{Cap: 3,
+		Results:   []Result{{ItemPasses, "s-note", Green, ""}},
+		Schedules: []Schedule{{Scenario: "s-note", Workloads: []string{"probe-write"}, Requests: 3, Cost: 0.1, Every: 30, Typical: 20, Worst: 40}},
+		Coverage:  []traffic.ScenarioCoverage{{Scenario: "s-note", GeneratedWrites: []string{"create"}}},
+	}
+	return given, m, r
+}
+
+// A journey that writes generated values but never text the size and shape
+// users write, or never reads its write again later, has those coverage gaps;
+// Text and Later close them.
+func TestAWriteJourneyWithoutUserTextOrALaterReadIsACoverageGap(t *testing.T) {
+	given, m, r := contentFixture()
+	r.AddChecklist(given, m)
+	j := r.Journeys[0]
+	if j.Status != JourneyCoverageGap || len(j.Gaps) != 2 || !strings.HasPrefix(j.Gaps[0], GapUserContent) || !strings.Contains(j.Gaps[0], "traffic.Text") ||
+		!strings.HasPrefix(j.Gaps[1], GapDelayedRead) || !strings.Contains(j.Gaps[1], "traffic.Later") {
+		t.Fatalf("notes = %+v", j)
+	}
+	given, m, r = contentFixture()
+	r.Coverage[0].TextWrites, r.Coverage[0].LaterReads = []string{"create"}, []string{"read-later"}
+	r.AddChecklist(given, m)
+	if j := r.Journeys[0]; j.Status != JourneyPassed {
+		t.Fatalf("Text and Later cover the journey: %+v", j)
+	}
+	given, m, r = contentFixture()
+	r.Coverage[0].GeneratedWrites = nil
+	r.AddChecklist(given, m)
+	if j := r.Journeys[0]; j.Status != JourneyPassed {
+		t.Fatalf("a journey that writes nothing generated has no content gap: %+v", j)
+	}
+}

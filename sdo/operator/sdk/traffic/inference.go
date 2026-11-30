@@ -95,6 +95,9 @@ func declaredHTTP(endpoint Endpoint) (*HTTPEndpoint, bool) {
 	if eventual, ok := endpoint.(*EventualEndpoint); ok {
 		endpoint = eventual.Endpoint
 	}
+	if later, ok := endpoint.(*LaterEndpoint); ok {
+		endpoint = later.Endpoint
+	}
 	if declared, ok := endpoint.(interface{ declaration() *HTTPEndpoint }); ok && declared.declaration() != nil {
 		return declared.declaration(), true
 	}

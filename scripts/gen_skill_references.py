@@ -404,7 +404,7 @@ def render_onboarding_card() -> str:
             r"|const (?:StateNow|DateLayout|UniqueWidth)\b)"
         ),
         "Custom checks and SSH": (
-            r"(?:type (?:Endpoint|Request|Response|Verdict)\b|func (?:Fail|NotYet|Pass|Eventually)\("
+            r"(?:type (?:Endpoint|Request|Response|Verdict)\b|func (?:Fail|NotYet|Pass|Eventually|Later)\("
             r"|const MethodExec\b)"
         ),
     }
