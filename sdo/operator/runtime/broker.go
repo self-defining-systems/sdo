@@ -53,7 +53,16 @@ type workspaceCompletion struct {
 type closureCompletion struct {
 	effectID string
 	receipt  ClosureReceipt
-	err      error
+	// acceptedHead is the accepted branch tip read after the broker committed
+	// the closure; empty when the broker cannot say.
+	acceptedHead string
+	err          error
+}
+
+// acceptedHeadBroker reads the tip of the accepted branch: the one commit the
+// controller's memory can be activated at.
+type acceptedHeadBroker interface {
+	AcceptedHead(context.Context) (string, error)
 }
 
 type acknowledgmentCompletion struct {

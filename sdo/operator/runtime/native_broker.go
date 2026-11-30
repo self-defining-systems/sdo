@@ -732,6 +732,15 @@ func (n NativeIncidentBroker) QueuedReflectionRolloutPending(incidentID string) 
 // a queued incident's reflection: the accepted HEAD once the reflection
 // committed (it contains the reflection and anything accepted after it, such as
 // another incident's outcome), or "" when reflection published nothing.
+// AcceptedHead is the accepted branch tip, which a closure's receipt can trail
+// when the branch moved under an open incident.
+func (n NativeIncidentBroker) AcceptedHead(ctx context.Context) (string, error) {
+	if n.Repository == nil {
+		return "", errors.New("native broker requires a repository")
+	}
+	return n.Repository.AcceptedHead(ctx)
+}
+
 func (n NativeIncidentBroker) QueuedReflectionServingCommit(ctx context.Context, incidentID string) (string, error) {
 	ledger, err := n.readLedger(incidentID)
 	if err != nil || ledger.GetReflectionCommit() == "" {

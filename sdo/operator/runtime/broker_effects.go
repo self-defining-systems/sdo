@@ -471,7 +471,15 @@ func (c *Controller) ExecuteClosureEffect(ctx context.Context, effect ClosureEff
 		} else {
 			receipt, processErr = broker.ProcessClosure(actionCtx, closure)
 		}
-		c.closureResults <- closureCompletion{effectID: effect.Identity, receipt: receipt, err: processErr}
+		completion := closureCompletion{effectID: effect.Identity, receipt: receipt, err: processErr}
+		if reader, ok := broker.(acceptedHeadBroker); ok && processErr == nil {
+			head, err := reader.AcceptedHead(actionCtx)
+			if err != nil {
+				c.reportBrokerError("read the accepted head after the closure", err)
+			}
+			completion.acceptedHead = head
+		}
+		c.closureResults <- completion
 	})
 	return nil
 }
@@ -1026,12 +1034,32 @@ func (c *Controller) handleClosureCompletion(completion closureCompletion) {
 		}
 		return
 	}
-	c.config.SourceCommit = completion.receipt.OutcomeCommit
-	if completion.receipt.ReflectionCommit != "" {
-		c.config.SourceCommit = completion.receipt.ReflectionCommit
-	}
+	c.config.SourceCommit = acceptedCommitAfterClosure(c.config.SourceCommit, completion)
 	c.emitLifecycleLocked(&contracts.LifecycleEvent{Event: PhaseClosureCommitted, RecordedAt: contractTimestamp(c.clock()), IncidentId: completion.receipt.IncidentID, Worktree: completion.receipt.Worktree, BaseCommit: completion.receipt.BaseCommit, ProposalCommit: completion.receipt.ProposalCommit, OutcomeCommit: completion.receipt.OutcomeCommit, ReflectionCommit: completion.receipt.ReflectionCommit})
 	c.mu.Unlock()
+}
+
+// acceptedCommitAfterClosure is the controller's accepted commit once a closure
+// committed. A receipt names commits as of the incident's checkout: when the
+// accepted branch moved under an open incident (a reinstall with a new export,
+// an engineer's push), the incident's base is no longer accepted, and a
+// controller set back to it can never activate its memory again, so the
+// closure is never acknowledged and holds every later incident. The accepted
+// head the broker reads after committing is the answer; without one, only a
+// commit the closure published moves the accepted commit.
+func acceptedCommitAfterClosure(current string, completion closureCompletion) string {
+	if completion.acceptedHead != "" {
+		return completion.acceptedHead
+	}
+	receipt := completion.receipt
+	if receipt.ReflectionCommit != "" {
+		return receipt.ReflectionCommit
+	}
+	if receipt.OutcomeCommit != "" && receipt.OutcomeCommit != receipt.BaseCommit {
+		return receipt.OutcomeCommit
+	}
+	// A receipt that names its base (frozen memory) published nothing.
+	return current
 }
 
 func (c *Controller) handleAcknowledgmentCompletion(completion acknowledgmentCompletion) {
