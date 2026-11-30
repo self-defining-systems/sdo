@@ -54,7 +54,9 @@ func SoakWorkloads(workloads []traffic.Workload, report Report) []traffic.Worklo
 }
 
 // Soaked judges the windows a prober recorded over a healthy run: a scenario
-// with a failed sample, or that never qualified, is red.
+// with a failed sample, or that never qualified, is red. A sample that waited
+// for SDO's own setup (awaitsSetup) is not judged; a scenario with only
+// such samples is skipped, never red.
 func Soaked(windows map[string]traffic.Window) []Result {
 	var out []Result
 	limiter := rateLimitedProbe(windows)
@@ -68,7 +70,13 @@ func Soaked(windows map[string]traffic.Window) []Result {
 			if window.Workload.LatencyBoundAuthored(id) {
 				budget = window.Workload.ScenarioSLO(id).MaxLatency.Duration()
 			}
-			samples := slices.Concat(o.Samples, o.Confirming)
+			scheduled, waited := ran(o.Samples)
+			confirming, _ := ran(o.Confirming)
+			samples := slices.Concat(scheduled, confirming)
+			if len(samples) == 0 && waited != nil {
+				out = append(out, Result{ItemSoak, name + "/" + id, Skipped, "never ran: SDO was still provisioning its probe user (" + waited.Error + "), so nothing was sent; SDO's setup, not the probe's to fix"})
+				continue
+			}
 			for _, s := range samples {
 				switch {
 				case s.Outcome != traffic.OutcomeOK && s.Status == http.StatusTooManyRequests:
@@ -89,8 +97,8 @@ func Soaked(windows map[string]traffic.Window) []Result {
 				}
 				failed++
 			}
-			r := Result{ItemSoak, name + "/" + id, Green, fmt.Sprintf("%d samples, none failed", len(o.Samples))}
-			first, last, listed := markedSpan(o.Samples)
+			r := Result{ItemSoak, name + "/" + id, Green, fmt.Sprintf("%d samples, none failed", len(scheduled))}
+			first, last, listed := markedSpan(scheduled)
 			switch {
 			case len(limited) > 0:
 				r.Status, r.Detail = Red, fmt.Sprintf("%d of %d samples failed while healthy: %s; %s", failed, len(samples), describe(limited[len(limited)-1]), rateLimitAdvice(window.Workload, id))
@@ -108,6 +116,23 @@ func Soaked(windows map[string]traffic.Window) []Result {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Subject < out[j].Subject })
 	return out
+}
+
+// ran is the samples that ran, without those that waited for SDO's own setup
+// (awaitsSetup), and the latest of those that waited, nil when none.
+func ran(samples []traffic.Sample) ([]traffic.Sample, *traffic.Sample) {
+	var out []traffic.Sample
+	var waited *traffic.Sample
+	for i, s := range samples {
+		if awaitsSetup(s) {
+			if waited == nil || !s.At.Before(waited.At) {
+				waited = &samples[i]
+			}
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, waited
 }
 
 // rateLimitedProbe names the latest probe request the application refused
@@ -196,7 +221,8 @@ func SoakSettled(windows map[string]traffic.Window) bool {
 	samples := map[string]int{}
 	for name, window := range windows {
 		for _, o := range window.Scenarios {
-			samples[name+"/"+o.Scenario.ID] = len(o.Samples)
+			scheduled, _ := ran(o.Samples)
+			samples[name+"/"+o.Scenario.ID] = len(scheduled)
 		}
 	}
 	results := Soaked(windows)
@@ -207,3 +233,8 @@ func SoakSettled(windows map[string]traffic.Window) bool {
 	}
 	return len(results) > 0
 }
+
+// awaitsSetup reports whether the iteration could not run because SDO's own
+// setup (a probe user still being provisioned) was not ready: nothing was
+// sent, so it is evidence neither against the probe nor the application.
+func awaitsSetup(s traffic.Sample) bool { return s.IdentityWait > 0 }

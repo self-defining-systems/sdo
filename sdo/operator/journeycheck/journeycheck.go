@@ -421,6 +421,9 @@ func (j *judge) singlePass(ctx context.Context) (Result, []string) {
 	var log []string
 	e.UseStepLog(func(entry traffic.StepLog) { log = append(log, entry.String()) })
 	sample := j.iterate(ctx, e)
+	if pending, ok := awaitingSetup(ItemSinglePass, j.scenario.ID, sample); ok {
+		return pending, log
+	}
 	if sample.Outcome == traffic.OutcomeOK {
 		result.Status = Green
 		result.Detail = fmt.Sprintf("%s, %d requests%s", sample.Latency.Round(time.Millisecond), sample.Requests, pauses(sample))
@@ -446,6 +449,9 @@ func (j *judge) run(ctx context.Context) []Result {
 	requests, cleanup := 0, ""
 	for round := range 3 {
 		s := j.iterate(ctx, e)
+		if pending, ok := awaitingSetup(ItemPasses, id, s); ok {
+			return []Result{pending}
+		}
 		if s.Outcome != traffic.OutcomeOK {
 			return []Result{one(ItemPasses, Red, fmt.Sprintf("run %d on the healthy application: %s", round+1, describe(s)))}
 		}
@@ -507,6 +513,9 @@ func (j *judge) concurrent(ctx context.Context) Result {
 	}
 	running.Wait()
 	for _, s := range samples {
+		if pending, ok := awaitingSetup(ItemConcurrent, j.scenario.ID, s); ok {
+			return pending
+		}
 		if s.Outcome != traffic.OutcomeOK {
 			return Result{ItemConcurrent, j.scenario.ID, Red, "fails while a second prober runs it (shared object, constant name or exact list): " + describe(s)}
 		}
@@ -529,7 +538,11 @@ func (j *judge) altered(ctx context.Context, requests int, slowest time.Duration
 	// Two clean runs: the second gives every "earlier answer" to replay.
 	for range 2 {
 		a.start(-1, "")
-		if s := j.iterate(ctx, e); s.Outcome != traffic.OutcomeOK {
+		s := j.iterate(ctx, e)
+		if pending, ok := awaitingSetup(ItemAltered, id, s); ok {
+			return pending
+		}
+		if s.Outcome != traffic.OutcomeOK {
 			return Result{ItemAltered, id, Red, "a clean run failed: " + describe(s)}
 		}
 	}
@@ -645,6 +658,16 @@ func contains(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// awaitingSetup is the skipped result of an item whose run could not start
+// because SDO's own setup (awaitsSetup) was still not ready after
+// iterate's wait: nothing was sent, so it is no finding against the probe.
+func awaitingSetup(item, scenario string, s traffic.Sample) (Result, bool) {
+	if !awaitsSetup(s) {
+		return Result{}, false
+	}
+	return Result{item, scenario, Skipped, fmt.Sprintf("not run: SDO was still provisioning its probe user after %s (%s), so nothing was sent; SDO's setup, not the probe's to fix", maxIdentityWait, s.Error)}, true
 }
 
 func describe(s traffic.Sample) string {

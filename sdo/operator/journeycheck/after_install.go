@@ -97,8 +97,28 @@ func NewInstalledSoak(began time.Time, duration time.Duration) *InstalledSoak {
 	return &InstalledSoak{began: began, duration: duration, windows: map[string]*soakedWorkload{}}
 }
 
-// Until is when the soak ends.
-func (s *InstalledSoak) Until() time.Time { return s.began.Add(s.duration) }
+// soakIdentityWait bounds how far past its duration the soak waits for SDO's
+// probe users: past it, a scenario that never ran is reported skipped.
+const soakIdentityWait = 10 * time.Minute
+
+// Until is when the soak ends: duration after the last sample that waited for
+// SDO's own setup (awaitsSetup), so every scenario soaks its full
+// duration once its probe user is provisioned, but at most soakIdentityWait
+// past duration after began.
+func (s *InstalledSoak) Until() time.Time {
+	ready := s.began
+	for _, w := range s.windows {
+		for _, scenario := range w.scenarios {
+			if _, waited := ran(scenario.samples); waited != nil && waited.At.After(ready) {
+				ready = waited.At
+			}
+		}
+	}
+	if bound := s.began.Add(soakIdentityWait); ready.After(bound) {
+		ready = bound
+	}
+	return ready.Add(s.duration)
+}
 
 // Due reports whether the soak's time is up at now.
 func (s *InstalledSoak) Due(now time.Time) bool { return !now.Before(s.Until()) }
