@@ -284,7 +284,8 @@ func planOnState(m program.Mitigator, c CorpusCase) (unverified string, err erro
 }
 
 // CheckPlansOnIncident runs CheckPlanValid on the incident's own captured open state: the controller's
-// open@* snapshots in dir, with their recorded reads. The closing turn's check has them before Go writes any
+// open@* snapshots in dir, with their recorded reads. It also refuses a program whose Diagnose matches there on a
+// check exit code its plan's Ensure action on that check treats as a failed check (checkObservationContract). The closing turn's check has them before Go writes any
 // corpus case, so a brand-new program's plan is built and validated on real state. A program that needs bindings
 // the capture does not carry cannot run there, which CheckPlanValid treats as unverified. appMap is the application map
 // the host will serve (nil without one): it is the repository's, so no capture needs to have recorded it.
@@ -317,6 +318,9 @@ func CheckPlansOnIncident(m program.Mitigator, dir string, appMap *program.AppMa
 			c.Open.ApplicationMap = appMap
 		}
 		why, err := planOnState(m, c)
+		if err == nil {
+			err = checkObservationContract(m, c)
+		}
 		if err != nil {
 			return unverified, fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
@@ -345,6 +349,11 @@ func escalationNote(m program.Mitigator, plan program.Plan, c CorpusCase) string
 }
 
 func replayMitigation(m program.Mitigator, view *ReplayReadView, bindings program.Bindings) (plan program.Plan, err error) {
+	return replayMitigationOn(m, view, view, bindings)
+}
+
+// replayMitigationOn runs Mitigate on source, a read view answering through view.
+func replayMitigationOn(m program.Mitigator, view *ReplayReadView, source program.ReadView, bindings program.Bindings) (plan program.Plan, err error) {
 	defer func() {
 		if value := recover(); value != nil {
 			if value != sdk.ErrReadReplyLimit {
@@ -354,9 +363,9 @@ func replayMitigation(m program.Mitigator, view *ReplayReadView, bindings progra
 			plan, err = program.Plan{}, sdk.ErrReadReplyLimit
 		}
 	}()
-	source := view.ReplayProgramReadView(view)
-	plan, err = m.Mitigate(context.Background(), source, bindings)
-	if aborted := program.ReadAbortError(source); aborted != nil {
+	framed := view.ReplayProgramReadView(source)
+	plan, err = m.Mitigate(context.Background(), framed, bindings)
+	if aborted := program.ReadAbortError(framed); aborted != nil {
 		return program.Plan{}, aborted
 	}
 	return plan, err

@@ -120,3 +120,81 @@ func (Program) Mitigate(_ context.Context, v program.ReadView, _ program.Binding
 	}
 	t.Fatalf("diagnostics = %v, want a refused plan", diagnostics)
 }
+
+// observationContractPlaybook is a synthetic playbook whose Diagnose matches when
+// its read-only check exits matchOn, while Mitigate reuses the same check as the
+// Observe of an EnsureExec with Expect 0.
+func observationContractPlaybook(matchOn string) string {
+	return `package fresh
+
+import (
+	"context"
+
+	"sdo.dev/operator/sdk"
+	"sdo.dev/operator/sdk/program"
+)
+
+type Program struct{}
+
+func (Program) Spec() program.ProgramSpec { return program.ProgramSpec{ID: "fresh"} }
+
+const wrong = ` + matchOn + `
+
+var pod = sdk.ObjectRef{APIVersion: "v1", Kind: "Pod", Namespace: "app", Name: "store-0"}
+
+func check() program.Command {
+	return program.Command{Pod: pod, Container: "store", Args: []string{"sh", "-c", "check-setting"}}
+}
+
+func (Program) Diagnose(_ context.Context, v program.ReadView, _ program.Bindings) (program.Verdict, error) {
+	cmd := check()
+	code, err := v.Observe(program.ExternalOperation{Exec: &cmd})
+	switch {
+	case err != nil:
+		return program.Verdict{Result: program.Unknown}, nil
+	case code == 0:
+		return program.Verdict{Result: program.NoMatch}, nil
+	case code == wrong:
+		return program.Verdict{Result: program.Match, CauseClass: "config-value-wrong"}, nil
+	}
+	return program.Verdict{Result: program.Unknown}, nil
+}
+
+func (Program) Mitigate(context.Context, program.ReadView, program.Bindings) (program.Plan, error) {
+	return program.Plan{Actions: []program.Action{program.EnsureExec{
+		Observe: check(),
+		Ensure:  program.Command{Pod: pod, Container: "store", Args: []string{"sh", "-c", "restore-setting"}},
+		Reason:  "restore the setting",
+	}}}, nil
+}
+`
+}
+
+// A new playbook whose Diagnose matches on a check exit code Mitigate's
+// EnsureExec on that check treats as a failed check never writes on its
+// incident. The compile the broker's subprocess runs refuses it and names the
+// code to use, though the capture never recorded the check's answer.
+func TestANewPlaybookWhoseDiagnoseAndEnsureDisagreeOnTheCheckIsRefused(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles a whole workspace; nightly CI runs it without -short")
+	}
+	root, capture := ownIncidentRoot(t, observationContractPlaybook("3"))
+	request := compileRequest(root)
+	request.OwnIncidentDirectory = capture
+	refused := false
+	for _, d := range diagnose(t, request) {
+		refused = refused || strings.Contains(d.Message, "program.plan-invalid") && strings.Contains(d.Message, "exits 3") && strings.Contains(d.Message, "exit 1")
+	}
+	if !refused {
+		t.Fatal("a playbook matching on exit 3 under an EnsureExec that needs exit 1 was accepted")
+	}
+
+	root, capture = ownIncidentRoot(t, observationContractPlaybook("1"))
+	request = compileRequest(root)
+	request.OwnIncidentDirectory = capture
+	for _, d := range diagnose(t, request) {
+		if strings.Contains(d.Message, "program.plan-invalid") {
+			t.Fatalf("a playbook matching on the needs-change code was refused: %v", d)
+		}
+	}
+}
