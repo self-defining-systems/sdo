@@ -17,10 +17,16 @@
   DELETEd path back itself; any other cleanup ends with a read that shows the data gone (404, or absent from the list). A delete answered 2xx may only schedule
   the removal (delayed deletion, trash, soft delete): use the application's remove-for-good path, and accept only
   success or not-found, never a refusal. Data that cannot be deleted stays one fixed object (`idempotent-write`, no `Unique`), or is bounded and noted.
+- Probes must not accumulate data. Prefer writing into fixed fixtures the setup made, idempotent by name (update a
+  field, push to the fixture's own branch), over creating and deleting an object every iteration. Where a journey must
+  create (create is what it tests), give every per-iteration object a prefix no fixture shares (`Unique("sdoprobe-p-")`
+  beside `sdoprobe-fx-` fixtures) and declare a `Sweep`: a list of that kind, oldest first, and the delete of one by
+  `{sdo.sweep-id}`. After each iteration SDO removes up to 2 of the scenario's leftovers older than 3 iteration
+  timeouts, so a cleanup a fault broke, or a restarted prober, never leaves data behind for good. Nest per-iteration
+  objects and fixtures under one probe group or namespace, never at the top of lists users see.
 - A cleanup can fail while the application is faulted. SDO still runs the later cleanup steps and retries the failed
   rest later, with the values the iteration saved, so make every cleanup step safe to repeat and order independent
-  deletes so each one can run alone (a child, then its parent). Nest per-iteration objects and fixtures under one
-  probe group or namespace, never at the top of lists users see.
+  deletes so each one can run alone (a child, then its parent).
 - Probe data left behind must never change what users see. The read of records users already have lists the way a user first
   sees them (default order, first page, no filter that hides other people's records) by a member that shows names,
   so probe records left behind show up there and the healthy run turns red.

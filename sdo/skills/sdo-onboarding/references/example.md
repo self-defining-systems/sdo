@@ -93,7 +93,7 @@ func Scenarios() traffic.Catalog {
 			Users: []traffic.ProbeUser{buyer},
 			Steps: []traffic.Step{
 				step("create", auth(traffic.POST("/api/orders", nil).WithJSON(`{"ref":"{ref}","item":"pen"}`,
-					traffic.Params{"ref": traffic.Unique("sdoprobe-")})).Status(201).SaveJSON("id", "id").SaveJSON("ref", "ref")),
+					traffic.Params{"ref": traffic.Unique("sdoprobe-o-")})).Status(201).SaveJSON("id", "id").SaveJSON("ref", "ref")),
 				// the worker writes the receipt after the answer: Eventually sends the read again until it appears
 				step("read-back", traffic.Eventually(auth(traffic.GET("/api/orders/{id}", nil)).
 					JSONEquals("ref", "{ref}").JSONEquals("item", "pen").JSONEquals("receipt.order", "{ref}"))),
@@ -101,6 +101,11 @@ func Scenarios() traffic.Catalog {
 			},
 			// the id the marked create saved marks the delete; SDO then reads /api/orders/{id} back and expects 404
 			Cleanup: []traffic.Step{step("delete", auth(traffic.DELETE("/api/orders/{id}", nil)))},
+			// after every iteration, removes up to 2 of this scenario's orders older than 3 iteration timeouts
+			// that a failed cleanup or a restart left behind (the per-iteration prefix only, never a fixture)
+			Sweep: &traffic.Sweep{List: auth(traffic.GET("/api/orders", traffic.Params{"sort": traffic.Const("created")})),
+				Items: "items", ID: "id", Name: "ref", Created: "created_at", Prefix: "sdoprobe-o-",
+				Delete: []traffic.Step{step("sweep-delete", auth(traffic.DELETE("/api/orders/{"+traffic.SweepIDKey+"}", nil)))}},
 			Detects: []traffic.FaultClass{traffic.FaultWrongBody, traffic.FaultSlow},
 		},
 		{

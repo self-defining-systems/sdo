@@ -124,6 +124,12 @@ type Sample struct {
 	// behind.
 	CleanupPending int `json:"cleanupPending,omitempty"`
 	CleanupDropped int `json:"cleanupDropped,omitempty"`
+	// SweepStale is how many stale leftovers of the scenario its Sweep found
+	// after this iteration, and SweepRemoved how many it removed. A stale
+	// count that stays up means the probe leaves data behind faster than it
+	// sweeps it.
+	SweepStale   int `json:"sweepStale,omitempty"`
+	SweepRemoved int `json:"sweepRemoved,omitempty"`
 	// Done is when the sample's steps finished (cleanup excluded): when its
 	// outcome was observed. See ObservedAt.
 	Done time.Time `json:"done,omitempty"`
@@ -210,6 +216,9 @@ type Engine struct {
 	// debt keeps failed cleanups for a later retry; engines that ShareSetup
 	// use one record.
 	debt *cleanupDebt
+	// sweepSeen is when each record a Sweep listed without a creation time
+	// was first seen; engines that ShareSetup use one record.
+	sweepSeen *sweepSeen
 }
 
 // UseSentLog sends every HTTP request the engine sends and the application
@@ -411,7 +420,7 @@ func NewEngine(workload Workload, catalog Catalog, client Doer, baseURL func(Tar
 		nonce:    newRunNonce(clock.Now()),
 		workload: workload, scenarios: scenarios, plan: workload.SamplingPlan(),
 		client: client, baseURL: baseURL, clock: clock, setups: &setupRecord{progress: map[string]setupProgress{}},
-		limits: &rateLimits{}, identities: &identityLocks{}, identityKeys: identityKeys, debt: &cleanupDebt{},
+		limits: &rateLimits{}, identities: &identityLocks{}, identityKeys: identityKeys, debt: &cleanupDebt{}, sweepSeen: &sweepSeen{},
 	}, nil
 }
 
@@ -431,6 +440,7 @@ func (e *Engine) ShareSetup(source *Engine) {
 	e.limits = source.limits
 	e.identities = source.identities
 	e.debt = source.debt
+	e.sweepSeen = source.sweepSeen
 	if e.setups.locker == nil {
 		e.setups.mu.Lock()
 		e.setups.locker = locker
