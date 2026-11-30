@@ -60,13 +60,16 @@ func TestTextReachesTheLimitWithIdentifiersAndUnicode(t *testing.T) {
 // application that cuts the value on write and answers with the cut value
 // fails the read back.
 func TestTextIsKeptSoTheReadBackComparesWithWhatWasSent(t *testing.T) {
-	stored := ""
+	stored, cut := "", 0
 	clock := newSimClock()
 	server := &simServer{clock: clock, handle: func(_ time.Time, request *http.Request) (int, string) {
 		if request.Method == http.MethodPost {
 			var body struct{ Title string }
 			_ = json.NewDecoder(request.Body).Decode(&body)
 			stored = string([]rune(body.Title)[:min(40, utf8.RuneCountInString(body.Title))])
+			if stored != body.Title {
+				cut++
+			}
 		}
 		encoded, _ := json.Marshal(map[string]string{"title": stored})
 		return 200, string(encoded)
@@ -85,8 +88,10 @@ func TestTextIsKeptSoTheReadBackComparesWithWhatWasSent(t *testing.T) {
 			failed++
 		}
 	}
-	if failed < 15 {
-		t.Fatalf("only %d of 20 iterations saw titles cut to 40 characters", failed)
+	// Text picks a random length, so some titles fit in 40 characters and are
+	// stored whole; exactly the iterations whose title was cut must fail.
+	if cut == 0 || failed != cut {
+		t.Fatalf("%d of 20 iterations failed the read back, want the %d whose title was cut to 40 characters", failed, cut)
 	}
 }
 
