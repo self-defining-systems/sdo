@@ -114,4 +114,3 @@ func (v *probedObserveView) ran(o program.ExternalOperation) bool {
 	}
 	return false
 }
-
