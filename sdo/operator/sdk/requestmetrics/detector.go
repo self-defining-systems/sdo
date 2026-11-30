@@ -587,13 +587,15 @@ func (p entryPlan) ownPerStep(op Operation, sent []traffic.SentRequest, times []
 	if len(sent) == 0 || len(times) == 0 {
 		return nil
 	}
+	labelMethod, _ := splitRouteMethod(op.Route)
 	route, ok := routePattern(op.Route)
 	if !ok {
 		return nil
 	}
 	var mine []traffic.SentRequest
 	for _, request := range sent {
-		if request.Service == op.Service && (op.Method == "" || strings.EqualFold(request.Method, op.Method)) && route.MatchString(request.Path) {
+		if request.Service == op.Service && (op.Method == "" || strings.EqualFold(request.Method, op.Method)) &&
+			(labelMethod == "" || strings.EqualFold(request.Method, labelMethod)) && route.MatchString(request.Path) {
 			mine = append(mine, request)
 		}
 	}
@@ -626,11 +628,25 @@ func (p entryPlan) statusValue(status int) string {
 	return code
 }
 
-// routePattern reads a route label as a path template (":id", "*path",
+// splitRouteMethod separates the method some applications put in front of a
+// route label ("GET /api/:version/projects/:id", as Grape endpoint labels
+// write it) from the path template; a label without one has no method. Every
+// reader of a route label as a path takes the path from here.
+func splitRouteMethod(route string) (method, path string) {
+	route = strings.TrimSpace(route)
+	if i := strings.IndexByte(route, ' '); i > 0 && strings.ToUpper(route[:i]) == route[:i] {
+		return route[:i], strings.TrimSpace(route[i+1:])
+	}
+	return "", route
+}
+
+// routePattern reads a route label's path template (":id", "*path",
 // "{id}", "<id>" a parameter, "( … )" an optional part, as Rails, Grape,
 // Express, Go and Flask routers write them) and returns the expression a
-// concrete escaped path of that route matches.
+// concrete escaped path of that route matches. A method in front of the
+// template (splitRouteMethod) is not part of the path.
 func routePattern(route string) (*regexp.Regexp, bool) {
+	_, route = splitRouteMethod(route)
 	if !strings.HasPrefix(route, "/") {
 		return nil, false
 	}

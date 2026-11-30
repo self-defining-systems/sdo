@@ -97,11 +97,8 @@ func parseLine(line string) (Sample, bool) {
 // routeRegexp turns a route template (":id" segments, "*" tail) into a matcher
 // for concrete request paths; a route without placeholders matches exactly.
 func routeRegexp(route string) *regexp.Regexp {
-	route = strings.TrimSpace(route)
 	// Metrics may label the route "GET /path"; the path part is what logs show.
-	if i := strings.Index(route, " "); i > 0 && strings.ToUpper(route[:i]) == route[:i] {
-		route = route[i+1:]
-	}
+	_, route = splitRouteMethod(route)
 	var b strings.Builder
 	b.WriteString("^")
 	for _, seg := range strings.SplitAfter(route, "/") {
