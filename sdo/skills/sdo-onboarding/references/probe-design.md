@@ -37,7 +37,8 @@
 - Stay under the application's rate limits: one probe user sends every scheduled request, around the clock. Read the
   limits in its docs or settings, and keep endpoints limited per user per minute out of probes: test or trigger buttons,
   admin actions, token minting, repeated sign-in. Probe the effect through the path users take instead. A 429 pauses
-  every probe of that target, so one limited request blinds them all.
+  every probe of that target, so one limited request blinds them all, and once the probes have run clean at their
+  schedule a 429 at that schedule fails every user test of the target and pages.
 
 ## Budget and cadence
 

@@ -258,8 +258,10 @@ func TestConfirmingSamplesOfOneUserDoNotOverlap(t *testing.T) {
 	}
 }
 
-// A 429 is the probe's load: it is neither a failure nor sampled again.
-func TestARateLimitedSampleIsNotSampledAgain(t *testing.T) {
+// A 429 the application starts answering at the probe's steady rate refuses
+// users: it pages, and neither the confirmation nor the schedule sends to the
+// application again before its Retry-After has passed.
+func TestA429AtTheSteadyRatePagesWithoutSamplingAgain(t *testing.T) {
 	run := runFaulty(t, []string{"a"}, onset+9*time.Second, nil, failingFrom(429, 0, nil))
 	paged, app := run.paged, run.app
 	var after int
@@ -268,8 +270,8 @@ func TestARateLimitedSampleIsNotSampledAgain(t *testing.T) {
 			after++
 		}
 	}
-	if paged != 0 || after != 1 {
-		t.Fatalf("reported at %s after %d requests, want none after one", paged, after)
+	if paged == 0 || paged-onset > 10*time.Second || after != 1 {
+		t.Fatalf("reported at %s after %d requests, want a report within 10s of the onset after one", paged-onset, after)
 	}
 }
 

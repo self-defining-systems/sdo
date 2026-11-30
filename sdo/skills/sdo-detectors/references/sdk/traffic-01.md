@@ -53,6 +53,7 @@ const MaxKnownBrokenReason = 200
 const MaxLinkExcerpt = 256
 const MaxRateLimitWait = 5 * time.Minute
 const MethodExec = "EXEC"
+const RateWindow = time.Minute
 const RuleIDPrefix = "scenario-slo."
 const SentRetention = 6 * time.Minute
 const StateNow = "sdo.now"

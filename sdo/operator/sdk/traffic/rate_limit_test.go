@@ -174,3 +174,84 @@ func TestRateLimitDefectsNeverFailAScenario(t *testing.T) {
 		t.Fatalf("a rate-limit defect must not give the truncation advice: %q", reason)
 	}
 }
+
+// steadyHistory runs the probe at one request every ten seconds for two minutes against an application that
+// answers them all, so the probe has proven the rate the application serves it.
+func steadyHistory(t *testing.T, engine *Engine, clock *manualClock) uint64 {
+	t.Helper()
+	iteration := uint64(0)
+	for ; iteration < 12; iteration++ {
+		if _, sample := engine.Iterate(context.Background(), iteration); sample.Outcome != OutcomeOK {
+			t.Fatalf("steady sample %d = %+v", iteration, sample)
+		}
+		clock.advance(10 * time.Second)
+	}
+	return iteration
+}
+
+// An application that starts answering 429 to the probe at the rate it served it before (its limit was lowered,
+// or it limits everyone) refuses users: the refusal, and every sample the probe holds back during the wait the
+// application asked for, fails the user test as an application error with status 429, so the user-test detector
+// fires and pages. Nothing about the probe changed, so it is not the probe's load.
+func TestA429AtTheProbesServedRateFailsTheUserTest(t *testing.T) {
+	clock := &manualClock{now: time.Date(2026, 11, 23, 6, 0, 0, 0, time.UTC)}
+	api := &limitedAPI{retryAfter: "36"}
+	engine := limitedEngine(t, api, clock)
+	iteration := steadyHistory(t, engine, clock)
+
+	api.mu.Lock()
+	api.limited = true
+	api.mu.Unlock()
+	var samples []Sample
+	for i := 0; i < 12; i++ {
+		_, sample := engine.Iterate(context.Background(), iteration)
+		iteration++
+		if sample.Outcome != OutcomeError || sample.Defect != "" || sample.Status != http.StatusTooManyRequests {
+			t.Fatalf("sample %d: a 429 at the served rate must be an application error: %+v", i, sample)
+		}
+		if strings.Contains(sample.Error, "not an application failure") {
+			t.Fatalf("sample %d calls the application's refusal the probe's load: %q", i, sample.Error)
+		}
+		samples = append(samples, sample)
+		clock.advance(10 * time.Second)
+	}
+	if sent := api.count(); sent >= 12+12 {
+		t.Fatalf("the probe must still honour the application's Retry-After: sent %d", sent)
+	}
+	last := samples[len(samples)-1]
+	if verdict := Evaluate("list-repos", engine.Workload().ScenarioSLO("list-repos"), samples, last.At); verdict.Healthy {
+		t.Fatalf("the user test must fail: %+v", verdict)
+	}
+	if reason := latestFailure(ScenarioObservations{Samples: samples}); strings.Contains(reason, "probe defect") || !strings.Contains(reason, "429") {
+		t.Fatalf("reason %q must name the application's 429, not a probe defect", reason)
+	}
+}
+
+// A 429 to the probe sending faster than it ever was served (a verify burst or confirmations on top of the steady
+// schedule) is the probe's own load: it stays the monitor's DefectRateLimited and never fails the user test.
+func TestA429ToAProbeBurstAboveItsServedRateIsTheProbesLoad(t *testing.T) {
+	clock := &manualClock{now: time.Date(2026, 11, 23, 6, 0, 0, 0, time.UTC)}
+	api := &limitedAPI{retryAfter: "36"}
+	engine := limitedEngine(t, api, clock)
+	iteration := steadyHistory(t, engine, clock)
+
+	burst := limitedEngine(t, api, clock)
+	burst.ShareSetup(engine)
+	for i := uint64(0); i < 6; i++ {
+		if _, sample := burst.Iterate(context.Background(), i); sample.Outcome != OutcomeOK {
+			t.Fatalf("burst sample %d = %+v", i, sample)
+		}
+		clock.advance(100 * time.Millisecond)
+	}
+	api.mu.Lock()
+	api.limited = true
+	api.mu.Unlock()
+	_, sample := burst.Iterate(context.Background(), 6)
+	if sample.Outcome != OutcomeInvalid || sample.Defect != DefectRateLimited || sample.Status != http.StatusTooManyRequests {
+		t.Fatalf("a 429 to a burst above the served rate must be the probe's load: %+v", sample)
+	}
+	clock.advance(time.Second)
+	if _, sample = engine.Iterate(context.Background(), iteration); sample.Outcome != OutcomeInvalid || sample.Defect != DefectRateLimited || sample.Requests != 0 {
+		t.Fatalf("a sample held back by the probe's own wait must stay the monitor's defect: %+v", sample)
+	}
+}

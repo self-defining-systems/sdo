@@ -71,7 +71,7 @@ func Soaked(windows map[string]traffic.Window) []Result {
 			samples := slices.Concat(o.Samples, o.Confirming)
 			for _, s := range samples {
 				switch {
-				case s.Defect == traffic.DefectRateLimited && s.Status == http.StatusTooManyRequests:
+				case s.Outcome != traffic.OutcomeOK && s.Status == http.StatusTooManyRequests:
 					limited = append(limited, s)
 					worst = describe(s)
 				case s.Defect == traffic.DefectRateLimited:

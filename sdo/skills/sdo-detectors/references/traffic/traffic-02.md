@@ -12,12 +12,18 @@ const DefectProbeSetup = "probe_setup_refused"
 
 const DefectRateLimited = "rate_limited"
     DefectRateLimited marks an invalid sample the application refused with HTTP
-    429 (a step whose check does not expect it), or one the engine did not send
-    because that refusal's wait has not passed. The application is limiting the
-    probe's own user: that is the probe's load, not an application failure,
+    429 (a step whose check does not expect it) while the probe was sending
+    to that target faster than the application had served it before, or one
+    the engine did not send because that refusal's wait has not passed. The
+    probe's own extra load (a verify burst, confirmations, a first run with no
+    history) drew it: that is the monitor's defect, not an application failure,
     and the probe honours Retry-After (DefaultRateLimitWait without one,
-    at most MaxRateLimitWait) before it sends to that target again. Real users
-    the application limits show up in its request metrics, not here.
+    at most MaxRateLimitWait) before it sends to that target again. A 429 at a
+    rate the application served the probe before (its trailing RateWindow count
+    no higher than the most it answered in one without 429) is not this defect:
+    nothing about the probe changed, so the application lowered its limit or
+    limits everyone, and that refusal, and every sample held back during its
+    wait, is an application error with status 429 that fails the user test.
 
 const DefectResponseTruncated = "response_truncated"
     DefectResponseTruncated marks an invalid sample whose successful (2xx) step
@@ -53,6 +59,10 @@ const MethodExec = "EXEC"
     as Body. Query and Headers are not allowed. An EXEC is always a write:
     it carries the Marker, so it runs only in setup, cleanup, or the steps of a
     write scenario.
+
+const RateWindow = time.Minute
+    RateWindow is the trailing span over which the probe counts its own requests
+    to a target to judge a 429: the per-minute windows rate limiters use.
 
 const RuleIDPrefix = "scenario-slo."
     RuleIDPrefix prefixes the rule ID of each scenario finding
@@ -181,22 +191,4 @@ func NewDetector(spec sdk.DetectorSpec, workload string) sdk.Detector
     violation (a partial failure, high latency) once its failing samples span
     DefaultHealthMinDuration, counted from the first failing sample. A spec that
     sets MinDuration has only the SLO and its own duration.
-
-func NewLinkDetector(spec sdk.DetectorSpec, workload string) sdk.Detector
-    NewLinkDetector returns a health detector that reports every qualified link
-    of a link-probe workload that JudgeLink finds unreachable, intermittent or
-    slow. It decides purely from the prober's samples; with no observations it
-    reports nothing. The sample counts are the hysteresis, so unlike NewDetector
-    it does not add DefaultHealthMinDuration. Unreachable and intermittent links
-    are critical; a slow link still serves, so it is a warning: batch warnings
-    for slow links to open incidents.
-
-func ScenarioFinding(spec sdk.DetectorSpec, namespace string, workload Workload, scenario Descriptor, verdict SLOVerdict) sdk.Finding
-    ScenarioFinding explains one unhealthy scenario. The primary resource is
-    the Service the scenario calls; the Services it depends on are related,
-    so the finding localizes the fault along the request path.
-
-func ScenarioSLOWorkload(detector sdk.Detector) string
-    ScenarioSLOWorkload returns the workload whose scenario SLO violations this
-    detector reports, or an empty string for other detectors, including links.
 ```
