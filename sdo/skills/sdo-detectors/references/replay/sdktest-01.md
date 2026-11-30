@@ -70,12 +70,14 @@ func CheckPlanValid(m program.Mitigator, c CorpusCase) error
 func CheckPlansOnIncident(m program.Mitigator, dir string, appMap *program.AppMap) (unverified []string, err error)
     CheckPlansOnIncident runs CheckPlanValid on the incident's own captured open
     state: the controller's open@* snapshots in dir, with their recorded reads.
-    The closing turn's check has them before Go writes any corpus case,
-    so a brand-new program's plan is built and validated on real state.
-    A program that needs bindings the capture does not carry cannot run there,
-    which CheckPlanValid treats as unverified. appMap is the application map the
-    host will serve (nil without one): it is the repository's, so no capture
-    needs to have recorded it.
+    It also refuses a program whose Diagnose matches there on a check exit
+    code its plan's Ensure action on that check treats as a failed check
+    (checkObservationContract). The closing turn's check has them before
+    Go writes any corpus case, so a brand-new program's plan is built and
+    validated on real state. A program that needs bindings the capture does
+    not carry cannot run there, which CheckPlanValid treats as unverified.
+    appMap is the application map the host will serve (nil without one):
+    it is the repository's, so no capture needs to have recorded it.
 
 func CheckRenameInvariance(t testing.TB, p program.Diagnoser, c CorpusCase)
     CheckRenameInvariance requires a diagnosis to survive a consistent rename of
@@ -186,34 +188,4 @@ type CorpusProvenance struct {
 	OpenSHA256  string `json:"open_sha256"`
 	FixedSHA256 string `json:"fixed_sha256"`
 }
-
-type JoinCaptureContext struct {
-	// JoinedKeys are the alerts that joined the incident in this pass.
-	JoinedKeys []string `json:"joined_keys"`
-	// NewFindings are the findings that first became active in the open
-	// incident in this pass without joining its alert set (clues such as a
-	// store's state or a drift, Kubernetes conditions, a learned detector's
-	// finding). A cause that starts later may show only in them.
-	NewFindings []string `json:"new_findings,omitempty"`
-	// KnownWritesBefore is true when a write Go knows of preceded the
-	// capture. False means none known, not none made: with the agent recording
-	// off, the agent's direct Kubernetes writes are invisible.
-	KnownWritesBefore bool `json:"known_writes_before"`
-	// WriteSources name where the known writes came from: "automatic_stage"
-	// (the deterministic stage's plan applications), "responder_plan" (plans
-	// the responder applied through SDO), "agent_recording" (the agent's
-	// recorded Kubernetes writes) and "repair_action" (a successful repair
-	// receipt in the responder's reported result).
-	WriteSources []string `json:"write_sources,omitempty"`
-	// Recording is whether the agent's recorded Kubernetes writes were
-	// readable for this capture (the recording on, a responder running and
-	// no SDO operation holding its loop at that moment).
-	Recording bool `json:"recording"`
-}
-    JoinCaptureContext is what Go knew when it took a join capture
-    (open@join-n): the state alerts joined the incident in, or new findings
-    first appeared in. Unlike the opening captures, a join capture can follow
-    SDO's or the agent's writes, so a Diagnose that matches it may be matching
-    state a write made rather than the fault. It is evidence for readers,
-    never a gate.
 ```

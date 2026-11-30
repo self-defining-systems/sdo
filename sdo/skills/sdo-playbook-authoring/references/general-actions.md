@@ -68,7 +68,11 @@ exit codes. Resolve credentials inside the container, including Secret-backed en
 
 `EnsureExec{Observe, Ensure, Expect}` observes first, runs ensure only when the
 exit code says the change is needed (1, or 0 when `Expect` is 1); any other exit means the check failed, so SDO writes nothing and the action fails; a successful ensure is not observed again (it can cost a full application boot) `Expect` defaults to zero. Diagnosis uses
-`ReadView.Observe(ExternalOperation{Exec: &command})`. Choose an observation that
+`ReadView.Observe(ExternalOperation{Exec: &command})`. When Diagnose and the
+action share one check, Diagnose must match on the action's needs-change code
+(`program.NeedsChangeCode`: 1 for a command, 22 for HTTP), never a code of its
+own such as 3: on that code the action fails and nothing is written, and the
+check refuses the playbook (`program.plan-invalid`). Choose an observation that
 actually distinguishes the state the repair changes; a successful process alone
 is insufficient evidence of repair.
 

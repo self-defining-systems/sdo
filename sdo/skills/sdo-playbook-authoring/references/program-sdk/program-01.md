@@ -221,16 +221,24 @@ func MergeObject(object map[string]any, ref sdk.ObjectRef, desired json.RawMessa
     MergeObject projects apply-style updates using the built-in keyed-list
     schema when available. Custom resources retain JSON merge semantics.
 
+func NeedsChangeCode(action Action) (needs, expect int32, ok bool)
+    NeedsChangeCode returns the one observation exit code that makes an Ensure
+    action run its Ensure, and the action's Expect. An EnsureExec observation
+    needs the change when it exits 1 (0 when Expect is 1); an EnsureHTTP
+    observation when the server answered an HTTP error (CurlHTTPErrorExit).
+    A Diagnose that reuses the action's Observe must match on this code: on any
+    other code but Expect the action fails and writes nothing. ok is false for
+    other actions.
+
 func NewestLogBytes(data string, limit int64) string
     NewestLogBytes keeps the newest whole lines of data that fit in limit bytes.
 
 func ObservationNeedsChange(action Action, code int32) bool
     ObservationNeedsChange reports whether an Ensure action's observation exit
-    code says the state needs the change. An EnsureExec observation needs it
-    when it exits 1 (0 when Expect is 1); an EnsureHTTP observation when the
-    server answered an HTTP error (CurlHTTPErrorExit). Expect means the state
-    holds. Any other code means the check did not run as written (an uncaught
-    script error, a missing command, an unreachable server): neither answer.
+    code says the state needs the change: it is the action's NeedsChangeCode
+    and not its Expect. Expect means the state holds. Any other code means the
+    check did not run as written (an uncaught script error, a missing command,
+    an unreachable server): neither answer.
 
 func ProjectPatch(object map[string]any, a PatchObject) (map[string]any, error)
     ProjectPatch is the shared atomic projection used by production and replay.
@@ -239,16 +247,4 @@ func ProjectPatch(object map[string]any, a PatchObject) (map[string]any, error)
 func ReadAbortError(view ReadView) error
     ReadAbortError reports a transport abort even if a program recovered while
     unwinding.
-
-func ScriptDigest(script string) string
-    ScriptDigest identifies exact script bytes; application inputs belong in
-    Env.
-
-func ScriptEnvText(value any) (string, error)
-    ScriptEnvText converts a scalar input into process environment text.
-    It never evaluates shell syntax, joins arguments, or serializes an object as
-    shell code.
-
-func ValidateBindings(spec ProgramSpec, b Bindings) error
-func ValidateGeneralRef(ref sdk.ObjectRef) error
 ```

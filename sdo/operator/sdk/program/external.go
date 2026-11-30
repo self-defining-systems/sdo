@@ -232,21 +232,39 @@ func credentialHTTPName(name string) bool {
 const CurlHTTPErrorExit int32 = 22
 
 // ObservationNeedsChange reports whether an Ensure action's observation exit
-// code says the state needs the change. An EnsureExec observation needs it when
-// it exits 1 (0 when Expect is 1); an EnsureHTTP observation when the server
-// answered an HTTP error (CurlHTTPErrorExit). Expect means the state holds. Any
-// other code means the check did not run as written (an uncaught script error,
-// a missing command, an unreachable server): neither answer.
+// code says the state needs the change: it is the action's NeedsChangeCode and
+// not its Expect. Expect means the state holds. Any other code means the check
+// did not run as written (an uncaught script error, a missing command, an
+// unreachable server): neither answer.
 func ObservationNeedsChange(action Action, code int32) bool {
+	needs, expect, ok := NeedsChangeCode(action)
+	return ok && code != expect && code == needs
+}
+
+// NeedsChangeCode returns the one observation exit code that makes an Ensure
+// action run its Ensure, and the action's Expect. An EnsureExec observation
+// needs the change when it exits 1 (0 when Expect is 1); an EnsureHTTP
+// observation when the server answered an HTTP error (CurlHTTPErrorExit). A
+// Diagnose that reuses the action's Observe must match on this code: on any
+// other code but Expect the action fails and writes nothing. ok is false for
+// other actions.
+func NeedsChangeCode(action Action) (needs, expect int32, ok bool) {
 	switch a := action.(type) {
 	case EnsureExec:
-		return code != a.Expect && (code == 1 || a.Expect == 1 && code == 0)
+		if a.Expect == 1 {
+			return 0, a.Expect, true
+		}
+		return 1, a.Expect, true
 	case *EnsureExec:
-		return a != nil && ObservationNeedsChange(*a, code)
+		if a != nil {
+			return NeedsChangeCode(*a)
+		}
 	case EnsureHTTP:
-		return code != a.Expect && code == CurlHTTPErrorExit
+		return CurlHTTPErrorExit, a.Expect, true
 	case *EnsureHTTP:
-		return a != nil && ObservationNeedsChange(*a, code)
+		if a != nil {
+			return NeedsChangeCode(*a)
+		}
 	}
-	return false
+	return 0, 0, false
 }

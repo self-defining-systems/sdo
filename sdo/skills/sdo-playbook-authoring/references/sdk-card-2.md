@@ -20,7 +20,7 @@ Imports: `sdo.dev/operator/sdk/{program,podread,storestate,sdktest}`. Actions: [
 ## Commands and their exit codes
 
 - `type Command struct{Pod sdk.ObjectRef; Container string; Args []string; Stdin string}`: runs inside a named container.
-- `func ObservationNeedsChange(action Action, code int32) bool`: reports whether an Ensure action's observation exit code says the state needs the change.
+- `func ObservationNeedsChange(action Action, code int32) bool`: reports whether an Ensure action's observation exit code says the state needs the change: it is the action's NeedsChangeCode and not its Expect.
 
 ## Application map: bind stores and workloads by relation, not by name
 

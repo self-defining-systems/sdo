@@ -89,6 +89,9 @@ relation-derived Env for script inputs; README text holds only judgement and ord
 - A `RepairData` states a `Statement` some store engine accepts (`delete`, a postgres/mysql SET clause, a mongodb
   update document, a redis single-key write) and an `ExpectMax` above 0. Quoted values may hold any character;
   constant statements, selectors and read fields are judged as the engine runs them. Enforced by: `program.plan-invalid`.
+- A Diagnose that matches on a check reused as an `EnsureExec`/`EnsureHTTP` Observe matches on that action's
+  needs-change code (`program.NeedsChangeCode`: exit 1 for a command, or 0 when `Expect` is 1; curl's 22 for HTTP).
+  Enforced by: `program.plan-invalid`.
 
 <!-- replay:on -->
 ## Corpus evidence
