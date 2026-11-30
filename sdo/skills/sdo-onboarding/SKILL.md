@@ -18,7 +18,7 @@ the [worked example](references/example.md), [probe design](references/probe-des
    ([example](../sdo-operations-map/references/request-metrics.md)).
 
 The checks require every operation in a `call` probe. Read-back probes (`write-read`, `read-later`,
-`ReadsExistingRecords`) are advice: add one only where a call probe misses a loss users would see. A later read
+`ReadsExistingRecords`) are advice: add one only where a call probe misses a loss users see. A later read
 detects loss only if no other probe rewrites that record.
 
 `onboarding journeys --plan` sends nothing. Fix `missing-map`, `missing-probe`, then `failing` and `unchecked`.
@@ -33,7 +33,7 @@ type Catalog []Scenario
 type FaultClass string
 const (FaultUnreachable FaultClass = "unreachable"; FaultErrorStatus FaultClass = "error-status"; FaultWrongBody FaultClass = "wrong-body"; FaultSlow FaultClass = "slow")
 type ProbeUser struct{Name string; As string; Token string; SSHKey string}
-type Scenario struct{ID string; Description string; Target Target; DependsOn []string; SideEffect SideEffect; Marker string; Setup []Step; Steps []Step; Cleanup []Step; Detects []FaultClass; Users []ProbeUser}
+type Scenario struct{ID string; Description string; Target Target; DependsOn []string; SideEffect SideEffect; Marker string; Setup []Step; Steps []Step; Cleanup []Step; Detects []FaultClass; Users []ProbeUser; Sweep *Sweep}
 type SideEffect string
 const (SideEffectRead SideEffect = "read"; SideEffectIdempotentWrite SideEffect = "idempotent-write"; SideEffectWriteWithCleanup SideEffect = "write-with-cleanup")
 type Step struct{Name string; Endpoint Endpoint; Target *Target}
@@ -94,6 +94,6 @@ Map evidence: `config`, `manifest`, `observed`. Use `config` for application sou
 
 ## Finish line
 
-Do not soak or run the full set; SDO does after you finish. Once probes pass, run `journeys --cadence` (2 min on
+Do not soak or run the full set; SDO does. Once probes pass, run `journeys --cadence` (2 min on
 the schedule, like the soak) and fix its reds, such as a rate limit. As an ordinary user, check default lists show no
 probe records. With ten minutes left, remove edits still red, report uncovered journeys, commit, run `journeys --plan`, fix rejections, commit.

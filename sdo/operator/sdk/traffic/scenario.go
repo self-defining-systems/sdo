@@ -230,6 +230,9 @@ type Scenario struct {
 	Detects     []FaultClass
 	// Users are the probe users the scenario signs in as; see ProbeUser.
 	Users []ProbeUser
+	// Sweep, on a write-with-cleanup scenario that creates a record per
+	// iteration, removes its stale leftovers after every iteration; see Sweep.
+	Sweep *Sweep
 }
 
 // Descriptor is the serializable description of a scenario that travels with
@@ -436,6 +439,11 @@ func (s Scenario) Validate() error {
 	}
 	if err := s.validateUsers(); err != nil {
 		return err
+	}
+	if s.Sweep != nil {
+		if err := s.Sweep.validate(s); err != nil {
+			return err
+		}
 	}
 	for _, class := range s.Detects {
 		if !knownFaultClasses[class] {

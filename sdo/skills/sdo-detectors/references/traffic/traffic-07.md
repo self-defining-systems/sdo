@@ -65,6 +65,12 @@ type Sample struct {
 	// behind.
 	CleanupPending int `json:"cleanupPending,omitempty"`
 	CleanupDropped int `json:"cleanupDropped,omitempty"`
+	// SweepStale is how many stale leftovers of the scenario its Sweep found
+	// after this iteration, and SweepRemoved how many it removed. A stale
+	// count that stays up means the probe leaves data behind faster than it
+	// sweeps it.
+	SweepStale   int `json:"sweepStale,omitempty"`
+	SweepRemoved int `json:"sweepRemoved,omitempty"`
 	// Done is when the sample's steps finished (cleanup excluded): when its
 	// outcome was observed. See ObservedAt.
 	Done time.Time `json:"done,omitempty"`
@@ -103,6 +109,9 @@ type Scenario struct {
 	Detects     []FaultClass
 	// Users are the probe users the scenario signs in as; see ProbeUser.
 	Users []ProbeUser
+	// Sweep, on a write-with-cleanup scenario that creates a record per
+	// iteration, removes its stale leftovers after every iteration; see Sweep.
+	Sweep *Sweep
 }
     Scenario is one user journey. DependsOn names the Services on its request
     path, as described in .sdo/arch.md, so a failing scenario localizes the
@@ -200,10 +209,4 @@ type SentRequest struct {
 }
     SentRequest is one HTTP request SDO's prober sent and the status the
     application answered. Path is the escaped URL path, without the query.
-
-func SentFrom(ctx sdk.DetectionContext) []SentRequest
-    SentFrom returns every request SDO's prober sent, from every window the
-    context carries, oldest first. An operator's own traffic is never evidence
-    that users are failing: readers of the application's request metrics
-    subtract these requests from what the application counted.
 ```

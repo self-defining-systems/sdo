@@ -196,4 +196,11 @@ func (e *Engine) cleanup(ctx context.Context, scenario Scenario, iteration uint6
 		e.debt.keep(entry, e.clock.Now())
 	}
 	sample.CleanupPending, sample.CleanupDropped = e.debt.counts(scenario.ID)
+	retry := state.clone()
+	for _, values := range credentials {
+		for key, value := range values {
+			retry[key] = value
+		}
+	}
+	e.sweep(cleanupCtx, scenario, iteration, retry, passwords, sample, trace)
 }

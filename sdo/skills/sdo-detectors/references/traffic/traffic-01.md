@@ -157,6 +157,19 @@ const (
 	MaxSteps = 8
 )
 const (
+	// SweepIDKey and SweepNameKey are the State keys a Sweep's Delete steps
+	// template: the ID and name of the one leftover record they remove.
+	SweepIDKey   = "sdo.sweep-id"
+	SweepNameKey = "sdo.sweep-name"
+	// MaxSweepDeletesPerIteration caps the leftovers one iteration's sweep
+	// removes, oldest first.
+	MaxSweepDeletesPerIteration = 2
+	// SweepStaleIterations: a record is a leftover once it is older than this
+	// many IterationTimeouts, longer than any iteration in flight (its steps
+	// and its cleanup) of this prober or another running the same scenario.
+	SweepStaleIterations = 3
+)
+const (
 	APIVersion   = "sdo.dev/v1alpha1"
 	WorkloadKind = "TrafficWorkload"
 
@@ -210,15 +223,4 @@ const DefectRateLimited = "rate_limited"
     and the probe honours Retry-After (DefaultRateLimitWait without one,
     at most MaxRateLimitWait) before it sends to that target again. Real users
     the application limits show up in its request metrics, not here.
-
-const DefectResponseTruncated = "response_truncated"
-    DefectResponseTruncated marks an invalid sample whose successful (2xx) step
-    response was longer than MaxResponseBody and failed its check on the cut
-    body. A non-2xx answer stays an application failure however large its body.
-    The probe cannot judge such a response, so it says nothing about the
-    application: the step must request less data (a smaller page).
-
-const ExistingMembersKey = "sdo.existing-members"
-    ExistingMembersKey is the State key a ReadsExistingRecords step saves the
-    JSON array of the member values it read, for the engine's exercised note.
 ```
