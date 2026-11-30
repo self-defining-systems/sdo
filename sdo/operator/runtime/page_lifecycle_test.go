@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -191,8 +192,11 @@ type scanned struct {
 	result   program.Result
 	hangFrom int32 // first Diagnose call that hangs; 0 never
 	hangPlan bool
-	action   program.Action
-	asked    *atomic.Int32
+	// delay is how long each Diagnose call reads before it answers, like an
+	// exec into a store container.
+	delay  time.Duration
+	action program.Action
+	asked  *atomic.Int32
 }
 
 func (p scanned) Spec() program.ProgramSpec { return program.ProgramSpec{ID: p.id} }
@@ -201,6 +205,13 @@ func (p scanned) Diagnose(ctx context.Context, _ program.ReadView, _ program.Bin
 	if call := p.asked.Add(1); p.hangFrom > 0 && call >= p.hangFrom {
 		<-ctx.Done()
 		return program.Verdict{}, ctx.Err()
+	}
+	if p.delay > 0 {
+		select {
+		case <-ctx.Done():
+			return program.Verdict{}, ctx.Err()
+		case <-lifecycleio.NewTimer(p.delay).C:
+		}
 	}
 	verdict := program.Verdict{Result: p.result}
 	if _, ok := p.action.(program.Escalate); ok {
@@ -282,14 +293,26 @@ func pageScan(t *testing.T, programs []program.Diagnoser, configure func(*Contro
 	return c, world, elapsed, &closed
 }
 
-func TestPageScanWritesOnlyForOneCertainMatch(t *testing.T) {
+// A paged incident's automatic stage is the alert-opened one: the same
+// diagnosis deadline and re-asks, candidates bound by the live findings at page
+// time (a firing learned detector's finding among them) and by a scan of the
+// playbooks whose parameters bind without a finding, and every Match applied.
+// The responder then starts and alone verifies the page.
+func TestPageStageAppliesLikeAnAlertOpenedStage(t *testing.T) {
 	hang := func(p scanned, from int32) scanned { p.hangFrom = from; return p }
+	slow := func(p scanned, delay time.Duration) scanned { p.delay = delay; return p }
 	slowPlan, escalate := ask("a", program.Match), ask("a", program.Match)
 	slowPlan.hangPlan = true
 	escalate.action = program.Escalate{Reason: "synthetic"}
 	clue := func(_ *ControllerConfig, _ *ResponderLoop, request *IncidentRequest) {
 		// A standing clue that names the playbook but not the paged symptom.
 		request.Findings = []sdk.Finding{{DetectorID: "api-request-stall", Fingerprint: "standing", Status: sdk.FindingActive, Playbooks: []string{"a"}}}
+	}
+	firing := func(_ *ControllerConfig, _ *ResponderLoop, request *IncidentRequest) {
+		// A learned detector firing at page time names its playbook and the
+		// component its role binds to.
+		request.Findings = []sdk.Finding{{DetectorID: "learned-api-drift", Fingerprint: "app/api", Status: sdk.FindingActive, Playbooks: []string{"fix"},
+			PrimaryResource: sdk.ObjectRef{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "app", Name: "api"}}}
 	}
 	credited := func(_ *ControllerConfig, loop *ResponderLoop, _ *IncidentRequest) {
 		loop.Credits = credits("fix", "another-alert", "api")
@@ -298,38 +321,38 @@ func TestPageScanWritesOnlyForOneCertainMatch(t *testing.T) {
 		name      string
 		programs  []program.Diagnoser
 		configure func(*ControllerConfig, *ResponderLoop, *IncidentRequest)
-		writes    int32
+		applied   []string
 	}{
-		{"one match", []program.Diagnoser{ask("a", program.Match), ask("b", program.NoMatch), restartProgram{id: "unbound"}}, nil, 1},
-		{"one match beside a standing clue", []program.Diagnoser{ask("a", program.Match)}, clue, 1},
-		{"credited component", []program.Diagnoser{componentRestart{id: "fix"}}, credited, 1},
-		{"credited component with an unbound role", []program.Diagnoser{ask("a", program.Match), twoRoles{componentRestart{id: "fix"}}}, credited, 1},
-		{"uncredited component", []program.Diagnoser{componentRestart{id: "fix"}}, nil, 0},
-		{"two matches", []program.Diagnoser{ask("a", program.Match), ask("b", program.Match)}, nil, 0},
-		{"no match", []program.Diagnoser{ask("a", program.NoMatch)}, clue, 0},
-		{"unknown", []program.Diagnoser{ask("a", program.Unknown)}, nil, 0},
-		{"match and unknown", []program.Diagnoser{ask("a", program.Match), ask("b", program.Unknown)}, nil, 0},
-		{"match and needs judgement", []program.Diagnoser{ask("a", program.Match), ask("b", program.NeedsJudgement)}, nil, 0},
-		{"match and timeout", []program.Diagnoser{ask("a", program.Match), hang(ask("b", program.NoMatch), 1)}, nil, 0},
-		{"second diagnosis hangs", []program.Diagnoser{hang(ask("a", program.Match), 2)}, nil, 0},
-		{"plan hangs", []program.Diagnoser{slowPlan}, nil, 0},
-		{"plan escalates", []program.Diagnoser{escalate}, nil, 0},
-		{"no playbooks", nil, nil, 0},
+		{"one match", []program.Diagnoser{ask("a", program.Match), ask("b", program.NoMatch), restartProgram{id: "unbound"}}, nil, []string{"a"}},
+		{"one match beside a standing clue", []program.Diagnoser{ask("a", program.Match)}, clue, []string{"a"}},
+		{"role bound by a firing learned detector", []program.Diagnoser{componentRestart{id: "fix"}}, firing, []string{"fix"}},
+		{"diagnosis slower than a second", []program.Diagnoser{slow(ask("a", program.Match), 3*time.Second)}, nil, []string{"a"}},
+		{"credited component", []program.Diagnoser{componentRestart{id: "fix"}}, credited, []string{"fix"}},
+		{"credited component with an unbound role", []program.Diagnoser{ask("a", program.Match), twoRoles{componentRestart{id: "fix"}}}, credited, []string{"a"}},
+		{"role bound by a playbook detector the stage reads", []program.Diagnoser{componentRestart{id: "fix"}}, nil, []string{"fix"}},
+		{"role that nothing binds", []program.Diagnoser{twoRoles{componentRestart{id: "fix"}}}, nil, nil},
+		{"no match", []program.Diagnoser{ask("a", program.NoMatch)}, clue, nil},
+		{"unknown", []program.Diagnoser{ask("a", program.Unknown)}, nil, nil},
+		{"match and unknown", []program.Diagnoser{ask("a", program.Match), ask("b", program.Unknown)}, nil, []string{"a"}},
+		{"match and needs judgement", []program.Diagnoser{ask("a", program.Match), ask("b", program.NeedsJudgement)}, nil, []string{"a"}},
+		{"match and timeout", []program.Diagnoser{ask("a", program.Match), hang(ask("b", program.NoMatch), 1)}, nil, []string{"a"}},
+		{"diagnosis hangs after matching", []program.Diagnoser{hang(ask("a", program.Match), 2)}, nil, nil},
+		{"plan hangs", []program.Diagnoser{slowPlan}, nil, nil},
+		{"plan escalates", []program.Diagnoser{escalate}, nil, nil},
+		{"no playbooks", nil, nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				c, world, elapsed, closed := pageScan(t, tc.programs, tc.configure)
+				c, world, _, closed := pageScan(t, tc.programs, tc.configure)
 				report := autoReport(c)
-				if world.restarts.Load() != tc.writes || playbookWrote(report) != (tc.writes == 1) {
-					t.Fatalf("writes = %d, want %d: %v", world.restarts.Load(), tc.writes, report)
+				var applied []string
+				for _, attempt := range report.GetMitigations() {
+					if attempt.GetApplyReceipt().GetApplied() {
+						applied = append(applied, attempt.GetPlaybookId())
+					}
 				}
-				limit := pageScanBudget
-				switch tc.name {
-				case "match and timeout", "second diagnosis hangs":
-					limit = pageDiagnoseBudget
-				}
-				if elapsed > limit || limit > 2*time.Second {
-					t.Fatalf("the page waited %s for its responder, limit %s", elapsed, limit)
+				if !slices.Equal(applied, tc.applied) || world.restarts.Load() != int32(len(tc.applied)) || playbookWrote(report) != (len(tc.applied) > 0) {
+					t.Fatalf("applied %v (writes %d), want %v: %v", applied, world.restarts.Load(), tc.applied, report)
 				}
 				if !report.GetHandoffSelected() || c.responseEntry(*c.currentIncidentRequest) != dispatchStagedHandoff {
 					t.Fatalf("page was not handed to the responder: %v", report)
@@ -337,7 +360,7 @@ func TestPageScanWritesOnlyForOneCertainMatch(t *testing.T) {
 				if got := stageDispatchRequest(*c.currentIncidentRequest); got.Page != syntheticPage || len(got.Findings) != len(c.currentIncidentRequest.Findings) {
 					t.Fatalf("handoff lost the page or its clues: %+v", got)
 				}
-				if tc.writes == 0 && len(report.GetMitigations()) == 0 && report.GetRecoveryWait().GetExitReason() != contracts.RecoveryWait_EXIT_REASON_NOTHING_APPLIED {
+				if len(tc.applied) == 0 && len(report.GetMitigations()) == 0 && report.GetRecoveryWait().GetExitReason() != contracts.RecoveryWait_EXIT_REASON_NOTHING_APPLIED {
 					t.Fatalf("unwritten page reports %v", report.GetRecoveryWait())
 				}
 				frozen := *c.currentIncidentRequest
@@ -352,7 +375,7 @@ func TestPageScanWritesOnlyForOneCertainMatch(t *testing.T) {
 				if *closed {
 					t.Fatal("page closed without its responder")
 				}
-				if tc.writes == 1 && report.GetRecoveryWait().GetExitReason() != contracts.RecoveryWait_EXIT_REASON_UNCOVERED {
+				if len(tc.applied) > 0 && report.GetRecoveryWait().GetExitReason() != contracts.RecoveryWait_EXIT_REASON_UNCOVERED {
 					t.Fatalf("exit reason %v claims a recovery wait", report.GetRecoveryWait())
 				}
 			})
@@ -414,32 +437,6 @@ func TestPageTakesNoLaterPass(t *testing.T) {
 	if passes.Load() != 0 || c.midStage.pending {
 		t.Fatalf("later passes = %d, pending %t", passes.Load(), c.midStage.pending)
 	}
-}
-
-type slowWorld struct{ *settlingWorld }
-
-func (w slowWorld) Observe(ctx context.Context, refs []sdk.ObjectRef) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-lifecycleio.NewTimer(2 * pageScanBudget).C:
-		return w.settlingWorld.Observe(ctx, refs)
-	}
-}
-
-// The budget ends before the write: one that began finishes and is recorded.
-func TestPageWriteOutlivesTheScanBudget(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		c, world, elapsed, _ := pageScan(t, []program.Diagnoser{ask("a", program.Match)}, func(_ *ControllerConfig, loop *ResponderLoop, _ *IncidentRequest) {
-			loop.Executor.Rollouts = slowWorld{loop.Executor.Rollouts.(*settlingWorld)}
-			loop.saveToolState = func(ctx context.Context, _ []byte) error { return ctx.Err() }
-		})
-		attempts := autoReport(c).GetMitigations()
-		if elapsed <= pageScanBudget || world.restarts.Load() != 1 || len(attempts) != 1 || attempts[0].GetResult() == "apply_error" ||
-			attempts[0].GetApplyReceipt().GetRolloutPending().GetReason() != "synthetic rollout in progress" {
-			t.Fatalf("write was cut short after %s: %v", elapsed, attempts)
-		}
-	})
 }
 
 func TestPageWithoutPlaybooksReadsNothing(t *testing.T) {

@@ -85,11 +85,13 @@ In detector mode the same inbox is a page (`runtime/page.go`): a person's or
 on-call system's report, the one opener that is not a detector alert. Detectors
 keep running. A page opens an incident even during install startup. Its alert
 set starts empty (`IncidentRequest.page` set, no `opening_keys`). The automatic
-stage makes one attempt: it diagnoses every learned playbook that binds without
-a finding (no required parameter, or its credited component) within one second,
-and applies a single Match when every other answer is NoMatch. A write starts
-within two seconds or not at all. SDO then starts the responder once with the
-page, active clues and the attempt's receipts. During startup, or when
+stage runs as for an alert-opened incident: the same diagnosis deadline,
+re-asks of an Unknown and read of playbook detectors, with candidates bound by
+the live findings at page time (the active clues, a firing learned detector's
+finding among them) and by a scan of every learned playbook that binds without
+a finding (no required parameter, or its credited component). Every Match that
+plans applies. SDO then starts the responder once with the page, active clues
+and the stage's receipts; it takes no later pass and does not wait for recovery. During startup, or when
 `response.after_playbook` rules out the agent, the responder starts directly.
 A page arriving while an incident is open joins it as evidence. If a responder
 is already working, closure waits for its return without re-prompting it.

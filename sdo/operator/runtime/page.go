@@ -11,7 +11,6 @@ import (
 	"sdo.dev/operator/contracts/settings"
 	"sdo.dev/operator/contracts/wire"
 	"sdo.dev/operator/sdk"
-	"sdo.dev/operator/sdk/program"
 )
 
 // A page is a person's or an on-call system's report through the external
@@ -19,8 +18,11 @@ import (
 // is the one opener that is not a detector alert:
 //
 //   - with no incident open it opens one whose alert set starts empty, and the
-//     responder starts with the page text, after at most one automatic attempt
-//     (pageScanBudget) and directly during startup;
+//     responder starts with the page text, after the automatic stage an
+//     alert-opened incident gets (the same diagnosis deadline and re-asks,
+//     candidates bound by the live findings at page time and by a scan of the
+//     playbooks whose parameters bind without a finding, every Match applied),
+//     and directly during startup;
 //   - with an incident open it joins it: the request records the page and the
 //     responder is never re-prompted;
 //   - a page that opened an incident requires its responder to return.
@@ -31,29 +33,6 @@ import (
 // A page is accepted once (lastPageID, persisted); the producer may leave it in
 // the inbox. A page arriving during a closure stays unaccepted and is read
 // again. Watch-only controllers ignore pages.
-
-// A page's automatic attempt reads for at most pageDiagnoseBudget and reaches
-// its write, if any, within pageScanBudget; the responder then starts.
-const (
-	pageDiagnoseBudget = time.Second
-	pageScanBudget     = 2 * time.Second
-)
-
-// pageMatch reports whether a scan answered with one Match and nothing else
-// that could be one: only its own diagnosis ties the playbook to the page.
-func pageMatch(runs []ProgramRun) bool {
-	matches := 0
-	for _, run := range runs {
-		switch run.Verdict.Result {
-		case program.Match:
-			matches++
-		case program.NoMatch:
-		default:
-			return false
-		}
-	}
-	return matches == 1
-}
 
 // pageOpened reports an incident a page opened rather than a detector alert.
 func pageOpened(request *IncidentRequest) bool {
