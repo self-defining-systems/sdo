@@ -1,8 +1,6 @@
 package runtime
 
 import (
-	"fmt"
-
 	"sdo.dev/operator/sdk"
 	"sdo.dev/operator/sdk/program"
 )
@@ -68,20 +66,22 @@ func (l *ResponderLoop) mitigationIncident(selected []selectedPlan) IncidentRequ
 	return request
 }
 
-func (l *ResponderLoop) validateFindingTargets(fingerprints []string) error {
+// liveFindingTargets keeps the plan targets that are active findings in the
+// loop's view. A target that cleared meanwhile, or that the view never held (an
+// unrelated finding a coverage entry named), is dropped instead of refusing the
+// plan: the plan is then verified on the live targets, or with none left on the
+// whole sample (nil), so a matched learned plan is never refused for it.
+func (l *ResponderLoop) liveFindingTargets(fingerprints []string) []string {
+	var live []string
 	for _, fp := range fingerprints {
-		found := false
 		for _, finding := range l.Request.Findings {
 			if finding.Status == sdk.FindingActive && FindingFingerprint(finding) == fp {
-				found = true
+				live = append(live, fp)
 				break
 			}
 		}
-		if !found {
-			return fmt.Errorf("unknown active target finding %q", fp)
-		}
 	}
-	return nil
+	return live
 }
 
 // Unknown scope requires a clear sample. A known scope compares the original
