@@ -22,6 +22,9 @@ func TestRoutePatternsMatchConcretePaths(t *testing.T) {
 		{"/health", "/health", true},
 		{"/health", "/healthz", false},
 		{"projects#show", "/projects/1", false},
+		{"GET /api/:version/projects/:id/repository/files/:file_path", "/api/v4/projects/7/repository/files/sdoprobe-1.txt", true},
+		{"GET /api/:version/projects/:id/repository/files/:file_path", "/api/v4/projects/7/repository/files", false},
+		{"POST /api/:version/projects/:id/issues", "/api/v4/projects/7/issues", true},
 	}
 	for _, c := range cases {
 		re, ok := routePattern(c.route)
