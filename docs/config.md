@@ -156,7 +156,7 @@ the onboarding agent discovers them (production requires them; a harness that ha
 
 | Key | Env | Type | Default | Description |
 |---|---|---|---|---|
-| `notify.events` | `SDO_NOTIFY_EVENTS` | bool | `true` | whether each incident notification is also written as a Kubernetes Event (reason SDOAlertFiring, SDOAlertResolved, SDOIncidentOpened or SDOIncidentClosed) on the sdo-controller-state ConfigMap in the control namespace, so kubectl get events shows it |
+| `notify.events` | `SDO_NOTIFY_EVENTS` | bool | `true` | whether each incident notification is also written as a Kubernetes Event (reason SDOAlertFiring, SDOAlertResolved, SDOIncidentOpened, SDOIncidentClosed, SDOMonitorDegraded or SDOMonitorRestored) on the sdo-controller-state ConfigMap in the control namespace, so kubectl get events shows it |
 | `notify.webhook_url` | `SDO_NOTIFY_WEBHOOK_URL` | string | `""` | absolute http or https URL each incident notification is POSTed to as one small JSON document (docs/architecture.md, Incident notifications); empty sends none. The URL must not carry credentials: use webhook_token_file |
 | `notify.webhook_token_file` | `SDO_NOTIFY_WEBHOOK_TOKEN_FILE` | string | `""` | absolute path, inside the controller, of a file whose trimmed content is sent as Authorization: Bearer with every webhook POST, read at each delivery; empty sends no Authorization header. The installer requires a key of the credentials Secret, which the controller mounts at /sdo/credentials (for example /sdo/credentials/NOTIFY_WEBHOOK_TOKEN) |
 | `notify.webhook_timeout` | `SDO_NOTIFY_WEBHOOK_TIMEOUT` | duration | `5s` | limit of one webhook POST |

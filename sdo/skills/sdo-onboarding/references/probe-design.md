@@ -27,6 +27,9 @@
 - A cleanup can fail while the application is faulted. SDO still runs the later cleanup steps and retries the failed
   rest later, with the values the iteration saved, so make every cleanup step safe to repeat and order independent
   deletes so each one can run alone (a child, then its parent).
+- SDO tells the monitor's failures apart from users' (`monitor_degraded`): a setup step refused with a 4xx, or a
+  journey step's 4xx naming a limit after the probe's own cleanups failed, is an invalid sample, never a failed user
+  test. Keep sign-in and other user-path checks in Steps, where a refusal is the users' failure too.
 - Probe data left behind must never change what users see. The read of records users already have lists the way a user first
   sees them (default order, first page, no filter that hides other people's records) by a member that shows names,
   so probe records left behind show up there and the healthy run turns red.

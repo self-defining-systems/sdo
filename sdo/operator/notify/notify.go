@@ -39,14 +39,22 @@ const (
 	Opened Kind = "incident_opened"
 	// Closed: the incident closed; Outcome says how. Context, not a page.
 	Closed Kind = "incident_closed"
+	// MonitorDegraded: a probe scenario cannot measure because of the
+	// monitor itself (its setup refused, a limit its own leftovers filled,
+	// rate limiting of the probe user); never a user alert, never an
+	// incident. MonitorRestored: it measures again.
+	MonitorDegraded Kind = "monitor_degraded"
+	MonitorRestored Kind = "monitor_restored"
 )
 
-// Status is firing for Firing, resolved for Resolved and info for the
-// incident context kinds: a receiver pages on firing alone.
+// Status is firing for Firing, resolved for Resolved, info for the incident
+// context kinds and monitor for the monitor's own channel: a receiver pages
+// on firing alone.
 const (
 	StatusFiring   = "firing"
 	StatusResolved = "resolved"
 	StatusInfo     = "info"
+	StatusMonitor  = "monitor"
 )
 
 // The outcomes of a Closed notification.

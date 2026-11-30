@@ -87,8 +87,8 @@ func TestProbeUserPasswordNeverReachesASample(t *testing.T) {
 	engine := setupEngine(t, userScenario(), api)
 	engine.UsePasswords(passwords{"sdoprobe-writer": writerPassword})
 	_, sample := engine.Iterate(context.Background(), 0)
-	if sample.Outcome != OutcomeError || sample.Status != http.StatusUnauthorized {
-		t.Fatalf("a rejected sign-in is a failed request: %+v", sample)
+	if sample.Outcome != OutcomeInvalid || sample.Defect != DefectProbeSetup || sample.Status != http.StatusUnauthorized {
+		t.Fatalf("a rejected setup sign-in is the probe's own failure (DefectProbeSetup): %+v", sample)
 	}
 	text := sample.Error + sample.Request + sample.Step + sample.CleanupError
 	for cut := 8; cut <= len(writerPassword); cut++ {

@@ -19,10 +19,12 @@ const StateConfigMap = "sdo-controller-state"
 
 // Event reasons, one per notification kind.
 var eventReasons = map[notify.Kind]string{
-	notify.Firing:   "SDOAlertFiring",
-	notify.Resolved: "SDOAlertResolved",
-	notify.Opened:   "SDOIncidentOpened",
-	notify.Closed:   "SDOIncidentClosed",
+	notify.Firing:          "SDOAlertFiring",
+	notify.Resolved:        "SDOAlertResolved",
+	notify.Opened:          "SDOIncidentOpened",
+	notify.Closed:          "SDOIncidentClosed",
+	notify.MonitorDegraded: "SDOMonitorDegraded",
+	notify.MonitorRestored: "SDOMonitorRestored",
 }
 
 // KubeEvents writes each notification as a Kubernetes Event on the controller

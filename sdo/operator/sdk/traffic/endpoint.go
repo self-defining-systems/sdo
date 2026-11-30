@@ -871,7 +871,7 @@ func fillPath(path string, state State) (string, error) {
 		return url.PathEscape(value)
 	})
 	if missing != "" {
-		return "", fmt.Errorf("path %s: no earlier step saved %q", path, missing)
+		return "", fmt.Errorf("path %s: no earlier step saved %q: %w", path, missing, ErrNotSaved)
 	}
 	return filled, nil
 }
@@ -971,6 +971,11 @@ func responseCookie(header http.Header, name string) (string, bool) {
 	return "", false
 }
 
+// ErrNotSaved is the build error of a request that templates a State key no
+// earlier step saved. A cleanup step that fails with it has nothing to clean:
+// the write that would have saved the key never succeeded.
+var ErrNotSaved = errors.New("the key was never saved")
+
 // fillState replaces each {key} in template with the State value an earlier
 // step saved.
 func fillState(template string, state State) (string, error) {
@@ -984,7 +989,7 @@ func fillState(template string, state State) (string, error) {
 		return value
 	})
 	if missing != "" {
-		return "", fmt.Errorf("no earlier step saved %q", missing)
+		return "", fmt.Errorf("no earlier step saved %q: %w", missing, ErrNotSaved)
 	}
 	return filled, nil
 }

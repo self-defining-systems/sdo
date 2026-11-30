@@ -344,8 +344,11 @@ type Controller struct {
 	// sends none. incidentPage is the incident view every one points at.
 	notifier notify.Sink
 	// symptoms are the per-key pages (symptom_pages.go).
-	symptoms     map[string]*symptomPage
-	incidentPage string
+	symptoms map[string]*symptomPage
+	// monitorDegraded are the probe scenarios the monitor's own failures
+	// blind (monitor_pages.go).
+	monitorDegraded map[string]monitorState
+	incidentPage    string
 	// evaluationIteration counts evaluation passes that took a snapshot. It is
 	// durable so telemetry iterations keep increasing across restarts.
 	evaluationIteration int
@@ -741,6 +744,7 @@ func (c *Controller) StepEvents(ctx context.Context, now time.Time, events []sdk
 		}
 		return fmt.Errorf("create detection snapshot: %w", err)
 	}
+	c.pageMonitor(snapshot, now)
 	c.timePhase("drift", func() {
 		c.processDrift(ctx, now, snapshot, objectChanges)
 		c.signals.Observe(now, snapshot)

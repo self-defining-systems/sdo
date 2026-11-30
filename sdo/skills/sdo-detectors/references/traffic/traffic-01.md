@@ -215,12 +215,12 @@ const DefaultRateLimitWait = time.Minute
     DefaultRateLimitWait is how long the probe waits after a 429 without a
     usable Retry-After: the per-minute windows rate limiters use.
 
-const DefectRateLimited = "rate_limited"
-    DefectRateLimited marks an invalid sample the application refused with HTTP
-    429 (a step whose check does not expect it), or one the engine did not send
-    because that refusal's wait has not passed. The application is limiting the
-    probe's own user: that is the probe's load, not an application failure,
-    and the probe honours Retry-After (DefaultRateLimitWait without one,
-    at most MaxRateLimitWait) before it sends to that target again. Real users
-    the application limits show up in its request metrics, not here.
+const DefectProbeLimit = "probe_limit"
+    DefectProbeLimit marks an invalid sample whose journey step the application
+    refused with a 4xx answer (other than 408 and 429) that names a limit
+    (maximum, quota, exceeded, too many) while the probe has failed cleanups on
+    record (kept for a retry or given up) or its Sweep found stale leftovers:
+    the probe's own leftovers filled the limit. Without that record the same
+    answer stays an application failure, because a limit set too low refuses
+    users too.
 ```
