@@ -28,7 +28,19 @@ const (
 	ItemMapPointers = "map-pointers"
 )
 
-var reasonItems = map[string]bool{ItemErrorsSeparable: true, ItemJourneysMoveOwnMetrics: true, ItemRoutesMatchOperations: true, ItemTestsFailBroken: true, ItemBackgroundCovered: true, ItemMapPointers: true}
+// Coverage gaps of the journeys check (sdo-operator onboarding journeys): a
+// reason names the journey (the subject is a journey an operation serves)
+// whose probes cannot cover the gap.
+const (
+	// ItemRealData: a journey on a store of users' data whose probes read
+	// none of users' own records.
+	ItemRealData = "real-data"
+)
+
+var reasonItems = map[string]bool{ItemErrorsSeparable: true, ItemJourneysMoveOwnMetrics: true, ItemRoutesMatchOperations: true, ItemTestsFailBroken: true, ItemBackgroundCovered: true, ItemMapPointers: true, ItemRealData: true}
+
+// journeyReasonItems are the reason items whose subject is a journey.
+var journeyReasonItems = map[string]bool{ItemRealData: true}
 
 // EntryLabels name the labels of the entry metric that carry the operation's
 // route, HTTP method and status. Method and Status are optional: a metric
@@ -267,10 +279,20 @@ func (c *checker) entries() {
 			subjects[service] = true
 		}
 	}
+	journeys := map[string]bool{}
+	for _, op := range c.m.Operations {
+		if op.Journey != "" {
+			journeys[op.Journey] = true
+		}
+	}
 	for _, r := range c.m.Reasons {
 		switch {
 		case !reasonItems[r.Item]:
-			c.add(RuleReasons, "a reason explains journeys-move-own-metrics, errors-separable-per-operation, routes-match-operations, tests-fail-broken, background-covered or map-pointers; deployed-healthy and quiet-when-healthy accept none", "reason item %q takes no reason", r.Item)
+			c.add(RuleReasons, "a reason explains journeys-move-own-metrics, errors-separable-per-operation, routes-match-operations, tests-fail-broken, background-covered or map-pointers, or a journey's coverage gap ("+ItemRealData+"); deployed-healthy and quiet-when-healthy accept none", "reason item %q takes no reason", r.Item)
+		case journeyReasonItems[r.Item]:
+			if !journeys[r.Subject] {
+				c.add(RuleReasons, "the subject of a coverage-gap reason is a journey ID an operation serves (journey: ID)", "reason for %s: subject %q is no journey an operation serves", r.Item, r.Subject)
+			}
 		case r.Item != ItemBackgroundCovered && !subjects[r.Subject]:
 			c.add(RuleReasons, "subject is an operation ID or a Service of a mapped component", "reason for %s: subject %q is neither", r.Item, r.Subject)
 		case strings.TrimSpace(r.Reason) == "":

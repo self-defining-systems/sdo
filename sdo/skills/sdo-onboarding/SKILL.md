@@ -6,22 +6,22 @@ description: Turn a deployed application's goal journeys into probes, an applica
 # Onboarding an application
 
 Work alone. Preserve `.sdo/goal.md`. Edit the map region of `.sdo/arch.md`, the traffic probes and the
-health-objective playbook; Go owns the rest. This page and the card below are enough for the first probe; open
+health-objective playbook; Go owns the rest. This page and the card below suffice for the first probe; open
 the [worked example](references/example.md), [probe design](references/probe-design.md) or
 [map reference](../sdo-operations-map/references/map.md) only to look something up.
 
 1. Read the manifests, README and API: how users enter, sign in and tell a result is correct. Try requests with curl.
 2. Run `sdo-operator onboarding init --repo DIR --namespace NS`; fill in routes, paths and exact assertions.
-3. Write one scenario at a time; run `onboarding journeys --only ID --quick` after each edit (one pass, every
-   request and answer).
+3. Write one scenario at a time; run `onboarding journeys --only ID --quick` after each edit.
 4. Only if `init` found request counters: `onboarding check --metrics`
    ([example](../sdo-operations-map/references/request-metrics.md)).
 
-The checks require every operation in a `call` probe. Read-back probes (`write-read`, `read-later`,
-`ReadsExistingRecords`) are advice: add one only where a call probe misses a loss users see. A later read
+The checks require every operation in a `call` probe. Read-back probes (`write-read`, `read-later`)
+are advice: add one only where a call probe misses a loss users see. A later read
 detects loss only if no other probe rewrites that record.
 
-`onboarding journeys --plan` sends nothing. Fix `missing-map`, `missing-probe`, then `failing` and `unchecked`.
+`onboarding journeys --plan` sends nothing. Fix `missing-map`, `missing-probe`, then `failing`,
+[`coverage-gap`](references/probe-design.md#coverage-gaps) and `unchecked`.
 Keep every journey ID. Dotted JSON paths and `field`s name keys and indexes (`data.items.0.id`); `""` is the whole.
 
 <!-- probe-sdk:begin -->

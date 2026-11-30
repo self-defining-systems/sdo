@@ -49,6 +49,9 @@ func CompleteCatalog(catalog Catalog, paths map[string][][]string) Catalog
     through it, so the prober, the checks and the controller see the same
     values.
 
+func (c Catalog) Coverage() []ScenarioCoverage
+    Coverage reports every scenario's ScenarioCoverage, in catalog order.
+
 func (c Catalog) Scenario(id string) (Scenario, bool)
     Scenario returns the scenario with the given ID.
 
@@ -217,9 +220,4 @@ func (e *Engine) ShareSetup(source *Engine)
     (a continuous probe and its verify bursts) shares one record: data a setup
     step wrote and that was lost afterwards then fails every engine instead of
     being written again. Both engines must run the same catalog.
-
-func (e *Engine) UseConfirm(startsFailing func(scenario string) bool, record func(scenario string, sample Sample))
-    UseConfirm makes Run sample a scenario again when startsFailing says its
-    scheduled sample began a failure (StartsFailing), and hands those samples to
-    record instead of Run's emit.
 ```

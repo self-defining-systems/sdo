@@ -72,6 +72,10 @@ type Report struct {
 	// Schedules are every scheduled scenario's cost and expected detection,
 	// selected by Only or not.
 	Schedules []Schedule `json:"schedules,omitempty"`
+	// Coverage is every catalog scenario's traffic.ScenarioCoverage, read from
+	// its declared steps (a plan run too); AddChecklist judges each journey's
+	// coverage gaps from it.
+	Coverage []traffic.ScenarioCoverage `json:"coverage,omitempty"`
 	// Journeys is the goal's journeys in its order (AddChecklist).
 	Journeys []JourneyItem `json:"journeys,omitempty"`
 	// Unlisted says the checklist found no journeys in the goal.
@@ -194,7 +198,7 @@ func Run(ctx context.Context, c Config) Report {
 	if c.Once {
 		return singlePass(ctx, c)
 	}
-	report := Report{Cap: traffic.ProbeRateCap, Plan: c.Plan}
+	report := Report{Cap: traffic.ProbeRateCap, Plan: c.Plan, Coverage: c.Catalog.Coverage()}
 	load := budget(c, &report)
 	report.PlannedRate = load
 	scheduled := scenarioWorkloads(c.Workloads)
@@ -682,7 +686,7 @@ func (r Report) summary() string {
 	fmt.Fprintf(&b, "%d red", r.Reds())
 	if len(r.Journeys) > 0 {
 		counts := r.JourneyCounts()
-		fmt.Fprintf(&b, ", %d journeys missing or failing, %d of %d passed", counts[JourneyMissingMap]+counts[JourneyMissingProbe]+counts[JourneyFailing], counts[JourneyPassed], len(r.Journeys))
+		fmt.Fprintf(&b, ", %d journeys missing, failing or with a coverage gap, %d of %d passed", r.journeysToFix(), counts[JourneyPassed], len(r.Journeys))
 	}
 	fmt.Fprintf(&b, "; %.2f of %.1f requests/s planned\n", r.PlannedRate, r.Cap)
 	if r.Plan {

@@ -190,6 +190,9 @@ type Scenario struct {
     make them idempotent (OrExisting) because a restarted prober runs them
     again. Values they save are visible to every iteration.
 
+func (s Scenario) Coverage() ScenarioCoverage
+    Coverage reports the scenario's ScenarioCoverage.
+
 func (s Scenario) DeleteReadBack() (Step, bool)
     DeleteReadBack is the read SDO sends after Cleanup to see the data gone:
     when the last cleanup write is a declarative DELETE, no read follows it,

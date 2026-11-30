@@ -89,7 +89,8 @@ Rules the memory check enforces:
   (`knownBroken: {reason: <one line>, failsWith: ["404"]}`); at most half of the operations may be.
 
 Entries, observe pointers and reasons for a component that counts no requests:
-[worked example](request-metrics.md).
+[worked example](request-metrics.md). A journey's coverage gap from `onboarding journeys` (`real-data`) takes a
+reason whose subject is the journey ID: `reasons: [{item: real-data, subject: <journey>, reason: <why>}]`.
 
 ## Seeded map
 

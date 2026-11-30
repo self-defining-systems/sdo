@@ -33,7 +33,7 @@ operations:
     path: [web, orders-db]
 probes:
   - {scenario: write-order, kind: write-read, operations: [place-order, read-receipt, list-own-orders]}
-  - {scenario: call-orders, kind: call, operations: [list-own-orders, browse-orders]}
+  - {scenario: call-orders, kind: call, operations: [list-own-orders, browse-orders, read-receipt]}
   - {scenario: later-order, kind: read-later, operations: [list-own-orders]}
 procedures:
   - id: probe-user
@@ -109,12 +109,16 @@ func Scenarios() traffic.Catalog {
 			Detects: []traffic.FaultClass{traffic.FaultWrongBody, traffic.FaultSlow},
 		},
 		{
-			ID: "call-orders", Description: "list orders, the fixture among them, and records users already have", Target: web,
+			ID: "call-orders", Description: "list orders, the fixture among them, and records users already have, one read in full", Target: web,
 			Marker: marker, // a read: GET steps only
 			Users: []traffic.ProbeUser{reader}, Setup: fixture(reader),
 			Steps: []traffic.Step{
 				// the list as a user first sees it (default order, first page); members by name, so probe records show
-				step("existing", auth(traffic.GET("/api/orders/public", nil)).ReadsExistingRecords("items", "ref", `^\S+$`)),
+				step("existing", auth(traffic.GET("/api/orders/public", nil)).ReadsExistingRecords("items", "ref", `^\S+$`).
+					SaveJSON("items", "public")),
+				// one of users' own orders per iteration, read as its owner's readers do (read-only)
+				step("one-public", auth(traffic.GET("/api/orders/{oid}", nil)).SampleSaved("public", "id", "oid").
+					JSONEquals("id", "{oid}").Contains("receipt")),
 				step("own", auth(traffic.GET("/api/orders", traffic.Params{"ref": traffic.Const("sdoprobe-fixture-" + reader.Name)})).
 					JSONEquals("items.0.item", "pen")),
 			},

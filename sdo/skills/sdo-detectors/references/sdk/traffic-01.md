@@ -161,6 +161,7 @@ type SLOVerdict struct{ ... }
 type Sample struct{ ... }
 type SamplingPlan struct{ ... }
 type Scenario struct{ ... }
+type ScenarioCoverage struct{ ... }
 type ScenarioObservations struct{ ... }
 type SentRequest struct{ ... }
     func SentFrom(ctx sdk.DetectionContext) []SentRequest

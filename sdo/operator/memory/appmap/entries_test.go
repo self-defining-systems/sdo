@@ -90,3 +90,33 @@ func TestDurationQueriesCarryTheSelectorAndRoute(t *testing.T) {
 		t.Fatalf("errors %s", got)
 	}
 }
+
+// A coverage-gap reason names the journey whose probes leave the gap open: a
+// journey an operation serves, never an operation or a Service.
+func TestCoverageGapReasonsNameAJourney(t *testing.T) {
+	base := `version: 1
+components: []
+edges: []
+operations:
+  - id: list-items
+    journey: browse
+    entry: {service: web, port: 80, method: GET, path: /items}
+    path: [web]
+probes: []
+`
+	c := checker{m: mustParse(t, base+"reasons: [{item: real-data, subject: browse, reason: items are private}]\n")}
+	c.entries()
+	if len(c.findings) != 0 {
+		t.Fatalf("a real-data reason on a journey: %v", c.findings)
+	}
+	for name, mut := range map[string]string{
+		"operation subject": "reasons: [{item: real-data, subject: list-items, reason: x}]\n",
+		"unknown journey":   "reasons: [{item: real-data, subject: nobody, reason: x}]\n",
+	} {
+		c := checker{m: mustParse(t, base+mut)}
+		c.entries()
+		if len(c.findings) == 0 {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
