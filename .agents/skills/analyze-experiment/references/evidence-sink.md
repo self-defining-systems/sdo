@@ -36,8 +36,9 @@ Completeness:
   checkout differed from it) naming the responder checkout `HEAD` read when the write happened, and for exec/attach/port-forward the
   container, a redacted `command` (`<withheld>` marks an argument outside the safe-token grammar) and `session_end`.
   A refusal is an `end` event with status 403 and omission `scope_read_only` (non-responder agents are read-only) or,
-  with `response.findings: hidden`, `sealed_namespace` (a read of SDO's control namespace, a cluster-wide ConfigMap
-  read, a node proxy or a token request: the agent looked for SDO's findings). The worker's own result publication
+  with `response.findings: hidden`, `sealed_namespace` (a read of SDO's control namespace, a node proxy or a token
+  request: the agent looked for SDO's findings). A cluster-wide list or watch is not refused: it is forwarded with
+  the control namespace excluded and recorded `partial`. The worker's own result publication
   through a sealed proxy is never recorded.
   A write the proxy could not record is answered 503 `recording_unavailable` and never reaches the API server, so it
   has no event at all.

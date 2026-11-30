@@ -77,6 +77,9 @@ func NewRecording(upstream *url.URL, readTransport, writeTransport http.RoundTri
 			case sealOwnResult:
 				forwardUnrecorded(upstream, readTransport, w, r)
 				return
+			case sealNarrowed:
+				config.Seal.narrow(r)
+				e.Partial = true
 			}
 		}
 		var uncertain atomic.Bool
