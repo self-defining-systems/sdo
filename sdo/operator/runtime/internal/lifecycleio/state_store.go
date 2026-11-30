@@ -155,18 +155,29 @@ func (s *ConfigMapStateStore) Save(ctx context.Context, state *contracts.Control
 	if err := s.archiveFailures(ctx, state.GetFailedClosures()); err != nil {
 		return "", err
 	}
-	document := state
+	full := state
 	if len(state.GetFailedClosures()) > 0 {
-		document = proto.Clone(state).(*contracts.ControllerState)
-		document.FailedClosures = nil
+		full = proto.Clone(state).(*contracts.ControllerState)
+		full.FailedClosures = nil
 	}
-	document, evidence, err := s.stageEvidence(document)
+	document, evidence, err := s.stageEvidence(full)
 	if err != nil {
 		return "", err
 	}
 	payload, err := encodeControllerState(document)
 	if err != nil {
 		return "", err
+	}
+	if len(payload) > MaxConfigMapBytes && s.evidenceRoot != "" {
+		fullPayload := payload
+		if evidence != "" {
+			if fullPayload, err = encodeControllerState(full); err != nil {
+				return "", err
+			}
+		}
+		if document, payload, evidence, err = s.stageDocument(full, fullPayload); err != nil {
+			return "", err
+		}
 	}
 	if err := checkBudget(s.name, payload, document); err != nil {
 		return "", err

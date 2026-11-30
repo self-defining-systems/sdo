@@ -48,7 +48,16 @@ func MarshalFull(message proto.Message) ([]byte, error) {
 // Canonical is Marshal with sorted keys and no insignificant whitespace.
 // ProtoJSON does not promise stable output, so byte comparison uses this form.
 func Canonical(message proto.Message) ([]byte, error) {
-	raw, err := Marshal(message)
+	if err := Validate(message); err != nil {
+		return nil, err
+	}
+	return CanonicalUnvalidated(message)
+}
+
+// CanonicalUnvalidated is Canonical without the protovalidate rules, for a
+// storage edge that measures or shortens a document it validates separately.
+func CanonicalUnvalidated(message proto.Message) ([]byte, error) {
+	raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(message)
 	if err != nil {
 		return nil, err
 	}

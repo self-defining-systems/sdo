@@ -1076,7 +1076,7 @@ func RunWithOptions(ctx context.Context, detectors []sdk.Detector, options Runti
 	}
 	controller.CanAct = elector.IsLeader
 	controller.GuardAction = elector.GuardContext
-	stateStore := lifecycleio.NewConfigMapStateStore(stateClient, *controlNamespace, controllerStateConfigMap, filepath.Join(*repositoryMountPath, ".sdo-runtime", "controller-evidence"))
+	stateStore := lifecycleio.NewConfigMapStateStore(stateClient, *controlNamespace, controllerStateConfigMap, controllerEvidenceRoot(*repositoryMountPath))
 	if err := retryStartup(func() error { return controller.AttachStateStore(ctx, stateStore) }); err != nil {
 		return fmt.Errorf("restore controller state: %w", err)
 	}

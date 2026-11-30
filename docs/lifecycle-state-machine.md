@@ -89,6 +89,20 @@ archive is runtime evidence outside `.sdo/`, not a new operational-memory class.
 A crash after archive creation but before the root CAS safely replays the write;
 distinct terminal observations retain distinct content-addressed records.
 
+No controller document is too large to persist or to restart from. A failed-closure
+record over the ConfigMap budget (768 KiB; a long incident's agent request and result
+reach megabytes) is kept in full under `.sdo-runtime/controller-evidence/<sha256>.json`
+(annotation `sdo.dev/closure-evidence-sha256`) and its archive ConfigMap holds a copy
+fitted to the budget whose shortened strings end in an elision marker; annotation
+`sdo.dev/closure-elided` lists the shortened fields with their original sizes. A main or
+`<job>-tools-state` state document still over the budget after the incident records are
+staged is kept whole in that evidence store (`sdo.dev/state-evidence-sha256:
+document:<sha256>`), the ConfigMap holds a fitted copy (or the bare version when a
+fitted copy would break the state contract), and Load restores the whole state. The fit
+(`lifecycleio.fitDocument`) shortens any field by reflection;
+`TestEveryPersistedControllerDocumentFieldFitsTheBudget` inflates every field of both
+documents, so a field added later is covered.
+
 `BrokerLedger.reflection_phase`, `reflection_workspace`, `reflection_paths` and
 `reflection_dispatch_at` are the nested reflection state. `reflection_results`
 retains completed decisions even when a typed rejection resets a checkout.
