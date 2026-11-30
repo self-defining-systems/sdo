@@ -43,6 +43,8 @@ const OnboardingJourneysUsage = `usage: sdo-operator onboarding journeys --repo 
     failing          a probe of it is red in this run
     coverage-gap     its probes leave out what real users exercise, read from the steps (also --plan):
                      real-data, a path through a data store whose probes read only their own fixtures;
+                     user-content, writes of generated values with no traffic.Text; delayed-read, writes
+                     never read again with traffic.Later;
                      a map reason (reasons: item GAP, subject JOURNEY) makes it a note
     unchecked        a probe of it was not judged in this run (--only, --plan); never passed
     passed           every probe of it judged, none red; says which optional items did not run

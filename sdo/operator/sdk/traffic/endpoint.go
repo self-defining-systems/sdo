@@ -215,6 +215,9 @@ func (p Params) Generate(rng *rand.Rand, state State) (map[string]string, error)
 				return nil, fmt.Errorf("parameter %q: %w", name, err)
 			}
 			generated[name] = value
+			if _, keep := p[name].(keptParam); keep && state != nil {
+				state[name] = value
+			}
 			progressed = true
 		}
 		if !progressed {

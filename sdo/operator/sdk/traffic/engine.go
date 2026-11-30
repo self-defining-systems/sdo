@@ -896,6 +896,18 @@ func (e *Engine) untilNotPending(ctx context.Context, scenario Scenario, step St
 	attempts, sent := 0, 0
 	var result stepResult
 	var lastStart time.Time
+	if later, ok := step.Endpoint.(*LaterEndpoint); ok && later.After > 0 {
+		// Wait no longer than leaves a whole request before the deadline.
+		wait := min(later.After, deadline.Sub(started)-e.workload.Timeout.Duration())
+		if wait > 0 {
+			// A cancelled iteration ends the wait; the send then reports it
+			// as any cancelled request.
+			select {
+			case <-ctx.Done():
+			case <-e.clock.After(wait):
+			}
+		}
+	}
 	for {
 		attempts++
 		lastStart = e.clock.Now()

@@ -57,7 +57,11 @@ then use `SaveJSON("token", "token")` or `SaveCookie("session", "session")` to p
 ```go
 package generators
 
-import "sdo.dev/operator/sdk/traffic"
+import (
+	"time"
+
+	"sdo.dev/operator/sdk/traffic"
+)
 
 const marker = "sdoprobe" // in every user and object name; at least 6 characters
 
@@ -92,11 +96,15 @@ func Scenarios() traffic.Catalog {
 			Marker: marker, // SideEffect is inferred: a write with Cleanup
 			Users: []traffic.ProbeUser{buyer},
 			Steps: []traffic.Step{
-				step("create", auth(traffic.POST("/api/orders", nil).WithJSON(`{"ref":"{ref}","item":"pen"}`,
-					traffic.Params{"ref": traffic.Unique("sdoprobe-o-")})).Status(201).SaveJSON("id", "id").SaveJSON("ref", "ref")),
+				// the note is free text up to the 500 characters the orders schema allows; {note} is what was sent
+				step("create", auth(traffic.POST("/api/orders", nil).WithJSON(`{"ref":"{ref}","item":"pen","note":"{note}"}`,
+					traffic.Params{"ref": traffic.Unique("sdoprobe-o-"), "note": traffic.Text("sdoprobe-n-", 500)})).
+					Status(201).SaveJSON("id", "id").SaveJSON("ref", "ref")),
 				// the worker writes the receipt after the answer: Eventually sends the read again until it appears
 				step("read-back", traffic.Eventually(auth(traffic.GET("/api/orders/{id}", nil)).
-					JSONEquals("ref", "{ref}").JSONEquals("item", "pen").JSONEquals("receipt.order", "{ref}"))),
+					JSONEquals("ref", "{ref}").JSONEquals("note", "{note}").JSONEquals("receipt.order", "{ref}"))),
+				// read once more a few seconds later: a rewrite after the answer fails here
+				step("read-later", traffic.Later(auth(traffic.GET("/api/orders/{id}", nil)).JSONEquals("note", "{note}"), 5*time.Second)),
 				step("find", auth(traffic.GET("/api/orders", byRef)).ExactSet("items", "id", "{id}")),
 			},
 			// the id the marked create saved marks the delete; SDO then reads /api/orders/{id} back and expects 404

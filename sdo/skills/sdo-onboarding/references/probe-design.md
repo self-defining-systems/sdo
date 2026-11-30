@@ -10,7 +10,13 @@
   by the path or name users use where the application takes both, so a broken rename or route shows. One sampled
   record per iteration bounds the load; pick by that rule, never by name. Writes stay on fixtures (the SDK refuses a
   write to a sampled record); with `Test writes: shared`, write to users' records only where the write leaves no trace.
-- Write values the size and shape users write. The goal's `Test writes:` line says whose data probes act on:
+- Write values the size and shape users write: free text (titles, descriptions, comments) comes from
+  `traffic.Text(prefix, max)`, with max the field's own limit read in the source or schema (a column size, a
+  validation rule), never a guess; it reaches the limit and carries pasted identifiers and non-ASCII letters. The
+  read back compares with what was sent (`JSONEquals("title", "{t}")` for param `t`), never with a value saved from
+  the write's answer, which may already be cut or rewritten. Before cleanup, read one write again with
+  `traffic.Later(read, 5*time.Second)` and the same checks: users come back to their records, and a rewrite seconds
+  after the answer (a hook, a job) passes an immediate read. The goal's `Test writes:` line says whose data probes act on:
   `own` (the default) means probe accounts and probe records only; `shared` also allows users' own records and
   the accounts the goal names, so a fault that hits only users' data is seen.
 - Cover each way in (API, other protocols, sign-in) and each store or component on its path, refused access as well
@@ -52,6 +58,8 @@
 exercise, read from the steps. Close each as its line says; one scenario can close it for several journeys. Only
 where it cannot apply, record why in the map: `reasons: [{item: <gap>, subject: <journey>, reason: <why>}]`.
 - `real-data`: the journey's path holds data, but its probes read only their own fixtures (see the first bullet above).
+- `user-content`: its probes write generated values but no `traffic.Text`.
+- `delayed-read`: its probes write but never read a write again with `traffic.Later`.
 
 ## Budget and cadence
 

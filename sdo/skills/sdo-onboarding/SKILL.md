@@ -16,9 +16,8 @@ the [worked example](references/example.md), [probe design](references/probe-des
 4. Only if `init` found request counters: `onboarding check --metrics`
    ([example](../sdo-operations-map/references/request-metrics.md)).
 
-The checks require every operation in a `call` probe. Read-back probes (`write-read`, `read-later`)
-are advice: add one only where a call probe misses a loss users see. A later read
-detects loss only if no other probe rewrites that record.
+The checks require every operation in a `call` probe. A `read-later` probe detects loss only if no
+other probe rewrites its record.
 
 `onboarding journeys --plan` sends nothing. Fix `missing-map`, `missing-probe`, then `failing`,
 [`coverage-gap`](references/probe-design.md#coverage-gaps) and `unchecked`.
@@ -74,6 +73,7 @@ func FromPrevious(key string) Param // value an earlier step of the same iterati
 func FromSeed(count int, render func(index int) string) Param // picks one of the count records the application seeds at startup and renders it
 func IntBetween(low int, high int) Param // picks an integer in [low, high]
 func OneOf(values ...string) Param // picks one of values uniformly
+func Text(prefix string, max int) Param // free text the size and shape users write
 func Unique(prefix string) Param // prefix plus UniqueWidth lowercase hex digits drawn from the iteration's random source
 type Params map[string]Param // maps parameter names to generators
 type State map[string]string // carries values between the steps of one iteration
@@ -81,6 +81,7 @@ type State map[string]string // carries values between the steps of one iteratio
 const MethodExec = "EXEC"
 type Endpoint interface{Build(ctx context.Context, rng *rand.Rand, state State) (Request, error); Check(response Response, state State) Verdict}
 func Eventually(endpoint Endpoint) *EventualEndpoint
+func Later(endpoint Endpoint, after time.Duration) *LaterEndpoint
 type Request struct{Method string; Path string; Query map[string]string; Headers map[string]string; Body string}
 type Response struct{Status int; Header http.Header; Body []byte}
 type Verdict struct{OK bool; Reason string; Pending bool}
@@ -94,6 +95,6 @@ Map evidence: `config`, `manifest`, `observed`. Use `config` for application sou
 
 ## Finish line
 
-Do not soak or run the full set; SDO does. Once probes pass, run `journeys --cadence` (2 min on
-the schedule, like the soak) and fix its reds, such as a rate limit. As an ordinary user, check default lists show no
-probe records. With ten minutes left, remove edits still red, report uncovered journeys, commit, run `journeys --plan`, fix rejections, commit.
+Do not soak or run the full set. Once probes pass, run `journeys --cadence` (2 min on
+the schedule) and fix its reds (rate limits). As an ordinary user, check default lists show
+no probe records. With ten minutes left, remove edits still red, report uncovered journeys, commit, run `journeys --plan`, fix rejections, commit.
