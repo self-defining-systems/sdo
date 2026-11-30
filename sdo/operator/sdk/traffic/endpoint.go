@@ -264,6 +264,8 @@ type HTTPEndpoint struct {
 	// samples are the SampleSaved picks Build makes before it fills the
 	// request.
 	samples []savedSample
+	// identity is the real client identity ChecksIdentity names.
+	identity string
 }
 
 type savedSample struct{ list, field, key string }
@@ -701,6 +703,9 @@ func (e *HTTPEndpoint) SaveJSON(path string, key string) *HTTPEndpoint {
 
 // Build implements Endpoint.
 func (e *HTTPEndpoint) Build(_ context.Context, rng *rand.Rand, state State) (Request, error) {
+	if e.identity != "" && (Request{Method: e.Method, readOnly: e.readOnly}).writes() {
+		return Request{}, fmt.Errorf("%s %s checks client identity %q, so it may only read (GET, HEAD or Reads): a probe never changes a real client's account or credential", e.Method, e.Path, e.identity)
+	}
 	for _, sample := range e.samples {
 		if err := sample.pick(rng, state); err != nil {
 			return Request{}, err

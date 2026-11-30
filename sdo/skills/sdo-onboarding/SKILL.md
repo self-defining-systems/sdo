@@ -8,7 +8,7 @@ description: Turn a deployed application's goal journeys into probes, an applica
 Work alone. Preserve `.sdo/goal.md`. Edit the map region of `.sdo/arch.md`, the traffic probes and the
 health-objective playbook; Go owns the rest. This page and the card below suffice for the first probe; open
 the [worked example](references/example.md), [probe design](references/probe-design.md) or
-[map reference](../sdo-operations-map/references/map.md) only to look something up.
+[map reference](../sdo-operations-map/references/map.md) to look things up.
 
 1. Read the manifests, README and API: how users enter, sign in and tell a result is correct. Try requests with curl.
 2. Run `sdo-operator onboarding init --repo DIR --namespace NS`; fill in routes, paths and exact assertions.
@@ -20,8 +20,7 @@ The checks require every operation in a `call` probe. A `read-later` probe detec
 other probe rewrites its record.
 
 `onboarding journeys --plan` sends nothing. Fix `missing-map`, `missing-probe`, then `failing`,
-[`coverage-gap`](references/probe-design.md#coverage-gaps) and `unchecked`.
-Keep every journey ID. Dotted JSON paths and `field`s name keys and indexes (`data.items.0.id`); `""` is the whole.
+[`coverage-gap`](references/probe-design.md#coverage-gaps) and `unchecked`. Keep journey IDs.
 
 <!-- probe-sdk:begin -->
 ## Probe SDK
@@ -43,6 +42,7 @@ func DELETE(path string, query Params) *HTTPEndpoint // sends generated query pa
 func GET(path string, query Params) *HTTPEndpoint // read endpoint with generated query parameters
 func POST(path string, query Params) *HTTPEndpoint // sends generated query parameters
 func PUT(path string, query Params) *HTTPEndpoint // sends generated query parameters
+func (e *HTTPEndpoint) ChecksIdentity(name string) *HTTPEndpoint // marks a read-only check of a real client identity
 func (e *HTTPEndpoint) Contains(text string) *HTTPEndpoint // requires the response body to contain text
 func (e *HTTPEndpoint) Each(path string, field string, pattern string) *HTTPEndpoint // requires the JSON array at dotted path
 func (e *HTTPEndpoint) ExactSet(path string, field string, want ...string) *HTTPEndpoint // requires the JSON array at dotted path
@@ -95,6 +95,6 @@ Map evidence: `config`, `manifest`, `observed`. Use `config` for application sou
 
 ## Finish line
 
-Do not soak or run the full set. Once probes pass, run `journeys --cadence` (2 min on
-the schedule) and fix its reds (rate limits). As an ordinary user, check default lists show
+Do not soak or run everything. Once probes pass, run `journeys --cadence` (2 min on
+the schedule) and fix its reds. As an ordinary user, check default lists show
 no probe records. With ten minutes left, remove edits still red, report uncovered journeys, commit, run `journeys --plan`, fix rejections, commit.

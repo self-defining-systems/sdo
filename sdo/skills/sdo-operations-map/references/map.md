@@ -88,6 +88,10 @@ Rules the memory check enforces:
   in the application as deployed is covered by a probe whose workload scenario is declared `knownBroken`
   (`knownBroken: {reason: <one line>, failsWith: ["404"]}`); at most half of the operations may be.
 
+- Client identities: `client_identities: [{name, kind, evidence, unchecked?}]` lists the accounts, API tokens and keys
+  the application's real clients use, by name, never a credential (`evidence`: goal, config, manifest or observed);
+  `no_client_identities: <why>` when there are none. Each is checked by a probe step marked `.ChecksIdentity(name)`.
+
 Entries, observe pointers and reasons for a component that counts no requests:
 [worked example](request-metrics.md). A journey's coverage gap from `onboarding journeys` (`real-data`, `user-content`, `delayed-read`) takes a
 reason whose subject is the journey ID: `reasons: [{item: real-data, subject: <journey>, reason: <why>}]`.

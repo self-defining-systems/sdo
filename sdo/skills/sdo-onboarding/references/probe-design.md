@@ -19,6 +19,15 @@
   after the answer (a hook, a job) passes an immediate read. The goal's `Test writes:` line says whose data probes act on:
   `own` (the default) means probe accounts and probe records only; `shared` also allows users' own records and
   the accounts the goal names, so a fault that hits only users' data is seen.
+- Real clients have their own identities (an integration's account and token, a CI system's key, a sync job's
+  service account). A credential that expires, an account deactivated or a token that loses a scope fails those
+  clients while every probe account stays healthy. Find them in the goal, the deployment's configuration (Secret and
+  env names, never values) and the accounts the live application shows in use besides the probes'; list them under
+  `client_identities` in the map (or `no_client_identities: <why>`). Check each read-only in a step marked
+  `.ChecksIdentity(name)`: what the application shows of it (account active; credential valid, unexpired, the scopes
+  it has now) through a read the probe identity may make. Never rotate, extend, create or revoke it, and never sign in
+  as it. Where no read shows its state, give a probe identity of the same kind and scopes one call per scope, and
+  set `unchecked: <why>` on the identity.
 - Cover each way in (API, other protocols, sign-in) and each store or component on its path, refused access as well
   as granted access where the journey is about permissions.
 - Several journeys fit in one scenario only when they share data; a scenario has at most 8 steps. Prefer one request
@@ -60,6 +69,8 @@ where it cannot apply, record why in the map: `reasons: [{item: <gap>, subject: 
 - `real-data`: the journey's path holds data, but its probes read only their own fixtures (see the first bullet above).
 - `user-content`: its probes write generated values but no `traffic.Text`.
 - `delayed-read`: its probes write but never read a write again with `traffic.Later`.
+- `real-identities` (whole application): the map lists no client identities and gives no reason, or a listed one has
+  no `.ChecksIdentity` step and no `unchecked` reason.
 
 ## Budget and cadence
 
@@ -86,6 +97,7 @@ every probe's repeatability, concurrency, cleanup and altered-answer checks afte
 
 ## SDK details
 
+- Dotted JSON paths and `field`s name keys and indexes (`data.items.0.id`); `""` is the whole.
 - Paths, `WithJSON` bodies, `JSONEquals` and `ExactSet` fill `{key}` from State (query and form values take
   `FromPrevious`); `Contains` and `Each` use their text and pattern as written.
 - State holds only what `SaveJSON`, `SaveCookie` and `FromSeedPair` stored this iteration. A generated value
