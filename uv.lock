@@ -1452,7 +1452,7 @@ requires-dist = [{ name = "agentshim", specifier = ">=0.28.0,<0.29" }]
 
 [[package]]
 name = "sdo-operator"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

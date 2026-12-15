@@ -17,17 +17,17 @@ SDO is described in the paper [A Self-Defining Operator for Distributed Applicat
 ## How it works
 
 ```text
-sdo-operator host
+sdo-operator host (Go)
   -> source deployer          deploys the application from its repository
-  -> health judge             turns the objective into Go health detectors
-  -> .sdo operational memory  goal, architecture, detectors, playbooks, outcomes
+  -> detection designer       turns the objective and user journeys into probes and Go health detectors
+  -> .sdo operational memory  goal, architecture, playbooks, diagnostics, outcomes, deployment
   -> detector validation      compiles and checks detectors in a sandbox
-  -> Kubernetes controller    evaluates detectors on cluster changes
+  -> Kubernetes controller    evaluates detectors and user tests, opens incidents
   -> incident responder       a coding-agent session that diagnoses and repairs
-  -> broker and reflection    validated commits, recorded outcomes, learned detectors
+  -> commit broker            validated commits, recorded outcomes, learned playbooks
 ```
 
-The deployer, health judge, and responder are separate agent sessions (Codex or Claude). The controller is a Go program that runs in the cluster. It dispatches each responder as a Kubernetes Job, and it never calls a model itself.
+The deployer, detection designer, and responder are separate agent sessions (Codex or Claude). The host, commit broker, and controller are Go programs; the controller runs in the cluster, dispatches each responder as a Kubernetes Job, and never calls a model itself. Acceptance of a deployment or repair is a Go operability report that the broker recomputes, never an agent's claim.
 
 ## Prerequisites
 
@@ -41,7 +41,7 @@ The deployer, health judge, and responder are separate agent sessions (Codex or 
 Clone the repository and install dependencies. You don't need the submodules to run SDO itself, only for the evaluation applications and the SREGym benchmark.
 
 ```bash
-git clone <repository-url> sdo
+git clone https://github.com/self-defining-systems/sdo.git
 cd sdo
 uv sync
 ```
@@ -69,8 +69,6 @@ Build the images into your local Docker image store, or push them to a registry 
 ```bash
 bash scripts/build_sdo_images.sh
 ```
-
-For benchmark hosts, `scripts/build_push_bench_images.sh <sha> <host>...` builds the controller, responder and script-tools images for a commit (`fz-<sha8>`) and distributes them through each host's local registry, moving only changed layers. It prints per-step timings and skips work that is already done.
 
 Point the Go host at a clean Git repository, a health objective, and the cluster resources it will use:
 
@@ -116,14 +114,17 @@ Each operated application carries its operational memory in `.sdo/`, versioned a
 
 ```text
 .sdo/
-├── goal.md          # health objective (human-owned)
-├── arch.md          # source and topology summary (deployer-owned)
-├── playbooks/       # repair procedures (responder-owned)
-├── diagnostics/     # Go health and learned detectors, plus a manifest
-└── outcomes/        # one incident outcome record per file (controller-owned)
+├── goal.md          # health objective and user journeys (human-owned)
+├── arch.md          # source and topology summary (Go; the designer owns the application map)
+├── playbooks/       # repair guidance and typed Go programs (responder-owned)
+├── lib/             #   shared Go helpers for playbooks (playbook memory)
+├── corpus/          #   immutable captured replay cases (playbook memory)
+├── diagnostics/     # Go health detectors (designer) and learned detectors (responder)
+├── outcomes/        # one incident outcome document per file (controller, through the broker)
+└── deployment/      # optional deployment override, plan.yaml (deployer or human)
 ```
 
-The commit broker enforces ownership. For example, a responder can add playbooks and learned detectors, but it cannot rewrite the goal, the health detectors, the architecture summary, or past outcomes.
+These are the six artifact classes: goal, architecture, playbooks (with `lib/` and `corpus/`), diagnostics, outcomes, and deployment. The Go commit broker enforces ownership. For example, a responder can add playbooks and learned detectors, but it cannot rewrite the goal, the health detectors, the architecture summary, or past outcomes.
 
 ## Reproducing the SREGym evaluation
 
@@ -144,20 +145,22 @@ uv run python -m benchmarks.sregym.run benchmarks/sregym/experiments/sdo_example
 uv run python -m benchmarks.sregym.run benchmarks/sregym/experiments/codex_baseline_example.toml
 ```
 
-To resume a run, pass its log directory instead: `uv run python -m benchmarks.sregym.run third_party/sregym/logs/<run-dir>/`. The benchmark code is an adapter around SDO: production packages under `sdo/` and `controller/` never import from it.
+To resume a run, pass its log directory instead: `uv run python -m benchmarks.sregym.run third_party/sregym/logs/<run-dir>/`. The benchmark code is an adapter around SDO: production packages under `sdo/` never import from it.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `sdo/` | Python runtime: lifecycle (deploy, architecture, health judge), responder, contracts, operational memory and commit broker, controller installation, `sdo` CLI |
-| `sdo/operator/sdk/` | Public Go API for writing detectors |
+| `sdo/` | Python agent runtime (source deployer, detection designer, responder, onboarding), agent skills, typed contracts, and operational-memory adapters |
+| `sdo/operator/` | Go operator: `sdo-operator` CLI, host and lifecycle, commit broker, operability report, worker registry, installer |
+| `sdo/operator/sdk/` | Public Go API for writing detectors and playbook programs |
 | `sdo/operator/core/` | Detector execution and snapshot validation |
-| `sdo/operator/runtime/` | The long-running controller: scheduling, findings, batching, responder dispatch, durable state |
+| `sdo/operator/runtime/` | The long-running controller: scheduling, findings, incidents, responder dispatch, durable state |
 | `sdo/operator/builder/` | Builds and validates an application-specific controller from `.sdo/diagnostics` |
 | `sdo/contracts/proto/` | Shared contract schemas; Go and Python code is generated from them |
 | `libs/` | Shared helpers: the structured agent-CLI runner, model configuration, neutral runtime utilities |
 | `benchmarks/sregym/` | SREGym adapter, protocol clients, experiment runner, fast-loop harness, analysis |
+| `benchmarks/fuzzops/` | [fuzzops](https://github.com/self-defining-systems/fuzzops) adapter: SDO operates a fuzzops app pack while fuzzops injects faults and grades |
 | `apps/` | Applications used for source-deployment evaluation (Git submodules) |
 | `tests/` | Unit and integration tests |
 
@@ -167,7 +170,7 @@ To resume a run, pass its log directory instead: `uv run python -m benchmarks.sr
 
 ```bash
 bash scripts/format_code.sh      # ruff format
-bash scripts/check_errors.sh     # ruff lint, tach architecture boundaries, proto checks
+bash scripts/check_errors.sh     # ruff, tach, pyright, Go checks, proto drift
 uv run pytest tests/unit/
 (cd sdo/operator/runtime && go test ./...)
 ```
