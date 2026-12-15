@@ -1,18 +1,59 @@
 name: SDOBench
+# No path filter on the triggers: `Required SDOBench CI` must report on every pull
+# request and merge-queue entry, or a required check would wait forever. The
+# `changes` job decides whether the SDOBench jobs run.
 on:
   push:
     branches: [main]
-    paths: ['sdobench/**', '.github/workflows/sdobench.yml']
   pull_request:
-    paths: ['sdobench/**', '.github/workflows/sdobench.yml']
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
+# A push to main or a merge-queue entry is never cancelled; pull requests share one
+# group per ref and cancel their superseded runs.
 concurrency:
-  group: sdobench-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'push' && format('sdobench-push-{0}', github.sha) || format('sdobench-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
+  changes:
+    name: SDOBench changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      sdobench: ${{ steps.filter.outputs.sdobench }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      # Fails closed: any event or base this cannot diff against runs the SDOBench jobs.
+      - name: Detect SDOBench changes
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) BASE="$PR_BASE"; RANGE="${BASE}...HEAD" ;;
+            merge_group) BASE="$QUEUE_BASE"; RANGE="${BASE}..HEAD" ;;
+            push) BASE="$PUSH_BASE"; RANGE="${BASE}..HEAD" ;;
+            *) BASE="" ;;
+          esac
+          if [ -z "$BASE" ] || [ -z "${BASE//0/}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            changed=true
+          elif [ -n "$(git diff --name-only "$RANGE" -- sdobench .github/workflows/sdobench.yml)" ]; then
+            changed=true
+          else
+            changed=false
+          fi
+          echo "sdobench=$changed" | tee -a "$GITHUB_OUTPUT"
   go:
+    needs: changes
+    if: needs.changes.outputs.sdobench == 'true'
     name: SDOBench Go build, vet, test, lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -21,6 +62,8 @@ jobs:
         working-directory: sdobench
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
       # The module has no dependencies (no go.sum), so there is nothing to cache.
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
@@ -53,6 +96,8 @@ jobs:
       - name: no outside benchmark names
         run: bash scripts/check-names.sh
   viewer:
+    needs: changes
+    if: needs.changes.outputs.sdobench == 'true'
     name: SDOBench viewer types and page up to date
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -61,6 +106,8 @@ jobs:
         working-directory: sdobench
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version-file: sdobench/go.mod
@@ -71,3 +118,58 @@ jobs:
           cache: npm
           cache-dependency-path: sdobench/viewer/package-lock.json
       - run: make viewer-check
+  required-sdobench-ci:
+    name: Required SDOBench CI
+    needs: [changes, go, viewer]
+    # always(): the gate must report on every run, including one whose SDOBench jobs
+    # were skipped because nothing under sdobench/ changed.
+    if: always()
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts/ci_superseded.py
+          sparse-checkout-cone-mode: false
+      # A stack restack force-pushes head and base in one second: two runs start for
+      # one commit and concurrency cancels the older, whose cancelled jobs would
+      # leave a failing required check beside the newer run's verdict.
+      - name: Detect a run superseded by a newer run for this commit
+        id: superseded
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS_URL: repos/${{ github.repository }}/actions/workflows/sdobench.yml/runs?event=pull_request&head_sha=${{ github.event.pull_request.head.sha }}&per_page=100
+          RUN_ID: ${{ github.run_id }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RESULTS: ${{ needs.changes.result }} ${{ needs.go.result }} ${{ needs.viewer.result }}
+        run: |
+          # shellcheck disable=SC2086 # RESULTS is deliberately split into words
+          gh api "$RUNS_URL" | python3 scripts/ci_superseded.py "$RUN_ID" "$PULL_REQUEST" "$HEAD_SHA" $RESULTS | sed 's/^/value=/' >> "$GITHUB_OUTPUT"
+      - name: Require the applicable SDOBench jobs to succeed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CHANGED: ${{ needs.changes.outputs.sdobench }}
+          GO: ${{ needs.go.result }}
+          VIEWER: ${{ needs.viewer.result }}
+          SUPERSEDED: ${{ steps.superseded.outputs.value }}
+        run: |
+          if [ "$SUPERSEDED" = true ]; then
+            echo "::notice::Superseded by a newer run for this commit; that run reports the verdict."
+            exit 0
+          fi
+          echo "changes=$CHANGES sdobench=$CHANGED go=$GO viewer=$VIEWER"
+          test "$CHANGES" = success
+          if [ "$CHANGED" = true ]; then
+            test "$GO" = success && test "$VIEWER" = success
+          elif [ "$CHANGED" = false ]; then
+            test "$GO" = skipped && test "$VIEWER" = skipped
+          else
+            exit 1
+          fi
