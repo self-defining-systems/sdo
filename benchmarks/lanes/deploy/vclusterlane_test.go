@@ -11,8 +11,8 @@ import (
 // values renders vcluster-lane.sh's vcluster values with the given environment.
 func values(t *testing.T, env ...string) string {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", `set -e; source <(sed -n '/^write_values()/,/^}/p' vcluster-lane.sh); write_values chelan4 /dev/stdout`)
-	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "SDOBENCH_ENTRY_HOST=192.168.1.108"}, env...)
+	cmd := exec.Command("bash", "-c", `set -e; source <(sed -n '/^write_values()/,/^}/p' vcluster-lane.sh); write_values host-b /dev/stdout`)
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "SDOBENCH_ENTRY_HOST=192.0.2.8"}, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -24,9 +24,9 @@ func values(t *testing.T, env ...string) string {
 func TestVclusterLaneValues(t *testing.T) {
 	v := values(t)
 	for _, want := range []string{
-		"kubernetes.io/hostname: chelan4",           // control plane pinned to the chosen node
+		"kubernetes.io/hostname: host-b",            // control plane pinned to the chosen node
 		"type: NodePort",                            // the API server is reached at ENTRY:NODEPORT
-		"extraSANs: [192.168.1.108]",                // ... and its certificate names ENTRY
+		"extraSANs: [192.0.2.8]",                    // ... and its certificate names ENTRY
 		`services.nodeports: "10"`,                  // room for an app with several NodePorts
 		"limits.cpu: null",                          // no limits.* in the quota: pods without limits are admitted
 		"limits.memory: null",                       //

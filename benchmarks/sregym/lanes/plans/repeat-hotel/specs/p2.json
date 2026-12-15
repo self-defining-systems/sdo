@@ -10,7 +10,7 @@
   "ready_timeout": "40m",
   "cap": "30m",
   "lanes": 1,
-  "hosts": ["spokane1"],
+  "hosts": ["host-nfs"],
   "lane": {"cpus": 8, "memory": "28Gi"},
   "keep_lanes": true
 }

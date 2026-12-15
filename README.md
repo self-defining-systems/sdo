@@ -79,8 +79,8 @@ sdo-operator host --repository /path/to/application \
   --goal-file /path/to/health-objective.md \
   --journeys-file /path/to/user-journeys.txt \
   --operation-id my-app-bootstrap \
-  --controller-image sdo-controller:v0.1.0 \
-  --responder-image sdo-responder:v0.1.0 \
+  --controller-image sdo-controller:v0.2.0 \
+  --responder-image sdo-responder:v0.2.0 \
   --buildkit-image 'moby/buildkit@sha256:<pinned-digest>' \
   --repository-pvc sdo-application-repository \
   --credentials-secret sdo-agent-credentials \

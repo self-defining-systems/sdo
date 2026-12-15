@@ -45,7 +45,7 @@ paths, tuning knobs) go in the host's `workload_env` instead:
 
 ```yaml
 hosts:
-  spokane1:
+  host-a:
     env: {SDOBENCH_REGISTRY_PORT: "5002"}          # every step on the host
     workload_env:
       "benchmarks/sregym/lanes/run.sh workload": {SREGYM_LANES_PACKS: "sgl1=apps/a sgl2=apps/b"}   # only steps of this workload
@@ -190,7 +190,7 @@ A host may label its lanes, and a spec may say which lanes it takes:
 
 ```yaml
 hosts:
-  spokane1:
+  host-a:
     clusters: [cs1, sgl3]
     lane_labels:
       sgl3: {workload: sregym}       # any key and value; lanes does not interpret them

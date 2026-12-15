@@ -29,7 +29,7 @@ alarms: {factor: 2, idle_lane: 10m, arm_stall: 90m, hook: "notify-send lanes \"$
   item picks one with `group:` and may add `vars` and a `spec` of its own:
   ```yaml
   groups:
-    gitlab: {vars: {pool: tp2-pool-g}, spec: {app: examples/gitlab, namespace: fg1, lane: {cpus: 8, memory: 30Gi}, hosts: [spokane1, chelan4], claim: "${item.pool}"}}
+    gitlab: {vars: {pool: tp2-pool-g}, spec: {app: examples/gitlab, namespace: fg1, lane: {cpus: 8, memory: 30Gi}, hosts: [host-a, host-b], claim: "${item.pool}"}}
   items:
     - {id: gmem, group: gitlab, vars: {a: "..."}}
     - {id: gbig, group: gitlab, spec: {lane: {cpus: 16}}}     # merges into the group's lane map

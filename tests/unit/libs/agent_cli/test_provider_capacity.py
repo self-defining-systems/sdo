@@ -34,7 +34,7 @@ def test_host_pools_are_independent_and_app_mounts_share_tokens(tmp_path: Path, 
     from libs.agent_cli.provider_capacity import prepare_host_pool
 
     with ExitStack() as stack:
-        for host, share in zip(("chelan5", "chelan4"), shares, strict=True):
+        for host, share in zip(("host-a", "host-b"), shares, strict=True):
             root = tmp_path / host / "pool"
             aliases = [tmp_path / host / app / "opus-pool" for app in ("hotel", "social")]
             prepare_host_pool(root, aliases, capacity=share)
@@ -61,7 +61,7 @@ def test_host_worker_never_starts_without_its_token(tmp_path: Path, fault: str) 
     root = tmp_path / "pool"
     environment = {
         "SDO_OPUS_POOL_MODE": "per_host",
-        "SDO_OPUS_POOL_HOST_ID": "chelan5",
+        "SDO_OPUS_POOL_HOST_ID": "host-a",
         "SDO_OPUS_POOL_DIR": str(root),
     }
     if fault != "missing":

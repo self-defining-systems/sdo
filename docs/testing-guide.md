@@ -35,7 +35,7 @@ A test that maps to none of these is a candidate for deletion.
 Kubernetes version and returns a client configuration and a kubeconfig file:
 `env := envtestio.Start(t)`, then `env.Client(t)`, `env.Kubeconfig`, `env.CreateNamespace(t, "app")`. The first use
 downloads the binaries into `$SDO_ENVTEST_CACHE` (default the user cache dir; on the lane hosts export
-`SDO_ENVTEST_CACHE=/mnt/data/shli/cache/envtest`), or set `KUBEBUILDER_ASSETS` to an existing directory. There is no
+`SDO_ENVTEST_CACHE` to a directory on local disk), or set `KUBEBUILDER_ASSETS` to an existing directory. There is no
 controller manager, scheduler or kubelet: nothing reconciles, Pods stay Pending, and namespaces never finish
 terminating. PR and nightly CI cache the binaries in `~/.cache/sdo-envtest`, keyed by the Kubernetes version
 (bump the key with `envtestio.KubernetesVersion`); a cache miss runs `scripts/install_envtest.sh` once (pinned controller-tools release, SHA-512 checked, retried) and CI exports `KUBEBUILDER_ASSETS`; tests do not download in CI. Locally the same script, or the first test, fills the cache. Tests that start it belong in
@@ -103,9 +103,9 @@ subject: `Check` runs the same acceptance and advisory stages without the contro
 
 ## Onboarding end-to-end without a cluster
 
-The onboarding, advance and rehearsal tests below live in the test-only Go module `sdo/operator/integration`
-(`sdo.dev/operator/integration`), not in `operatorcli`. The rehearsal needs `sdo.dev/operator/runtime` (envtest,
-the controller's adoption and maintenance types), and runtime requires the root module, so the root `go.mod` must
+The onboarding tests below live in the test-only Go module `sdo/operator/integration`
+(`sdo.dev/operator/integration`), not in `operatorcli`. A cross-module test may need `sdo.dev/operator/runtime`
+(envtest, the controller's types), and runtime requires the root module, so the root `go.mod` must
 not require runtime: that would be a require cycle hidden by the `replace` directives, and it would put the whole
 controller runtime and envtest stack into the production module graph. No module requires `integration`; it
 `replace`s the local modules and reaches `operatorcli`'s unexported wiring through the exported seams in
@@ -123,53 +123,6 @@ It asserts the first known-good proposal is accepted with a clean base, that a w
 typed diagnostics from the judge's check and the broker, and that a changed rejection is not a repeat.
 Each top-level test is one onboarding (about 6 s, mostly broker git processes); run it before a live
 onboarding: `go test -tags=integration -short -run TestOnboarding ./...` in `sdo/operator/integration`.
-
-`integration/advance_lifecycle_integration_test.go` extends the harness to an upstream advance: a synthetic Helm
-chart with a hash-named Job is onboarded from a provided plan in the stable form Go proposes
-(`rendered.SummarizeWorkloads`: workload identities and image repositories), upstream then releases a revision that
-only bumps image tags, and the production `lifecycle.Advancer` (real broker, helm render and Deployer over a fake
-cluster) must accept it with no agent Job. It takes about 15 s: an onboarding spawns about 500 git processes.
-
-## Replay rehearsal: chart releases without a cluster
-
-`integration/rehearsal_integration_test.go` replays a sequence of chart releases through SDO's real upstream-follow
-path and reports every blocker of every release in one run (it continues past a held release, as the follower polls
-the next revision). Real: a kube-apiserver and etcd (`runtime/envtestio`: immutable fields, defaulting, server-side
-apply, generation, RBAC), the helm render with the discovered (or recorded) render environment, the Coordinator's
-onboarding and the broker with its validation subprocess, `lifecycle.Advancer`, the Deployer with its kubectl
-backend, the operability reports, and the controller's accepted-source inventory check
-(`runtime.NewSourceInventory(...).Findings`) over the live namespace with the namespace onboarding record. After every accepted release it also runs `runtime.AdoptionPass` (the controller's ownership adoption) twice: the first pass writes acceptance records (a Deployment's annotation write moves its generation, logged), the second must be a no-op (no error, no `SpecChangeSkipped`, no generation moved). Stand-ins:
-`internal/rehearsal`'s fake kubelet and workload/Job/garbage-collection controllers on an injected clock (every SDO
-wait advances the clock and runs one reconcile step), per-object `Behavior`s (a Job failing N times or forever, long
-attempts restarted in place, slow readiness), image resolution (any tag pins to a digest), the scripted health judge,
-a scripted health verdict (readiness plus an optional warm-up) and recording stubs for the deployment agent and the
-detection designer. Per release it writes adopted/outcome, hold cause and owner, agent dispatches, incidents,
-recreates, objects left over from earlier releases, drift findings, generation changes (with the live spec paths
-that moved), operability report validity and duplicate check IDs, as `rehearsal.json` and `rehearsal.txt`
-(`SDO_REHEARSAL_OUT=<dir>`).
-
-The controller's detector and incident loop is modeled by `internal/rehearsal.ControllerModel` (one pass per injected wait,
-two generic detectors: a Service with no ready pod, a workload below its ready replicas). It reads the real maintenance
-ConfigMap and acknowledges a pause through the controller's own `runtime.MaintenanceAcker`, keeping the in-flight
-evaluation race (`DrainTicks`). A release the advance accepted that opened an incident is a blocker ("incident opened
-by an accepted advance"); an unacknowledged pause in the advance makes the PR tier fail. It does not run the real
-detectors, so what a detector reports during a rollout still needs a live run.
-
-- PR tier: `go test -tags=integration -run TestReplayRehearsalOfASyntheticChart ./...` in `sdo/operator/integration`
-  (about 30 s): a synthetic chart with a hash-named Job, a fixed-name bucket Job, a StatefulSet and a
-  `templates/shared-secrets/` hook over four releases (one recreated Job that fails every attempt). The fake kubelet
-  also runs the live-only writers: the Deployment controller's `deployment.kubernetes.io/revision` annotation and a
-  HorizontalPodAutoscaler controller that scales its target through the scale subresource, one replica higher each
-  release. A deploy or adoption that applies `spec.replicas` over the autoscaler's count is a kubelet error, and the
-  adoption passes must stay no-ops.
-- Nightly or manual, the real GitLab releases (`apps/gitlab/releases.json`, vendored as the lane does):
-  `uv run python -m benchmarks.sregym.fastloop gitlab rehearse --out <dir> [--limit N] [--behaviors JSON]
-  [--warm-up 2m]` (about 7 min for 10.4.2 and four releases). Any driver can write the input file that
-  `TestReplayRehearsalFromInput` reads from `SDO_REHEARSAL_INPUT`.
-
-Run it before a live replay. It cannot show what needs real containers: what an application's Job actually does on
-retained state (the non-idempotent bucket Job), image delivery to nodes, real warm-up and probe timing, and resource
-pressure.
 
 ## Waiting in Go tests
 
@@ -318,7 +271,6 @@ Service drift when another object cannot render.
 The scripted Level 6 uses a private lane:
 
 ```bash
-source /mnt/data/shli/cache/env.sh
 flock /absolute/path/to/shared/rendered-lock.lock env \
   SDO_LK1_RUN_DIR=/absolute/path/outside/repository/lk1-e2e \
   bash scripts/test_rendered_lock_kind.sh
@@ -525,8 +477,7 @@ table, `rules.go`. It runs in `scripts/check_go_core.sh` (about 1 s) or alone wi
 type-checking, so negative-control fixtures under `testdata/` need no real dependencies.
 
 - R1 core packages import no tool library (helm, kustomize, go-containerregistry, buildkit)
-  and no plugin implementation subpackage (`render/<x>`, `imagesrc/<x>`, `upstream/<x>`,
-  `telemetry/<x>`).
+  and no plugin implementation subpackage (`render/<x>`, `imagesrc/<x>`, `telemetry/<x>`).
 - R2 an implementation imports only its family interface and support package, `contracts`,
   `sdk`, stdlib and tool libraries: no core package, no sibling.
 - R3 only `operatorcli` and tests import implementation subpackages.
@@ -823,10 +774,9 @@ falling back to a model. Use a private `SDO_AGENT_SCRIPT_STATE` directory per
 worker; `launch` creates one automatically. Results are literal and commands are
 rerun: no recorded output is substituted for live evidence.
 
-Before every Go or uv command on the shared host, source the cached environment:
+On a shared host, keep the Go and uv caches (`GOCACHE`, `GOMODCACHE`, `UV_CACHE_DIR`) on local disk before these commands:
 
 ```bash
-source /mnt/data/shli/cache/env.sh
 uv run python -m benchmarks.sregym.agent_script validate /absolute/script.yaml
 uv run python -m benchmarks.sregym.agent_script convert --role responder \
   --out /absolute/editable-script.json /absolute/model_io/request-digest/*.json
@@ -942,7 +892,6 @@ Captured repair reflection can be prepared as an ordinary version 1 script,
 without editing the accepted checkout during generation:
 
 ```bash
-source /mnt/data/shli/cache/env.sh
 uv run python -m benchmarks.sregym.fastloop.reflection_script \
   --task /absolute/agent-task.json --capture /absolute/corpus \
   --out /absolute/results/reflection-script.json
@@ -961,7 +910,6 @@ for task generation, writable exchange state and replay.
 The responder half can also be generated without checkout side effects:
 
 ```bash
-source /mnt/data/shli/cache/env.sh
 uv run python -m benchmarks.sregym.fastloop.responder_script \
   --task /absolute/agent-task.json --out /absolute/results/responder-script.json
 SDO_AGENT_SCRIPT=/absolute/results/responder-script.json \

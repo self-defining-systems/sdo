@@ -31,7 +31,6 @@ Not yet moved from SDOBench: the manual (`docs/bench.md`), which still describes
 ## Build and test
 
 ```bash
-source /mnt/data/shli/cache/env.sh        # NVMe Go caches on the lab hosts
 cd benchmarks/lanes
 go build -o bin/lanes ./cmd/lanes
 go test -tags=integration ./...                             # fake kind, kubectl and sdobench under internal/bench/testdata

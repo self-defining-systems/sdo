@@ -32,8 +32,8 @@ from benchmarks.sregym.hosts.steps import (
 from benchmarks.sregym.hosts.verify import FAIL, PASS, WARN, render_table, run_checks
 from tests.unit.benchmarks.sregym.hosts.fake_target import FakeTarget
 
-CHELAN4 = HostFacts(cores=64, mem_total_kib=263801904)
-SPOKANE1 = HostFacts(cores=224, mem_total_kib=791087316)
+HOST_B = HostFacts(cores=64, mem_total_kib=263801904)
+HOST_NFS = HostFacts(cores=224, mem_total_kib=791087316)
 MINIMAL = """
 [hosts.h1]
 lane_root = "/data/lanes"
@@ -46,10 +46,10 @@ enabled = false
 
 def test_slice_limits_derive_from_the_hosts_cores_and_ram() -> None:
     defaults = SliceSettings()
-    chelan4 = derive_slice(defaults, CHELAN4)
-    assert (chelan4.memory_high_bytes, chelan4.memory_max_bytes, chelan4.cpu_quota_pct) == (117 * GIB, 125 * GIB, 2800)
-    spokane1 = derive_slice(defaults, SPOKANE1)
-    assert (spokane1.memory_high_bytes, spokane1.memory_max_bytes, spokane1.cpu_quota_pct) == (
+    host_b = derive_slice(defaults, HOST_B)
+    assert (host_b.memory_high_bytes, host_b.memory_max_bytes, host_b.cpu_quota_pct) == (117 * GIB, 125 * GIB, 2800)
+    host_nfs = derive_slice(defaults, HOST_NFS)
+    assert (host_nfs.memory_high_bytes, host_nfs.memory_max_bytes, host_nfs.cpu_quota_pct) == (
         354 * GIB,
         377 * GIB,
         9800,
@@ -57,14 +57,14 @@ def test_slice_limits_derive_from_the_hosts_cores_and_ram() -> None:
 
 
 def test_slice_overrides_are_absolute() -> None:
-    spec = derive_slice(SliceSettings(memory_max_gib=128, cpu_cores=40, cpu_weight=50), CHELAN4)
+    spec = derive_slice(SliceSettings(memory_max_gib=128, cpu_cores=40, cpu_weight=50), HOST_B)
     assert (spec.memory_high_bytes, spec.memory_max_bytes, spec.cpu_quota_pct) == (120 * GIB, 128 * GIB, 4000)
     with pytest.raises(ValueError, match="memory_high_gib"):
         SliceSettings(memory_high_gib=9, memory_max_gib=8)
 
 
 def test_rendered_slice_is_the_hand_applied_file() -> None:
-    text = render_slice("sdo-eval.slice", derive_slice(SliceSettings(), CHELAN4))
+    text = render_slice("sdo-eval.slice", derive_slice(SliceSettings(), HOST_B))
     assert text.splitlines() == [
         "[Unit]",
         "Description=SDO eval lanes: hard caps so a storm inside our lanes cannot make the host unresponsive",
@@ -82,10 +82,10 @@ def test_rendered_slice_is_the_hand_applied_file() -> None:
     ]
 
 
-def test_checked_in_hosts_parse_and_spokane1_keeps_everything_off_nfs() -> None:
+def test_checked_in_hosts_parse_and_the_nfs_host_keeps_everything_off_nfs() -> None:
     hosts = load_hosts(DEFAULT_CONFIG)
-    assert {"chelan5", "chelan4", "spokane1"} <= set(hosts)
-    assert hosts["spokane1"].lane_root.startswith("/mnt/nvme1/")
+    assert {"host-a", "host-b", "host-nfs"} <= set(hosts)
+    assert hosts["host-nfs"].lane_root.startswith("/mnt/local/")
     assert "password" not in DEFAULT_CONFIG.read_text().lower()
 
 
@@ -122,7 +122,7 @@ def _host(extra: str = "", *, mounts: dict[str, str] | None = None):
     hosts = parse_hosts(MINIMAL + extra)
     target = FakeTarget(fstype=mounts or {"/": "ext4"})
     target.commands[("systemctl", "is-active", "sdo-eval.slice")] = "inactive"
-    ctx = Context(host=hosts["h1"], facts=CHELAN4, target=target, home="/home/u")
+    ctx = Context(host=hosts["h1"], facts=HOST_B, target=target, home="/home/u")
     return ctx, target
 
 
@@ -323,7 +323,7 @@ def _diskwatch_ctx(extra: str = "", *, controller: str | None = None):
     target = FakeTarget()
     ctx = Context(
         host=hosts["h1"],
-        facts=CHELAN4,
+        facts=HOST_B,
         target=target,
         home="/home/u",
         controller_read=lambda path: b"#!/bin/bash\necho watch\n" if path == controller else None,
