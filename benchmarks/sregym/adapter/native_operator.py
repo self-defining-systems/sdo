@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from google.protobuf import json_format
 
-from benchmarks.fuzzops import config as operator_config
+from benchmarks.sdobench import config as operator_config
 from benchmarks.sregym.adapter.budgets import WaitKind, wait_for
 from benchmarks.sregym.adapter.deployment_source import DeploymentPolicyConfig, commit_override, deployment_plan
 from benchmarks.sregym.repository_git import host_git_command

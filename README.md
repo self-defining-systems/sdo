@@ -160,7 +160,7 @@ To resume a run, pass its log directory instead: `uv run python -m benchmarks.sr
 | `sdo/contracts/proto/` | Shared contract schemas; Go and Python code is generated from them |
 | `libs/` | Shared helpers: the structured agent-CLI runner, model configuration, neutral runtime utilities |
 | `benchmarks/sregym/` | SREGym adapter, protocol clients, experiment runner, fast-loop harness, analysis |
-| `benchmarks/fuzzops/` | [fuzzops](https://github.com/self-defining-systems/fuzzops) adapter: SDO operates a fuzzops app pack while fuzzops injects faults and grades |
+| `benchmarks/sdobench/` | [SDOBench](sdobench/) adapter: SDO operates an SDOBench app pack while SDOBench injects faults and grades |
 | `sdobench/` | SDOBench: fault injection and end-to-end operational grading for Kubernetes applications; its own Go module and CI workflow ([README](sdobench/README.md)) |
 | `apps/` | Applications used for source-deployment evaluation (Git submodules) |
 | `tests/` | Unit and integration tests |

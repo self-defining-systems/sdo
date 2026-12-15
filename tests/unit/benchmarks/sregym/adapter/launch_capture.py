@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from benchmarks.fuzzops.config import BENCH_PROFILE
+from benchmarks.sdobench.config import BENCH_PROFILE
 
 if TYPE_CHECKING:
     import pytest

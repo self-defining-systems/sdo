@@ -42,7 +42,7 @@ func TestPlanRunsInOrderAndChainsOnlyAfterAVerifiedArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := spec["operator"].(map[string]any)
-	if op["seed"] != "/art/"+l.fb.expOf("p1/a/r1")+"/memory" || op["revision"] != "9b2cadb7f" || spec["fuzzops"] != "4652656" ||
+	if op["seed"] != "/art/"+l.fb.expOf("p1/a/r1")+"/memory" || op["revision"] != "9b2cadb7f" || spec["sdobench"] != "4652656" ||
 		spec["retries"] != float64(0) || spec["marker"] != "p2-1" || spec["name"] != l.fb.expOf("p2/a/r1") {
 		t.Fatalf("rendered spec wrong: %v", spec)
 	}
@@ -171,7 +171,7 @@ func TestPlanNamesAreNeverReused(t *testing.T) {
 func TestLockRecordsPinsAndInputs(t *testing.T) {
 	l := newLab(t)
 	e := l.add(twopass)
-	if e.Lock.Pins.Workload.String() != "fuzzops@4652656" || e.Lock.Pins.Subject.String() != "sdo@9b2cadb7f" ||
+	if e.Lock.Pins.Workload.String() != "sdobench@4652656" || e.Lock.Pins.Subject.String() != "sdo@9b2cadb7f" ||
 		e.Lock.Nodes != 12 || !reflect.DeepEqual(e.Lock.Items, []string{"a", "b"}) || len(e.Lock.Templates) != 3 || e.Lock.PlanSHA == "" {
 		t.Fatalf("lock = %+v", e.Lock)
 	}
@@ -181,7 +181,7 @@ func TestLaneFreeMergeStepRunsOverDoneNodesAndFeedsLaterArms(t *testing.T) {
 	l := newLab(t)
 	plan := `
 plan: tp
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}
 arms: [{name: p1, spec: tpl-plain.yaml}, {name: p2, spec: tpl.yaml}]
 items: [a, b]
 parallel: 8
@@ -229,7 +229,7 @@ func TestPlanCompletes(t *testing.T) {
 	l := newLab(t)
 	e := l.add(`
 plan: tp
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}
 arms: [{name: p1, spec: tpl-plain.yaml}]
 items: [a, b]
 `)

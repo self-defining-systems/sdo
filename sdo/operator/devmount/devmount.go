@@ -11,7 +11,7 @@ import (
 // DefaultNodePath is where a fastloop lane's kind nodes mount the worktree.
 const DefaultNodePath = "/opt/sdo-dev"
 
-// NodePath is the node directory holding the projected sources: SDO_DEV_MOUNT_PATH when set (a fuzzops lane keeps
+// NodePath is the node directory holding the projected sources: SDO_DEV_MOUNT_PATH when set (an SDOBench lane keeps
 // them under its evidence mount, which every node already has), else DefaultNodePath.
 func NodePath() string {
 	if path := os.Getenv("SDO_DEV_MOUNT_PATH"); path != "" {

@@ -15,18 +15,18 @@ from pathlib import Path
 CI_WHOLE_TREE = True
 
 ROOT = Path(__file__).resolve().parents[5]
-ROOTS = ("benchmarks/sregym", "benchmarks/lanes", "benchmarks/fuzzops")
+ROOTS = ("benchmarks/sregym", "benchmarks/lanes", "benchmarks/sdobench")
 CALLS = {"run", "check_output", "check_call", "call"}
 
 #: file -> its unbounded calls. Only ever lowered. Most are kind- or toy-only or local ``git`` (see the EKS sweep).
 CEILINGS: dict[str, int] = {
-    "benchmarks/fuzzops/cellevidence.py": 1,
-    "benchmarks/fuzzops/eks_faults.py": 1,
-    "benchmarks/fuzzops/hooks.py": 3,
-    "benchmarks/fuzzops/install.py": 6,
-    "benchmarks/fuzzops/pack.py": 3,
-    "benchmarks/fuzzops/sink.py": 2,
-    "benchmarks/fuzzops/workload.py": 2,
+    "benchmarks/sdobench/cellevidence.py": 1,
+    "benchmarks/sdobench/eks_faults.py": 1,
+    "benchmarks/sdobench/hooks.py": 3,
+    "benchmarks/sdobench/install.py": 6,
+    "benchmarks/sdobench/pack.py": 3,
+    "benchmarks/sdobench/sink.py": 2,
+    "benchmarks/sdobench/workload.py": 2,
     "benchmarks/sregym/agent_script/cli.py": 2,
     "benchmarks/sregym/agent_script/judge_example.py": 1,
     "benchmarks/sregym/agent_script/synthetic_health_judge.py": 1,

@@ -12,7 +12,7 @@ var errNoRef = errors.New("no such ref")
 
 const refPlan = `
 plan: tp
-pins: {workload: fuzzops@HEAD, subject: "sdo@origin/main:/src/sdo"}
+pins: {workload: sdobench@HEAD, subject: "sdo@origin/main:/src/sdo"}
 arms: [{name: a, spec: tpl-plain.yaml}]
 items: [x]
 `
@@ -54,8 +54,8 @@ func TestRefPinsAreResolvedToFullRevisionsAtAdd(t *testing.T) {
 	if err := json.Unmarshal(mustRead(t, l.fb.subs[0].SpecPath), &spec); err != nil {
 		t.Fatal(err)
 	}
-	if spec["fuzzops"] != shaHead || spec["operator"].(map[string]any)["revision"] != shaMain {
-		t.Fatalf("rendered pins %v %v", spec["fuzzops"], spec["operator"])
+	if spec["sdobench"] != shaHead || spec["operator"].(map[string]any)["revision"] != shaMain {
+		t.Fatalf("rendered pins %v %v", spec["sdobench"], spec["operator"])
 	}
 	if strings.Contains(string(mustRead(t, filepath.Join(l.dir(), "plan.json"))), "HEAD") {
 		t.Error("the stored plan still holds the ref")

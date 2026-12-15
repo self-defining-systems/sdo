@@ -1,6 +1,6 @@
 # Lanes quickstart
 
-How to run an eval without remembering commands. Every command takes `--root R` (or set `FUZZOPS_BENCH_ROOT=R` once).
+How to run an eval without remembering commands. Every command takes `--root R` (or set `SDOBENCH_BENCH_ROOT=R` once).
 For the full design see [plan.md](plan.md), [host-safety.md](host-safety.md) and [contract.md](contract.md).
 
 ## 1. What lanes is
@@ -11,7 +11,7 @@ results. It knows no benchmark; a benchmark plugs in as an adapter.
 
 ```bash
 cd benchmarks/lanes && go build -o bin/lanes ./cmd/lanes
-export FUZZOPS_BENCH_ROOT=/data/bench-root       # the results root: hosts.yaml, specs, plans, logs
+export SDOBENCH_BENCH_ROOT=/data/bench-root       # the results root: hosts.yaml, specs, plans, logs
 bin/lanes manager start                          # start the manager as a systemd --user unit (restarts on failure)
 bin/lanes manager status                         # unit state, binary path and revision, root
 bin/lanes manager logs                           # follow the manager log (bench.log)
@@ -24,7 +24,7 @@ manager from taking over the same root. The CLI warns if linger is off because u
 
 ## 2. Set up a host once
 
-Add the host to `$FUZZOPS_BENCH_ROOT/hosts.yaml`. Keep `reserve`, `kernel_minimums` and `health` if you want to tune them;
+Add the host to `$SDOBENCH_BENCH_ROOT/hosts.yaml`. Keep `reserve`, `kernel_minimums` and `health` if you want to tune them;
 the defaults suit most hosts (see host-safety.md).
 
 ```yaml
@@ -74,7 +74,7 @@ one runs `p1` for each item, then `p2` seeded with what `p1` produced.
 
 ```yaml
 plan: demo-1                         # at most 24 characters
-pins: {workload: fuzzops@HEAD}       # refs are resolved once, so the run is reproducible
+pins: {workload: sdobench@HEAD}       # refs are resolved once, so the run is reproducible
 arms:
   - {name: p1, spec: specs/p1.yaml}
   - {name: p2, spec: specs/p2.yaml}  # its spec has operator.seed: "${artifact.memory}"
@@ -163,5 +163,5 @@ lanes status                               # experiments, lanes, hosts, last day
 ## 6. Adding a new benchmark
 
 A benchmark plugs in as a workload adapter (the app, fault injection and grading) and a subject adapter (the system
-under test), and returns a grade object with a boolean `valid`. Follow [contract.md](contract.md); fuzzops
-(`benchmarks/fuzzops/`) and SREGym (`benchmarks/sregym/`) are the two worked examples.
+under test), and returns a grade object with a boolean `valid`. Follow [contract.md](contract.md); SDOBench
+(`benchmarks/sdobench/`) and SREGym (`benchmarks/sregym/`) are the two worked examples.

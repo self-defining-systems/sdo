@@ -21,8 +21,8 @@ type HostOps interface {
 	// Start writes the step into <staging>/<lane>/<id>/step.json and starts it detached.
 	Start(ctx context.Context, s Step) error
 	// Probe reports how the given steps stand (lane -> step id), the host's
-	// 5-minute load and the in-flight markers in the given fuzzops checkouts.
-	Probe(ctx context.Context, steps map[string]string, fuzzops []string) (Probe, error)
+	// 5-minute load and the in-flight markers in the given sdobench checkouts.
+	Probe(ctx context.Context, steps map[string]string, sdobench []string) (Probe, error)
 	// Fetch copies a finished step's directory to dest and checks it against its manifest.
 	Fetch(ctx context.Context, lane, id, dest string) error
 	// Salvage copies what a step that ended without a result left to dest, beside what is there already (an entry that
@@ -112,7 +112,7 @@ var startGrace = 30 * time.Second
 var procDir = "/proc"
 
 // ProbeStaging reads the steps' states under staging on this machine.
-func ProbeStaging(staging string, steps map[string]string, fuzzops []string) Probe {
+func ProbeStaging(staging string, steps map[string]string, sdobench []string) Probe {
 	p := Probe{Steps: map[string]string{}, Cores: runtime.NumCPU()}
 	for lane, id := range steps {
 		dir := filepath.Join(staging, lane, id)
@@ -144,7 +144,7 @@ func ProbeStaging(staging string, steps map[string]string, fuzzops []string) Pro
 		}
 	}
 	p.CPUPressure = readCPUPressure(filepath.Join(procDir, "pressure", "cpu"))
-	for _, fz := range fuzzops {
+	for _, fz := range sdobench {
 		ms, _ := filepath.Glob(filepath.Join(fz, "results", "state", "inflight", "*.json"))
 		for _, m := range ms {
 			p.Inflight = append(p.Inflight, strings.TrimSuffix(filepath.Base(m), ".json"))
@@ -216,7 +216,7 @@ func detach(bin, stepPath string, prefix ...string) string {
 // localHost runs steps on the manager's machine.
 type localHost struct {
 	staging  string
-	bin      string // fuzzops-bench (the manager's own executable)
+	bin      string // sdobench-bench (the manager's own executable)
 	health   HealthThresholds
 	mins     map[string]int64 // kernel minimums to read (kernelmin.go)
 	env      []string         // KEY=VALUE of the host's env
@@ -244,8 +244,8 @@ func (h localHost) Kill(ctx context.Context, lane, id string) error {
 	return exec.CommandContext(ctx, "sh", "-c", killScript(filepath.Join(h.staging, lane, id, "step.json"), stepKillGrace)).Run()
 }
 
-func (h localHost) Probe(ctx context.Context, steps map[string]string, fuzzops []string) (Probe, error) {
-	p := ProbeStaging(h.staging, steps, fuzzops)
+func (h localHost) Probe(ctx context.Context, steps map[string]string, sdobench []string) (Probe, error) {
+	p := ProbeStaging(h.staging, steps, sdobench)
 	if !h.noCanary {
 		p.Canary, _ = localCanary(ctx, h.health.ProbeTimeout, h.mins)
 	}

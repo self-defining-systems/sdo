@@ -9,19 +9,19 @@ import (
 // Where a results root was found (ResolveRoot).
 const (
 	SourceFlag    = "--bench"
-	SourceEnv     = "$FUZZOPS_BENCH_ROOT"
-	SourceManager = "the running fuzzops-bench manager"
+	SourceEnv     = "$SDOBENCH_BENCH_ROOT"
+	SourceManager = "the running sdobench-bench manager"
 )
 
-// PointerPath is the well-known file where `fuzzops-bench serve` records the
-// root it manages: $XDG_STATE_HOME/fuzzops/bench-root, else
-// ~/.local/state/fuzzops/bench-root. "" when the host has neither variable.
+// PointerPath is the well-known file where `sdobench-bench serve` records the
+// root it manages: $XDG_STATE_HOME/sdobench/bench-root, else
+// ~/.local/state/sdobench/bench-root. "" when the host has neither variable.
 func PointerPath(getenv func(string) string) string {
 	if d := getenv("XDG_STATE_HOME"); d != "" {
-		return filepath.Join(d, "fuzzops", "bench-root")
+		return filepath.Join(d, "sdobench", "bench-root")
 	}
 	if h := getenv("HOME"); h != "" {
-		return filepath.Join(h, ".local", "state", "fuzzops", "bench-root")
+		return filepath.Join(h, ".local", "state", "sdobench", "bench-root")
 	}
 	return ""
 }

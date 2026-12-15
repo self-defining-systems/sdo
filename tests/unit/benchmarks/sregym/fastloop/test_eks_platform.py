@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from benchmarks.fuzzops import sink
-from benchmarks.fuzzops.config import operator_env
 from benchmarks.lanes.eks import EksLane
+from benchmarks.sdobench import sink
+from benchmarks.sdobench.config import operator_env
 from benchmarks.sregym.adapter.cluster_resources import (
     BenchmarkClusterResourcesConfig,
     evidence_claim_volume,

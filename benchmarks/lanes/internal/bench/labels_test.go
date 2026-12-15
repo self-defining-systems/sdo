@@ -24,7 +24,7 @@ const labeledHost = `hosts:
       open: {workload: sregym, shared: "true"}
       both: {workload: gitlab, pool: a}
 checkouts:
-  fuzzops: {abc: {h: /fz}}
+  sdobench: {abc: {h: /fz}}
 `
 
 func TestLaneAcceptsASpecOnlyWhenItsLabelsSatisfyTheSelector(t *testing.T) {

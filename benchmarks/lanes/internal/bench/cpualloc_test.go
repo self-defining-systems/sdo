@@ -422,7 +422,7 @@ func TestAllocatorSaysWhatToDoWithACorruptLedger(t *testing.T) {
 // handed out twice. The default is per user, private to that user.
 func TestDefaultLedgerIsPerUserAndPrivate(t *testing.T) {
 	varTmp := withVarTmp(t)
-	want := filepath.Join(varTmp, fmt.Sprintf("fuzzops-lanes-%d", os.Getuid()))
+	want := filepath.Join(varTmp, fmt.Sprintf("sdobench-lanes-%d", os.Getuid()))
 	if got := DefaultLedgerDir(); got != want {
 		t.Fatalf("default ledger dir %q, want %q", got, want)
 	}
@@ -436,7 +436,7 @@ func TestDefaultLedgerIsPerUserAndPrivate(t *testing.T) {
 			t.Errorf("%s: %v %v, want %v", name, st, err, mode)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(varTmp, "fuzzops-lanes")); err == nil {
+	if _, err := os.Stat(filepath.Join(varTmp, "sdobench-lanes")); err == nil {
 		t.Error("the old shared directory must not be created")
 	}
 }
@@ -528,7 +528,7 @@ func TestLedgerFilesAreOwnedAndPrivate(t *testing.T) {
 // lanes.state_shared: the old behaviour, open to every account, for a directory the operator chose to trust.
 func TestSharedLedgerIsOpenToEveryAccount(t *testing.T) {
 	a := allocFor(t, topo(4, 1), "0-3")
-	a.Dir, a.Shared = filepath.Join(a.Dir, "fuzzops-lanes"), true
+	a.Dir, a.Shared = filepath.Join(a.Dir, "sdobench-lanes"), true
 	if _, err := a.Take("a", 1, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +547,7 @@ func TestSharedLedgerIsOpenToEveryAccount(t *testing.T) {
 // writeLegacy makes the old world-writable ledger holding lane l on cpu 0.
 func writeLegacy(t *testing.T, varTmp string) string {
 	t.Helper()
-	dir := filepath.Join(varTmp, "fuzzops-lanes")
+	dir := filepath.Join(varTmp, "sdobench-lanes")
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		t.Fatal(err)
 	}
@@ -594,7 +594,7 @@ func TestLegacyLedgerOfAnotherUserIsNotAdopted(t *testing.T) {
 	varTmp := withVarTmp(t)
 	legacy := writeLegacy(t, varTmp)
 	withOwner(t, func(fi os.FileInfo) int {
-		if fi.Name() == "fuzzops-lanes" { // the old directory belongs to someone else
+		if fi.Name() == "sdobench-lanes" { // the old directory belongs to someone else
 			return os.Getuid() + 1
 		}
 		return os.Getuid()

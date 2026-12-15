@@ -1,4 +1,4 @@
-// Package lanelock is the one-owner rule of a lane: every fuzzops command that
+// Package lanelock is the one-owner rule of a lane: every sdobench command that
 // changes what runs in a namespace (run, recover, app up and down) holds an
 // exclusive lock on <StateDir>/locks/<context>_<namespace>.lock while it works.
 // A second command on the same lane fails at once instead of racing the

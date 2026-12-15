@@ -12,7 +12,7 @@ import (
 const exampleSpec = `# one wave of two faults
 name: detect-1
 app: examples/shop
-fuzzops: 0b528ac
+sdobench: 0b528ac
 operator:
   hooks: test
   revision: 4d2915b3f
@@ -67,7 +67,7 @@ func TestSpecExampleLoads(t *testing.T) {
 func TestSpecRules(t *testing.T) {
 	for _, c := range []struct{ edit, want string }{
 		{"name: Detect_1", "name"},
-		{"fuzzops: main", "fuzzops"},
+		{"sdobench: main", "sdobench"},
 		{"operator: {hooks: test, builtin: noop}", "exactly one of hooks and builtin"},
 		{"operator: {builtin: noop, revision: abcdef1}", "takes no revision"},
 		{"operator: {hooks: test}", "operator.revision"},

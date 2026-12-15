@@ -109,7 +109,7 @@ type evLab struct {
 }
 
 const evInventory = "hosts:\n  h1: {local: true, isolation: one-way-ok, staging: /tmp/s, max_builds: 2, max_load5: 100, kubeconfigs: /tmp/k, evidence: /tmp/e, clusters: [c1]}\n" +
-	"checkouts:\n  fuzzops: {abcdef1: {h1: /tmp/fz}}\n  hooks: {h: {abcdef0: {h1: /hooks}}}\nhook_command: {h: \"true\"}\n"
+	"checkouts:\n  sdobench: {abcdef1: {h1: /tmp/fz}}\n  hooks: {h: {abcdef0: {h1: /hooks}}}\nhook_command: {h: \"true\"}\n"
 
 // newEvLab is a root with lane c1 whose run step is in flight for experiment e1, whose subject declares the evidence
 // verb or does not.
@@ -120,7 +120,7 @@ func newEvLab(t *testing.T, declares bool) *evLab {
 	root := Root(t.TempDir())
 	evOK(t, writeFile(filepath.Join(string(root), "hosts.yaml"), []byte(evInventory)))
 	var lock map[string]any
-	b, _ := json.Marshal(Lock{Spec: Spec{Name: "e1", Fuzzops: "abcdef1", Namespace: "ns", Sequences: [][]int{{1}}}})
+	b, _ := json.Marshal(Lock{Spec: Spec{Name: "e1", SDOBench: "abcdef1", Namespace: "ns", Sequences: [][]int{{1}}}})
 	evOK(t, json.Unmarshal(b, &lock))
 	if declares {
 		lock["spec"].(map[string]any)["described"] = map[string]any{"verify_evidence": true}
@@ -412,7 +412,7 @@ func TestNoPathErasesALaneThatOwesEvidence(t *testing.T) {
 // A pool that refills takes any free lane it can, never one that owes evidence.
 func TestAPoolRefillLeavesAHeldLaneAlone(t *testing.T) {
 	l := newEvLab(t, true)
-	spec := "name: pool\napp: examples/shop\nfuzzops: abcdef1\noperator: {hooks: h, revision: abcdef0}\nnamespace: ns\nfaults: {instances: i.json, ids: [none]}\n" +
+	spec := "name: pool\napp: examples/shop\nsdobench: abcdef1\noperator: {hooks: h, revision: abcdef0}\nnamespace: ns\nfaults: {instances: i.json, ids: [none]}\n" +
 		"sequences: [[1]]\nrun: {window: 1s}\nready_for: 1s\nready_timeout: 1s\ncap: 10m\nlanes: 1\nhosts: [h1]\nhold: true\nretries: 0\n"
 	evOK(t, writeFile(l.m.Root.SpecPath("pool"), []byte(spec)))
 	s, err := LoadSpec(l.m.Root.SpecPath("pool"))

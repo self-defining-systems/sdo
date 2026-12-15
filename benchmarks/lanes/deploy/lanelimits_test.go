@@ -60,12 +60,12 @@ func (e *limitEnv) run(extra []string, name string, args ...string) (string, err
 	return string(out), err
 }
 
-var laneVars = []string{"FUZZOPS_LANE_CPUSET=8-11", "FUZZOPS_LANE_MEMORY=" + "21474836480", "FUZZOPS_LANE_SLICE=eval.slice"}
+var laneVars = []string{"SDOBENCH_LANE_CPUSET=8-11", "SDOBENCH_LANE_MEMORY=" + "21474836480", "SDOBENCH_LANE_SLICE=eval.slice"}
 
 // kind creates every node with `docker run`: the shim adds the lane's limits to those and to nothing else.
 func TestShimAddsLimitsToKindNodes(t *testing.T) {
 	e := limitSetup(t)
-	shim := []string{"PATH=" + e.shimDir + ":" + e.bin + ":" + os.Getenv("PATH"), "FUZZOPS_REAL_DOCKER=" + filepath.Join(e.bin, "docker")}
+	shim := []string{"PATH=" + e.shimDir + ":" + e.bin + ":" + os.Getenv("PATH"), "SDOBENCH_REAL_DOCKER=" + filepath.Join(e.bin, "docker")}
 	vars := append(append([]string{}, laneVars...), shim...)
 	for _, node := range []string{"lane1-control-plane", "lane1-worker"} {
 		if out, err := e.run(vars, filepath.Join(e.shimDir, "docker"), "run", "--detach", "--name", node, "--label", "io.x-k8s.kind.cluster=lane1", "kindest/node:v1"); err != nil {
@@ -99,7 +99,7 @@ func TestShimAddsLimitsToKindNodes(t *testing.T) {
 // Without lane variables the shim is the docker it wraps.
 func TestShimIsTransparentWithoutLimits(t *testing.T) {
 	e := limitSetup(t)
-	shim := []string{"PATH=" + e.shimDir + ":" + e.bin + ":" + os.Getenv("PATH"), "FUZZOPS_REAL_DOCKER=" + filepath.Join(e.bin, "docker")}
+	shim := []string{"PATH=" + e.shimDir + ":" + e.bin + ":" + os.Getenv("PATH"), "SDOBENCH_REAL_DOCKER=" + filepath.Join(e.bin, "docker")}
 	if out, err := e.run(shim, filepath.Join(e.shimDir, "docker"), "run", "--name", "lane1-worker", "--label", "io.x-k8s.kind.cluster=lane1", "img"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -142,7 +142,7 @@ func TestApplyPinsAWronglyEncodedScope(t *testing.T) {
 	if err := os.WriteFile(helper, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	vars := append([]string{"STUB_ID=" + id, "STUB_PROP=0-2 14-15", "FUZZOPS_EVAL_HELPER=" + helper}, laneVars...)
+	vars := append([]string{"STUB_ID=" + id, "STUB_PROP=0-2 14-15", "SDOBENCH_EVAL_HELPER=" + helper}, laneVars...)
 	if out, err := e.run(vars, "bash", "lane-limits.sh", "apply", "lane1"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -150,7 +150,7 @@ func TestApplyPinsAWronglyEncodedScope(t *testing.T) {
 		t.Errorf("pinned %d nodes, want 3:\n%s", got, e.log())
 	}
 	e = limitSetup(t)
-	vars = append([]string{"STUB_ID=" + id, "STUB_PROP=8-11", "FUZZOPS_EVAL_HELPER=" + helper}, laneVars...)
+	vars = append([]string{"STUB_ID=" + id, "STUB_PROP=8-11", "SDOBENCH_EVAL_HELPER=" + helper}, laneVars...)
 	if out, err := e.run(vars, "bash", "lane-limits.sh", "apply", "lane1"); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -159,7 +159,7 @@ func TestApplyPinsAWronglyEncodedScope(t *testing.T) {
 	}
 	// no helper installed: the apply still succeeds, and says what is left undone
 	e = limitSetup(t)
-	vars = append([]string{"STUB_ID=" + id, "STUB_PROP=0-2 14-15", "FUZZOPS_EVAL_HELPER=" + filepath.Join(e.dir, "absent")}, laneVars...)
+	vars = append([]string{"STUB_ID=" + id, "STUB_PROP=0-2 14-15", "SDOBENCH_EVAL_HELPER=" + filepath.Join(e.dir, "absent")}, laneVars...)
 	out, err := e.run(vars, "bash", "lane-limits.sh", "apply", "lane1")
 	if err != nil || !strings.Contains(out, "AllowedCPUs") || !strings.Contains(out, "daemon-reload") {
 		t.Errorf("no helper: %v %s", err, out)
@@ -182,7 +182,7 @@ func TestMemorySharesAddUpToTheLaneTotal(t *testing.T) {
 		"load balancer": {"lane1-external-load-balancer lane1-control-plane lane1-worker", total},
 	} {
 		e := limitSetup(t)
-		vars := []string{"STUB_NODES=" + tc.nodes, "FUZZOPS_LANE_CPUSET=8-11", "FUZZOPS_LANE_MEMORY=" + strconv.Itoa(total)}
+		vars := []string{"STUB_NODES=" + tc.nodes, "SDOBENCH_LANE_CPUSET=8-11", "SDOBENCH_LANE_MEMORY=" + strconv.Itoa(total)}
 		if out, err := e.run(vars, "bash", "lane-limits.sh", "apply", "lane1"); err != nil {
 			t.Fatalf("%s: %v: %s", name, err, out)
 		}
@@ -204,13 +204,13 @@ func TestMemorySharesAddUpToTheLaneTotal(t *testing.T) {
 		}
 	}
 	e := limitSetup(t)
-	e.run([]string{"STUB_NODES=lane1-external-load-balancer", "FUZZOPS_LANE_CPUSET=8-11", "FUZZOPS_LANE_MEMORY=1073741824"}, "bash", "lane-limits.sh", "apply", "lane1")
+	e.run([]string{"STUB_NODES=lane1-external-load-balancer", "SDOBENCH_LANE_CPUSET=8-11", "SDOBENCH_LANE_MEMORY=1073741824"}, "bash", "lane-limits.sh", "apply", "lane1")
 	if !strings.Contains(e.log(), "docker update --cpuset-cpus=8-11 lane1-external-load-balancer") || strings.Contains(e.log(), "memory") {
 		t.Errorf("load balancer: %s", e.log())
 	}
 }
 
-// Without FUZZOPS_LANE_* kind-lane.sh up is what it was: no shim, no docker update, no parent check.
+// Without SDOBENCH_LANE_* kind-lane.sh up is what it was: no shim, no docker update, no parent check.
 func TestKindLaneUpWithoutLimitsIsUnchanged(t *testing.T) {
 	e := setup(t)
 	out, err := e.run(e.with("KIND_NODE_PRELOAD="), "kind-lane.sh", "up", "lane", filepath.Join(e.dir, "kc"), filepath.Join(e.dir, "ev"))
@@ -232,7 +232,7 @@ func TestKindLaneUpChecksTheCgroupParent(t *testing.T) {
 		ok     bool
 	}{{"eval.slice", true}, {"", false}, {"system.slice", false}} {
 		e := setup(t)
-		vars := e.with("KIND_NODE_PRELOAD=", "FUZZOPS_LANE_CPUSET=8-11", "FUZZOPS_LANE_MEMORY=4294967296", "FUZZOPS_LANE_SLICE=eval.slice", "STUB_CGROUP_PARENT="+tc.parent)
+		vars := e.with("KIND_NODE_PRELOAD=", "SDOBENCH_LANE_CPUSET=8-11", "SDOBENCH_LANE_MEMORY=4294967296", "SDOBENCH_LANE_SLICE=eval.slice", "STUB_CGROUP_PARENT="+tc.parent)
 		out, err := e.run(vars, "kind-lane.sh", "up", "lane", filepath.Join(e.dir, "kc"), filepath.Join(e.dir, "ev"))
 		if tc.ok && err != nil {
 			t.Fatalf("parent %q: %v: %s", tc.parent, err, out)
@@ -256,7 +256,7 @@ func TestKindLaneUpChecksTheMemoryLimitIsApplied(t *testing.T) {
 		ok  bool
 	}{{"4294967296", true}, {"0", false}, {"", false}} {
 		e := setup(t)
-		vars := e.with("KIND_NODE_PRELOAD=", "FUZZOPS_LANE_CPUSET=8-11", "FUZZOPS_LANE_MEMORY=4294967296", "FUZZOPS_LANE_SLICE=eval.slice", "STUB_CGROUP_PARENT=eval.slice", "STUB_NODE_MEMORY="+tc.mem)
+		vars := e.with("KIND_NODE_PRELOAD=", "SDOBENCH_LANE_CPUSET=8-11", "SDOBENCH_LANE_MEMORY=4294967296", "SDOBENCH_LANE_SLICE=eval.slice", "STUB_CGROUP_PARENT=eval.slice", "STUB_NODE_MEMORY="+tc.mem)
 		out, err := e.run(vars, "kind-lane.sh", "up", "lane", filepath.Join(e.dir, "kc"), filepath.Join(e.dir, "ev"))
 		if tc.ok && err != nil {
 			t.Fatalf("memory %q: %v: %s", tc.mem, err, out)

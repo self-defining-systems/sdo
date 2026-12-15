@@ -13,18 +13,18 @@ import (
 )
 
 // benchFixture is a root with an inventory of one local host and a fake
-// fuzzops checkout whose bin/fuzzops answers `report` and `version`.
+// sdobench checkout whose bin/sdobench answers `report` and `version`.
 type benchFixture struct {
-	root    Root
-	fuzzops string
-	specDir string
+	root     Root
+	sdobench string
+	specDir  string
 }
 
 func newFixture(t *testing.T) benchFixture {
 	t.Helper()
 	dir := t.TempDir()
-	f := benchFixture{root: Root(filepath.Join(dir, "root")), fuzzops: filepath.Join(dir, "fuzzops"), specDir: filepath.Join(dir, "in")}
-	for _, d := range []string{string(f.root), filepath.Join(f.fuzzops, "bin"), filepath.Join(f.fuzzops, "examples", "shop"), filepath.Join(f.specDir, "base")} {
+	f := benchFixture{root: Root(filepath.Join(dir, "root")), sdobench: filepath.Join(dir, "sdobench"), specDir: filepath.Join(dir, "in")}
+	for _, d := range []string{string(f.root), filepath.Join(f.sdobench, "bin"), filepath.Join(f.sdobench, "examples", "shop"), filepath.Join(f.specDir, "base")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -35,7 +35,7 @@ func newFixture(t *testing.T) benchFixture {
 	inv := `hosts:
   h1: {local: true, isolation: one-way-ok, staging: ` + dir + `/staging, max_builds: 1, max_load5: 1000, kubeconfigs: ` + dir + `/kube, evidence: ` + dir + `/evidence, clusters: [c1, c2]}
 checkouts:
-  fuzzops: {0b528ac: {h1: ` + f.fuzzops + `}}
+  sdobench: {0b528ac: {h1: ` + f.sdobench + `}}
   hooks:
     test: {4d2915b3f: {h1: ` + dir + `}}
 hook_command: {test: "` + hook + `"}
@@ -54,12 +54,12 @@ d=sys.argv[1]
 recs=[json.loads(l) for l in open(d+"/runs.jsonl") if l.strip()]
 json.dump([{"Fault":r["fault"],"Operator":r["operator"],"Grade":"better"} for r in recs], open(d+"/grades.json","w"))
 json.dump([{"fault":r["fault"],"operator":r["operator"],"seed":r["seed"],"started":r["started"],"lane":r["lane"],"why":"api p50 ms 90 above 40"} for r in recs if r["seed"]==9], open(d+"/interference.json","w"))
-open(d+"/report.md","w").write("# fuzzops report\n%d runs\n" % len(recs))
+open(d+"/report.md","w").write("# sdobench report\n%d runs\n" % len(recs))
 PY
 ;;
 esac
 `
-	must(t, os.WriteFile(filepath.Join(f.fuzzops, "bin", "fuzzops"), []byte(fake), 0o755))
+	must(t, os.WriteFile(filepath.Join(f.sdobench, "bin", "sdobench"), []byte(fake), 0o755))
 	return f
 }
 
@@ -162,7 +162,7 @@ func TestResultsGradesDoneRunsOnly(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	put := func(exp string, rf RunFile, op string) {
 		rf.Experiment, rf.OperatorLabel, rf.Host, rf.Lane = exp, op, "h1", "c1"
-		rf.Fuzzops = Version{Revision: "0b528ac0000", MeasureVersion: 12}
+		rf.SDOBench = Version{Revision: "0b528ac0000", MeasureVersion: 12}
 		d := f.root.RunDir(exp, rf.ID)
 		must(t, writeJSON(filepath.Join(d, "run.json"), rf))
 		rec := map[string]any{"fault": rf.Fault, "operator": op, "seed": rf.Seed, "started": now.Add(time.Duration(rf.Seed) * time.Minute)}
@@ -178,7 +178,7 @@ func TestResultsGradesDoneRunsOnly(t *testing.T) {
 	}
 	var meta ResultsMeta
 	must(t, readJSON(f.root.path("detect-1", "results", ResultsMetaFile), &meta))
-	if meta.At.IsZero() || meta.Fuzzops != "0b528ac" || len(meta.With) != 0 || meta.DoneRuns != 1 {
+	if meta.At.IsZero() || meta.SDOBench != "0b528ac" || len(meta.With) != 0 || meta.DoneRuns != 1 {
 		t.Fatalf("meta %+v", meta)
 	}
 	b, _ := os.ReadFile(f.root.path("detect-1", "results", "runs.jsonl"))

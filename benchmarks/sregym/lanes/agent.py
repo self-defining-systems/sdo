@@ -1,6 +1,6 @@
 """The agent of a lanes experiment: scripted (model-free) or a real SDO agent, from the spec's ``operator.settings``.
 
-The settings are the ones the fuzzops hooks take (``provider``, ``model``, ``effort``, ``auth_file``, ``config``), so
+The settings are the ones the sdobench hooks take (``provider``, ``model``, ``effort``, ``auth_file``, ``config``), so
 one spec shape drives a real agent on either workload. Settings without a model (or ``model: stub``) are the scripted
 agent: ``fastloop run`` gets the scripted registrations and the host's placeholder credentials hook. With a model the
 row runs SDO's own responder and closing turn:
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 PROVIDERS = ("claude", "codex")
 STUB_MODEL = "stub"
 CREDENTIALS_HOOK = Path(__file__).with_name("credentials_hook.sh")
-#: The Secret key the agent pod reads its credential from, per provider (``fuzzops.install.provision_namespaces``).
+#: The Secret key the agent pod reads its credential from, per provider (``sdobench.install.provision_namespaces``).
 CREDENTIAL_KEYS = {"claude": ".credentials.json", "codex": "auth.json"}
 DEFAULT_AUTH_FILES = {"claude": "~/.claude/.credentials.json", "codex": "~/.codex/auth.json"}
 

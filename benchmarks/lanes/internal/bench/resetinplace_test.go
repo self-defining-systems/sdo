@@ -34,7 +34,7 @@ func TestBenchResetInPlaceCarriesTheOperatorToTheNextRow(t *testing.T) {
 	})
 	l.addOneSeq("r2", l.hooked, "reuse_app: true\nkeep_lanes: true\nreset_in_place: true\n")
 	l.until("r2 done", func() bool { return l.exp("r2").Count(0).Done == 1 })
-	hooks, log := l.read("hooks.log"), l.read("fuzzops.log")
+	hooks, log := l.read("hooks.log"), l.read("sdobench.log")
 	if n := strings.Count(hooks, "snapshot c1 r1"); n != 1 {
 		t.Fatalf("%d snapshots by r1, want 1:\n%s", n, hooks)
 	}

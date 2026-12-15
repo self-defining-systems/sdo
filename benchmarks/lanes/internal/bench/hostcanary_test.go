@@ -75,7 +75,7 @@ func TestSSHProbeBoundsTheCanaryAndAsksNothingElseOfAJammedHost(t *testing.T) {
 	calls := filepath.Join(dir, "calls")
 	fakeSSH := filepath.Join(dir, "ssh")
 	must(t, os.WriteFile(fakeSSH, []byte("#!/bin/sh\necho x >> "+calls+"\nsleep 30\n"), 0o755))
-	t.Setenv("FUZZOPS_BENCH_SSH", fakeSSH)
+	t.Setenv("SDOBENCH_BENCH_SSH", fakeSSH)
 	h := sshHost{name: "h", h: Host{SSH: "jammed", Staging: filepath.Join(dir, "st")}, health: HostHealthConf{ProbeTimeout: "400ms"}.Thresholds()}
 	start := time.Now()
 	p, err := h.Probe(context.Background(), map[string]string{}, []string{dir})
@@ -95,7 +95,7 @@ func TestSSHProbeCarriesTheCanary(t *testing.T) {
 	dir := t.TempDir()
 	fakeSSH := filepath.Join(dir, "ssh")
 	must(t, os.WriteFile(fakeSSH, []byte("#!/bin/sh\nshift\nexec sh -c \"$*\"\n"), 0o755))
-	t.Setenv("FUZZOPS_BENCH_SSH", fakeSSH)
+	t.Setenv("SDOBENCH_BENCH_SSH", fakeSSH)
 	pin := filepath.Join(dir, "pin")
 	useFakeLanes(t, "#!/bin/sh\necho '{\"load5\":1,\"free_bytes\":9,\"steps\":{}}'\n")
 	h := sshHost{name: "h", h: Host{SSH: "fakehost", Staging: filepath.Join(dir, "st")}}

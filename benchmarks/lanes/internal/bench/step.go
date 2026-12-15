@@ -26,7 +26,7 @@ import (
 // it finishes whether or not the manager is there to watch.
 const (
 	StepBuild   = "build"   // tear down the last operator, fresh app copy, prepare, build check
-	StepRun     = "run"     // one fuzzops run, then settle, collect and the safety check
+	StepRun     = "run"     // one sdobench run, then settle, collect and the safety check
 	StepRelease = "release" // tear down the operator, the lane becomes free
 	StepUnhold  = "unhold"  // a held lane's evidence is complete: reset the operator's incidents that collect skipped
 	StepVerify  = "verify"  // a held lane's subject is asked again whether the run's evidence is verified
@@ -41,9 +41,9 @@ type Step struct {
 	Lane       string `json:"lane"`
 	Host       string `json:"host"`
 	Experiment string `json:"experiment,omitempty"`
-	Fuzzops    string `json:"fuzzops"`            // the pinned workload checkout (workload verbs and the workload's own files only)
+	SDOBench   string `json:"sdobench"`           // the pinned workload checkout (workload verbs and the workload's own files only)
 	Platform   string `json:"platform,omitempty"` // the host's lanes install (<staging>/lanes-<rev>): deploy/ scripts and the step binary
-	Workload   string `json:"workload,omitempty"` // the workload adapter ("": fuzzops)
+	Workload   string `json:"workload,omitempty"` // the workload adapter ("": sdobench)
 	// IsolationMode is how the lane is isolated on its host (two-way, one-way, one-way-ok); recorded in the row.
 	IsolationMode string `json:"isolation_mode,omitempty"`
 	WorkloadRev   string `json:"workload_rev,omitempty"`
@@ -123,12 +123,12 @@ func (s Seconds) D() time.Duration { return time.Duration(float64(s) * float64(t
 
 // Result is <staging>/<lane>/<id>/result.json, written last.
 type Result struct {
-	Kind    string    `json:"kind"`
-	OK      bool      `json:"ok"`
-	Reason  string    `json:"reason,omitempty"`
-	Started time.Time `json:"started"`
-	Ended   time.Time `json:"ended"`
-	Fuzzops Version   `json:"fuzzops"`
+	Kind     string    `json:"kind"`
+	OK       bool      `json:"ok"`
+	Reason   string    `json:"reason,omitempty"`
+	Started  time.Time `json:"started"`
+	Ended    time.Time `json:"ended"`
+	SDOBench Version   `json:"sdobench"`
 	// LaneDown, when set, takes the lane out of use until a human looks.
 	LaneDown string `json:"lane_down,omitempty"`
 	// Prepared is the operator on the lane after the step (nil: none).
@@ -264,17 +264,17 @@ func RunStep(ctx context.Context, path string) error {
 	ctx = context.WithoutCancel(ctx)
 	// Deleting a lane's cluster needs no workload: a lane that never got a build has no checkout to ask. A verify step
 	// asks only the subject.
-	noWorkload := s.Kind == StepVerify || s.Kind == StepRelease && s.Fuzzops == "" && s.DeleteCluster
+	noWorkload := s.Kind == StepVerify || s.Kind == StepRelease && s.SDOBench == "" && s.DeleteCluster
 	if !noWorkload {
 		if err = r.writeSpecFile(); err == nil {
-			r.res.Fuzzops, err = r.version(ctx)
+			r.res.SDOBench, err = r.version(ctx)
 		}
 	}
 	switch {
 	case err != nil:
 		r.fail("workload identity: %v", err)
-	case s.Kind != StepVerify && pinMismatch(r.res.Fuzzops, s.WorkloadRev) != "":
-		r.fail("%s", pinMismatch(r.res.Fuzzops, s.WorkloadRev))
+	case s.Kind != StepVerify && pinMismatch(r.res.SDOBench, s.WorkloadRev) != "":
+		r.fail("%s", pinMismatch(r.res.SDOBench, s.WorkloadRev))
 	default:
 		switch s.Kind {
 		case StepBuild:
@@ -389,10 +389,10 @@ func (r *stepRunner) resetLaneDir() error {
 	return nil
 }
 
-// laneEnv is the environment of every fuzzops call and hook on the lane.
+// laneEnv is the environment of every sdobench call and hook on the lane.
 func (r *stepRunner) laneEnv(p *Prepared) []string {
-	e := []string{"KUBECONFIG=" + r.s.Kubeconfig, "FUZZOPS_KIND_CLUSTER=" + r.s.Lane, "KIND_CLUSTER=" + r.s.Lane,
-		"KUBE_CONTEXT=kind-" + r.s.Lane, "FUZZOPS_KUBE_CONTEXT=kind-" + r.s.Lane,
+	e := []string{"KUBECONFIG=" + r.s.Kubeconfig, "SDOBENCH_KIND_CLUSTER=" + r.s.Lane, "KIND_CLUSTER=" + r.s.Lane,
+		"KUBE_CONTEXT=kind-" + r.s.Lane, "SDOBENCH_KUBE_CONTEXT=kind-" + r.s.Lane,
 		"BENCH_LANE=" + r.s.Lane, "BENCH_HOST=" + r.s.Host, "BENCH_LANE_DIR=" + r.s.LaneDir, "BENCH_FRESH_FINGERPRINT=" + r.freshFingerprintFile(),
 		"BENCH_EVIDENCE_HOST=" + r.s.Evidence, "BENCH_EVIDENCE_NODE=" + EvidenceNode}
 	// The spec's bounds, for a workload that bounds its own waits: a run that outlives ready_timeout + cap (plus its
@@ -424,7 +424,7 @@ func (r *stepRunner) laneEnv(p *Prepared) []string {
 		if p.EvidenceRun != "" {
 			e = append(e, "BENCH_EVIDENCE_RUN="+p.EvidenceRun)
 		}
-		e = append(e, "BENCH_EXPERIMENT="+p.Experiment, "FUZZOPS_NAMESPACE="+p.Namespace, "BENCH_PACK="+p.AppPack)
+		e = append(e, "BENCH_EXPERIMENT="+p.Experiment, "SDOBENCH_NAMESPACE="+p.Namespace, "BENCH_PACK="+p.AppPack)
 		// The lanes install's host registry script (deploy/registry.sh): `push IMAGE...` puts an image where
 		// every lane cluster of the host pulls it from.
 		registry := "registry.sh"
@@ -467,12 +467,12 @@ func (r *stepRunner) call(ctx context.Context, p *Prepared, extra []string, out 
 	return r.workload().Call(ctx, WorkloadCall{Verb: verb, Action: action, Args: args, Env: env, Stdout: out, Log: r.log})
 }
 
-// workload is the adapter of the step's spec (the built-in fuzzops one by default).
+// workload is the adapter of the step's spec (the built-in sdobench one by default).
 func (r *stepRunner) workload() Workload {
 	if r.wl != nil {
 		return r.wl
 	}
-	return NewWorkload(r.s.Workload, r.s.Fuzzops)
+	return NewWorkload(r.s.Workload, r.s.SDOBench)
 }
 
 // Failure detail caps: a failed command's reason carries its exit code and the end of its output, bounded.
@@ -659,9 +659,9 @@ func (r *stepRunner) waitIdle(ctx context.Context, p *Prepared) bool {
 // idleProgressEvery is how often a teardown's idle wait says what it still waits for.
 var idleProgressEvery = 5 * time.Minute
 
-// packLoads is the build's pre-flight: the pinned fuzzops loads the spec's pack before anything is made or torn
+// packLoads is the build's pre-flight: the pinned sdobench loads the spec's pack before anything is made or torn
 // down, so a pack that is not there (the spec's app is a path inside the pinned checkout) or does not parse fails
-// the step in seconds, naming the pack, instead of at a later command that retries. A fuzzops that cannot say
+// the step in seconds, naming the pack, instead of at a later command that retries. An sdobench that cannot say
 // (it predates `pack load`, or does not run) is not an objection: the build goes on as before.
 func (r *stepRunner) packLoads(ctx context.Context, p *Prepared) bool {
 	if p == nil || p.AppPack == "" {
@@ -671,7 +671,7 @@ func (r *stepRunner) packLoads(ctx context.Context, p *Prepared) bool {
 	if err != nil || code != lanelock.ExitInvalid {
 		return true
 	}
-	r.config("app pack %s does not load (spec app is a path inside the pinned fuzzops checkout %s): %s", p.AppPack, r.s.Fuzzops, why)
+	r.config("app pack %s does not load (spec app is a path inside the pinned sdobench checkout %s): %s", p.AppPack, r.s.SDOBench, why)
 	return false
 }
 
@@ -682,7 +682,7 @@ func (r *stepRunner) recoverLane(ctx context.Context, p *Prepared) bool {
 	}
 	start := time.Now()
 	r.phase(PhaseRecover, "")
-	// ExitBusy is a lane another fuzzops holds: a run orphaned by a killed step,
+	// ExitBusy is a lane another sdobench holds: a run orphaned by a killed step,
 	// which undoes its own fault when it ends. Wait for it (at most 30 min).
 	// ExitInvalid is input no retry can fix (the pack does not load): fail at once with the reason.
 	var code int
@@ -697,17 +697,17 @@ func (r *stepRunner) recoverLane(ctx context.Context, p *Prepared) bool {
 		}
 		if code == lanelock.ExitInvalid && err == nil {
 			r.interval("recover", start, false, "invalid: "+why)
-			r.config("fuzzops recover cannot run on pack %s (exit %d, not retried): %s", p.AppPack, code, why)
+			r.config("sdobench recover cannot run on pack %s (exit %d, not retried): %s", p.AppPack, code, why)
 			return false
 		}
 		if err != nil || code != lanelock.ExitBusy {
 			break
 		}
 		if time.Since(start) > 30*time.Minute {
-			r.logf("recover: another fuzzops still holds the lane after 30m")
+			r.logf("recover: another sdobench still holds the lane after 30m")
 			break
 		}
-		if r.clusterVanished(ctx, "another fuzzops to release the lane") {
+		if r.clusterVanished(ctx, "another sdobench to release the lane") {
 			return false
 		}
 		time.Sleep(r.poll)
@@ -716,12 +716,12 @@ func (r *stepRunner) recoverLane(ctx context.Context, p *Prepared) bool {
 	r.interval("recover", start, ok, failText(code, why, err))
 	if !ok && r.s.ClusterUp != "" && r.clusterMissing(ctx) {
 		// No cluster, so no fault in place: a build killed before its cluster was made leaves nothing to undo.
-		r.logf("recover: cluster %s does not exist, nothing to undo (fuzzops recover in %s exit %d)", r.s.Lane, p.Namespace, code)
+		r.logf("recover: cluster %s does not exist, nothing to undo (sdobench recover in %s exit %d)", r.s.Lane, p.Namespace, code)
 		return true
 	}
 	if !ok {
 		r.res.Exit, r.res.Tail, r.res.Log = code, why, filepath.Join(r.dir, "runner.log")
-		r.down("fault still active: fuzzops recover in %s %s", p.Namespace, failText(code, why, err))
+		r.down("fault still active: sdobench recover in %s %s", p.Namespace, failText(code, why, err))
 	}
 	return ok
 }
@@ -861,7 +861,7 @@ const gateFreshness = 5 * time.Minute
 
 // A pool lane keeps the writes its build check confirmed in a ledger file (ledgerFile; ledgerGolden is its copy
 // taken with the app's golden copy, and put back by a reset). A run that finds at least ledgerMin of them starts with
-// them (fuzzops run --ledger-in), so the pre-inject data it verifies exists without a long ready gate, and a swap
+// them (sdobench run --ledger-in), so the pre-inject data it verifies exists without a long ready gate, and a swap
 // needs no journeys span of its own.
 const (
 	ledgerFile   = "ledger.json"
@@ -1039,7 +1039,7 @@ const freshFingerprintName = "fresh-fingerprint.json"
 // freshCopyDetail marks the app interval of a build that put down a fresh copy.
 const freshCopyDetail = "fresh copy"
 
-// recordFresh takes the fingerprint of a copy that was just put down (`fuzzops app fingerprint`; a few tries while
+// recordFresh takes the fingerprint of a copy that was just put down (`sdobench app fingerprint`; a few tries while
 // the stores settle).
 func (r *stepRunner) recordFresh(ctx context.Context, p *Prepared) bool {
 	file := r.freshFingerprintFile()
@@ -1158,9 +1158,9 @@ func (r *stepRunner) shell(ctx context.Context, kind, cmdline string, env []stri
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", cmdline)
-	cmd.Dir = r.s.Fuzzops
+	cmd.Dir = r.s.SDOBench
 	cmd.Env = append(append(os.Environ(), r.s.HostEnv...), env...)
-	cmd.Env = append(cmd.Env, "LANES_INSTALL="+r.platform(), "BENCH_WORKLOAD_DIR="+r.s.Fuzzops)
+	cmd.Env = append(cmd.Env, "LANES_INSTALL="+r.platform(), "BENCH_WORKLOAD_DIR="+r.s.SDOBench)
 	var tail tailWriter
 	w := io.MultiWriter(r.log, &tail)
 	cmd.Stdout, cmd.Stderr = w, w
@@ -1207,7 +1207,7 @@ func (r *stepRunner) makeClusterUp(ctx context.Context) bool {
 }
 
 // makeCluster deletes (Recreate) and creates the lane's cluster, then puts the app's images where the
-// nodes find them (the pack's images script, `fuzzops app images`).
+// nodes find them (the pack's images script, `sdobench app images`).
 func (r *stepRunner) makeCluster(ctx context.Context, p *Prepared) bool {
 	s := r.s
 	if s.ClusterUp == "" {
@@ -1332,7 +1332,7 @@ func (r *stepRunner) workloadOwned(ctx context.Context, p *Prepared) (map[string
 }
 
 // check is the build's own check: one span of ready_for in which the journeys
-// were clean (`fuzzops check --clean`) and the operator idle on every poll,
+// were clean (`sdobench check --clean`) and the operator idle on every poll,
 // tried again until ready_timeout (a freshly prepared operator takes a while
 // to start). Failed tries with an alarm are kept as gate-time alarms.
 func (r *stepRunner) check(ctx context.Context, p *Prepared) bool {
@@ -1447,7 +1447,7 @@ func (r *stepRunner) checkOnce(ctx context.Context, p *Prepared) ([]string, bool
 	}
 	busy()
 	if o.err != nil || o.code != 0 {
-		reasons = append(reasons, fmt.Sprintf("journeys not clean (fuzzops check %s)", failText(o.code, o.why, o.err)))
+		reasons = append(reasons, fmt.Sprintf("journeys not clean (sdobench check %s)", failText(o.code, o.why, o.err)))
 	}
 	if len(reasons) > 0 {
 		// Wait a poll before the next try: a check that failed at once would otherwise spin.
@@ -1456,7 +1456,7 @@ func (r *stepRunner) checkOnce(ctx context.Context, p *Prepared) ([]string, bool
 	return reasons, alarm
 }
 
-// record is the part of a fuzzops run record the bench reads.
+// record is the part of an sdobench run record the bench reads.
 type record struct {
 	Valid         bool   `json:"valid"`
 	InvalidReason string `json:"invalid_reason"`
@@ -1478,14 +1478,14 @@ type record struct {
 
 var labelChars = regexp.MustCompile(`[^A-Za-z0-9]`)
 
-// run: one fuzzops run on the attached app (the gate inside it), then settle
+// run: one sdobench run on the attached app (the gate inside it), then settle
 // (operator idle twice in a row, at most until cap after the inject),
 // collect, and the safety check (recover, then the fault must not be active).
 func (r *stepRunner) run(ctx context.Context) {
 	s, p, rs := r.s, r.s.New, r.s.Run
 	defer r.isolate(ctx)()
 	r.res.Prepared = p
-	env := append([]string{}, "FUZZOPS_EXEC_OUT="+filepath.Join(r.dir, "exec"), "BENCH_RUN="+rs.ID, "BENCH_FAULT="+faultArg(rs.Fault))
+	env := append([]string{}, "SDOBENCH_EXEC_OUT="+filepath.Join(r.dir, "exec"), "BENCH_RUN="+rs.ID, "BENCH_FAULT="+faultArg(rs.Fault))
 	span := r.gateSpan(p)
 	args := []string{"--skip-reset", "--pack", p.Pack, "--namespace", p.Namespace, "--operator", rs.Label,
 		"--ready-for", span.String(), "--ready-timeout", s.ReadyTimeout.D().String(), "--seed", fmt.Sprint(rs.Seed)}
@@ -1496,7 +1496,7 @@ func (r *stepRunner) run(ctx context.Context) {
 			// The operator's idle verdict ends the window once it dealt with the fault (run: {window-end-confirm: 30s}).
 			args = append(args, "--window-end-cmd", hookCmd+" idle")
 		}
-		env = append(env, "FUZZOPS_EXEC_CMD_"+strings.ToUpper(labelChars.ReplaceAllString(strings.TrimPrefix(rs.Label, "exec:"), "_"))+"="+hookCmd+" watch")
+		env = append(env, "SDOBENCH_EXEC_CMD_"+strings.ToUpper(labelChars.ReplaceAllString(strings.TrimPrefix(rs.Label, "exec:"), "_"))+"="+hookCmd+" watch")
 	}
 	faultArgs, err := rs.faultFlags()
 	if err != nil {
@@ -1519,7 +1519,7 @@ func (r *stepRunner) run(ctx context.Context) {
 		r.fail("record: %v", err)
 		return
 	}
-	logf, _ := os.Create(filepath.Join(r.dir, "fuzzops.log"))
+	logf, _ := os.Create(filepath.Join(r.dir, "sdobench.log"))
 	r.log = io.MultiWriter(r.log, logf)
 	r.phase(PhaseGate, "")
 	plain := r.log
@@ -1533,7 +1533,7 @@ func (r *stepRunner) run(ctx context.Context) {
 	case err != nil || (code != 0 && code != 1) || rerr != nil:
 		r.res.Status = StatusInvalid
 		r.res.Exit, r.res.Tail, r.res.Log = code, why, filepath.Join(r.dir, "runner.log")
-		r.fail("lane lost: fuzzops run %s %s", failText(code, why, err), errOrEmpty(rerr))
+		r.fail("lane lost: sdobench run %s %s", failText(code, why, err), errOrEmpty(rerr))
 	case rec.InvalidReason == "not ready":
 		r.res.Status = StatusNotReady
 		g := &Gate{Run: rs.ID, Lane: s.Lane, Host: s.Host, Where: "gate", At: time.Now().UTC()}
@@ -1673,7 +1673,7 @@ func (r *stepRunner) settle(ctx context.Context, p *Prepared, injectAt, own time
 	r.interval("settle", start, !r.res.Capped, r.res.Reason)
 }
 
-// safety: `fuzzops recover`, then the fault must not be active; one undo is
+// safety: `sdobench recover`, then the fault must not be active; one undo is
 // tried, else the lane goes down with the fault named.
 func (r *stepRunner) safety(ctx context.Context, p *Prepared, rs *RunSpec) {
 	start := time.Now()

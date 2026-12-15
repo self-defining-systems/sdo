@@ -33,7 +33,7 @@ type RunFile struct {
 	Lane          string     `json:"lane,omitempty"`
 	Host          string     `json:"host,omitempty"`
 	OperatorLabel string     `json:"operator_label"`
-	Fuzzops       Version    `json:"fuzzops"`
+	SDOBench      Version    `json:"sdobench"`
 	Started       time.Time  `json:"started"`
 	Ended         time.Time  `json:"ended"`
 	InjectAt      *time.Time `json:"inject_at,omitempty"`
@@ -48,7 +48,7 @@ type RunFile struct {
 	ChecksIncomplete string `json:"checks_incomplete,omitempty"`
 }
 
-// Version is what `fuzzops version` prints.
+// Version is what `sdobench version` prints.
 type Version struct {
 	Workload       string `json:"workload,omitempty"` // the workload's own id, when it says (identity verb)
 	Revision       string `json:"revision"`
@@ -144,7 +144,7 @@ type Prepared struct {
 	Command    string `json:"command,omitempty"`
 	Operator   string `json:"operator,omitempty"` // the BENCH_OPERATOR file on the host
 	Namespace  string `json:"namespace"`
-	AppPack    string `json:"app_pack"` // the fuzzops pack (absolute, on the host)
+	AppPack    string `json:"app_pack"` // the sdobench pack (absolute, on the host)
 	// Workload and WorkloadRev are the workload adapter and the pinned workload checkout (revision) the lane was prepared
 	// with. Steps without an experiment (release, recover, unhold) take both from here: a lane is never handled by
 	// a guess among the host's checkouts. WorkloadRev empty: nothing recorded.

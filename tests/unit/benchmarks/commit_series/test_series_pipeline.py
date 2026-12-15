@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from benchmarks.commit_series.scenario import Bounds
-from benchmarks.fuzzops import capture, cellevidence
+from benchmarks.sdobench import capture, cellevidence
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -12,7 +12,7 @@ var errBadCPUs = errors.New("lane.cpus is not a number")
 
 const grouped = `
 plan: tp
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}
 arms: [{name: a, spec: tpl-plain.yaml}]
 groups:
   big:   {spec: {namespace: ns1, lane: {cpus: 8, memory: 30Gi}, hosts: [h1, h2]}}
@@ -52,7 +52,7 @@ func TestItemAndGroupSpecOverridesAreTypedAndMerged(t *testing.T) {
 
 func TestSpecOverridesRefuseEngineOwnedFieldsAndUnknownGroups(t *testing.T) {
 	for name, edit := range map[string][2]string{
-		"owned":   {"namespace: ns1", "fuzzops: deadbeef1"},
+		"owned":   {"namespace: ns1", "sdobench: deadbeef1"},
 		"retries": {"namespace: ns1", "retries: 3"},
 		"group":   {"group: big}", "group: nope}"},
 	} {

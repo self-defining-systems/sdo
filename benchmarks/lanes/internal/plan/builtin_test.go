@@ -8,7 +8,7 @@ import (
 
 const builtinPlan = `
 plan: tp
-pins: {workload: fuzzops@4652656}
+pins: {workload: sdobench@4652656}
 arms: [{name: a, spec: tpl-builtin.json}]
 items: [x]
 `
@@ -24,7 +24,7 @@ func TestBuiltinOperatorPlanNeedsNoSubjectPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	op := spec["operator"].(map[string]any)
-	if _, has := op["revision"]; has || op["builtin"] != "noop" || spec["fuzzops"] != "4652656" {
+	if _, has := op["revision"]; has || op["builtin"] != "noop" || spec["sdobench"] != "4652656" {
 		t.Fatalf("rendered operator %v", op)
 	}
 	s, err := e.Status()

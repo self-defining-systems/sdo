@@ -17,7 +17,7 @@ import pytest
 import yaml
 from sregym_fake_host import CODEX_PIN, FakeHost
 
-from benchmarks.fuzzops.config import BENCH_PROFILE, resolved
+from benchmarks.sdobench.config import BENCH_PROFILE, resolved
 from benchmarks.sregym.runner.experiment import ExperimentConfig, RunnerEnv, load_experiment_config
 from benchmarks.sregym.runner.preflight import (
     GB,

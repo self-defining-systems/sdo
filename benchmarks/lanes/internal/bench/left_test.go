@@ -77,7 +77,7 @@ func TestLeftLaneHasItsClusterDeletedBeforeItIsRetired(t *testing.T) {
 	l := newFlab(t, "h1=c1")
 	l.extra["h1"] = `, cluster_up: "true {evidence}", cluster_down: "true {cluster}"`
 	l.writeInventory()
-	prep := &Prepared{Experiment: "x", Namespace: "app1", AppPack: "/p", Workload: "fuzzops", WorkloadRev: "0b528ac"}
+	prep := &Prepared{Experiment: "x", Namespace: "app1", AppPack: "/p", Workload: "sdobench", WorkloadRev: "0b528ac"}
 	ghostLane(l, "g1", &StepRef{ID: "build-dead", Kind: StepBuild, Started: t0}, prep)
 	l.pass()
 	rel := l.w.last("g1", StepRelease)

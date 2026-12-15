@@ -37,7 +37,7 @@ func clusterSourceInv(t *testing.T, kube string, extra string) Inventory {
     max_load5: 10
     clusters: [c1, c2]
 `+extra+`checkouts:
-  fuzzops: {abcdef0: {h: /fz}}
+  sdobench: {abcdef0: {h: /fz}}
 `)
 	must(t, err)
 	return inv
@@ -47,7 +47,7 @@ func TestHostWithoutClusterUpFailsEarlyForALaneWithoutACluster(t *testing.T) {
 	kube := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(kube, "c1"), []byte("apiVersion: v1\n"), 0o644)) // c1 exists, c2 does not
 	inv := clusterSourceInv(t, kube, "")
-	s := Spec{Fuzzops: "abcdef0", Hosts: []string{"h"}}
+	s := Spec{SDOBench: "abcdef0", Hosts: []string{"h"}}
 	got := inv.ClusterSourceProblems(context.Background(), s, localRunner)
 	want := "host h has no cluster_up and lane c2 has no cluster: set cluster_up (e.g. $LANES_INSTALL/deploy/kind-lane.sh up)"
 	if len(got) != 1 || got[0] != want {
@@ -61,7 +61,7 @@ func TestHostWithoutClusterUpFailsEarlyForALaneWithoutACluster(t *testing.T) {
 
 func TestHostWithClusterUpCreatesItsClustersSoNothingIsMissing(t *testing.T) {
 	inv := clusterSourceInv(t, t.TempDir(), "    cluster_up: 'up {cluster} {kubeconfig} {evidence}'\n    cluster_down: 'down {cluster}'\n")
-	if got := inv.ClusterSourceProblems(context.Background(), Spec{Fuzzops: "abcdef0", Hosts: []string{"h"}}, localRunner); len(got) != 0 {
+	if got := inv.ClusterSourceProblems(context.Background(), Spec{SDOBench: "abcdef0", Hosts: []string{"h"}}, localRunner); len(got) != 0 {
 		t.Fatalf("a host with cluster_up makes them: %q", got)
 	}
 }
@@ -79,15 +79,15 @@ func TestOnlyLanesTheSpecMayTakeAreChecked(t *testing.T) {
     clusters: [c1, other]
     lane_labels: {other: {workload: x}}
 checkouts:
-  fuzzops: {abcdef0: {h: /fz}}
+  sdobench: {abcdef0: {h: /fz}}
 `)
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(kube, "c1"), []byte("x"), 0o644))
-	got := inv.ClusterSourceProblems(context.Background(), Spec{Fuzzops: "abcdef0", Hosts: []string{"h"}}, localRunner)
+	got := inv.ClusterSourceProblems(context.Background(), Spec{SDOBench: "abcdef0", Hosts: []string{"h"}}, localRunner)
 	if len(got) != 0 {
 		t.Fatalf("lane other is labeled for another workload; it is not this spec's to check: %q", got)
 	}
-	if !strings.Contains(strings.Join(inv.ClusterSourceProblems(context.Background(), Spec{Fuzzops: "abcdef0", Hosts: []string{"h"}, Selector: map[string]string{"workload": "x"}}, localRunner), ""), "lane other") {
+	if !strings.Contains(strings.Join(inv.ClusterSourceProblems(context.Background(), Spec{SDOBench: "abcdef0", Hosts: []string{"h"}, Selector: map[string]string{"workload": "x"}}, localRunner), ""), "lane other") {
 		t.Fatal("the lane the selector reaches is checked")
 	}
 }
@@ -98,7 +98,7 @@ func TestValidateRenderedRefusesALaneWithoutACluster(t *testing.T) {
 	old := addHostRunner
 	addHostRunner = func(Inventory) runFn { return localRunner }
 	t.Cleanup(func() { addHostRunner = old })
-	s := Spec{Name: "e", App: "a", Fuzzops: "abcdef0", Namespace: "n", Hosts: []string{"h"}, Faults: Faults{IDs: []string{"healthy"}}, Sequences: [][]int{{1}},
+	s := Spec{Name: "e", App: "a", SDOBench: "abcdef0", Namespace: "n", Hosts: []string{"h"}, Faults: Faults{IDs: []string{"healthy"}}, Sequences: [][]int{{1}},
 		ReadyFor: "1s", ReadyTimeout: "1s", Cap: "1s", Lanes: 1, Operator: Operator{Builtin: "noop"}}
 	err := ValidateRendered(context.Background(), inv, s, NewRenderedChecks(nil))
 	if err == nil || !strings.Contains(err.Error(), "host h has no cluster_up and lane c1 has no cluster") {

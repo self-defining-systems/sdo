@@ -23,7 +23,7 @@ func TestPlanAddRefusesSeedWithoutBaselineNamingItemAndRule(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(l.specs, "p2.json"), []byte(tpl(`, "seed": "${artifact.rec}"`)), 0o644))
 	planFile := filepath.Join(l.specs, "plan.yaml")
 	must(t, os.WriteFile(planFile, []byte(`plan: seedless
-pins: {workload: fuzzops@0b528ac, subject: test@abcdef0}
+pins: {workload: sdobench@0b528ac, subject: test@abcdef0}
 arms: [{name: p1, spec: p1.json}, {name: p2, spec: p2.json}]
 items: [a]
 artifacts: {rec: {path: "${run}/run.json"}}

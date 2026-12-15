@@ -16,7 +16,7 @@ import (
 func TestAddChecksDistinctSpecsTogetherAndReportsTheFirstRefusalInOrder(t *testing.T) {
 	l := newLab(t)
 	l.write("tpl-plain.yaml", `{"name": "x", "app": "examples/${item}", "operator": {"hooks": "h"}, "faults": {"ids": ["${item}"]}}`)
-	file := l.write("plan.yaml", "plan: tp\npins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}\narms: [{name: p1, spec: tpl-plain.yaml}]\nitems: [a, b, c, d]\n")
+	file := l.write("plan.yaml", "plan: tp\npins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}\narms: [{name: p1, spec: tpl-plain.yaml}]\nitems: [a, b, c, d]\n")
 	var running, peak atomic.Int32
 	validate := func(b []byte) error {
 		n := running.Add(1)

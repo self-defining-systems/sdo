@@ -28,9 +28,9 @@ const labeledEksHost = `hosts:
 func wantedManager(t *testing.T, selector map[string]string) *Manager {
 	t.Helper()
 	m := eksManager(t)
-	must(t, os.WriteFile(m.Root.path("hosts.yaml"), []byte(labeledEksHost+"checkouts:\n  fuzzops: {abc: {e: /fz}}\n"), 0o644))
+	must(t, os.WriteFile(m.Root.path("hosts.yaml"), []byte(labeledEksHost+"checkouts:\n  sdobench: {abc: {e: /fz}}\n"), 0o644))
 	must(t, m.loadInventory())
-	s := Spec{Name: "x", Fuzzops: "abc", Hosts: []string{"e"}, Selector: selector}
+	s := Spec{Name: "x", SDOBench: "abc", Hosts: []string{"e"}, Selector: selector}
 	s.Faults.IDs = []string{"a@x"}
 	s.Sequences = [][]int{{1}}
 	m.exps = map[string]*Experiment{"x": {Name: "x", Spec: &s, Lock: Lock{Spec: s}}}

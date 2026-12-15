@@ -26,11 +26,11 @@ func TestBenchRemoteHost(t *testing.T) {
 	dir := filepath.Dir(string(l.root))
 	fakeSSH := filepath.Join(dir, "ssh")
 	must(t, os.WriteFile(fakeSSH, []byte("#!/bin/sh\nshift\nexec sh -c \"$*\"\n"), 0o755))
-	t.Setenv("FUZZOPS_BENCH_SSH", fakeSSH)
+	t.Setenv("SDOBENCH_BENCH_SSH", fakeSSH)
 	t.Cleanup(l.drain) // while the stand-in ssh is still set
-	// The remote host's own fuzzops checkout, with fuzzops-bench built beside bin/fuzzops.
-	src := testdata("fakefuzzops")
-	remote := filepath.Join(dir, "remote-fuzzops")
+	// The remote host's own sdobench checkout, with sdobench-bench built beside bin/sdobench.
+	src := testdata("fakesdobench")
+	remote := filepath.Join(dir, "remote-sdobench")
 	must(t, exec.Command("cp", "-r", src, remote).Run())
 	useLanesExecutable(t, benchBin) // the remote step binary is the lanes install's, shipped from this executable
 	inv, err := os.ReadFile(l.root.path("hosts.yaml"))
@@ -44,7 +44,7 @@ func TestBenchRemoteHost(t *testing.T) {
 	}
 	s := edit(string(inv), "local: true,", "ssh: fakehost,")
 	s = edit(s, "staging: "+dir+"/staging", "staging: "+dir+"/remote-staging")
-	fake := testdata("fakefuzzops")
+	fake := testdata("fakesdobench")
 	s = edit(s, "{h1: "+fake+"}", "{h1: "+remote+"}")
 	must(t, os.WriteFile(l.root.path("hosts.yaml"), []byte(s), 0o644))
 	l.add("e1", l.hooked, "a@x", "[[1, 2]]", 0)
@@ -93,13 +93,13 @@ func TestDetachReturnsWhileTheStepRuns(t *testing.T) {
 	}
 }
 
-// The disk floor must not depend on how old the pinned fuzzops binary a probe runs is: the probe goes through the
+// The disk floor must not depend on how old the pinned sdobench binary a probe runs is: the probe goes through the
 // first (oldest) pin, and a pin from before free_bytes reports none. The host's free space is then read directly.
 func TestProbeReportsFreeDiskWhenThePinnedBinaryDoesNot(t *testing.T) {
 	dir := t.TempDir()
 	fakeSSH := filepath.Join(dir, "ssh")
 	must(t, os.WriteFile(fakeSSH, []byte("#!/bin/sh\nshift\nexec sh -c \"$*\"\n"), 0o755))
-	t.Setenv("FUZZOPS_BENCH_SSH", fakeSSH)
+	t.Setenv("SDOBENCH_BENCH_SSH", fakeSSH)
 	pin := filepath.Join(dir, "old-pin")
 	useFakeLanes(t, "#!/bin/sh\necho '{\"load5\":3,\"steps\":{}}'\n")
 	h := sshHost{name: "h", h: Host{SSH: "fakehost", Staging: filepath.Join(dir, "staging")}}
@@ -119,7 +119,7 @@ func TestProbeOfAHostWithoutAWorkloadCheckoutIsNotAnError(t *testing.T) {
 	dir := t.TempDir()
 	fakeSSH := filepath.Join(dir, "ssh")
 	must(t, os.WriteFile(fakeSSH, []byte("#!/bin/sh\nshift\nexec sh -c \"$*\"\n"), 0o755))
-	t.Setenv("FUZZOPS_BENCH_SSH", fakeSSH)
+	t.Setenv("SDOBENCH_BENCH_SSH", fakeSSH)
 	useFakeLanes(t, "#!/bin/sh\necho '{\"load5\":2,\"steps\":{}}'\n")
 	h := sshHost{name: "h", h: Host{SSH: "fakehost", Staging: filepath.Join(dir, "staging")}}
 	p, err := h.Probe(context.Background(), map[string]string{}, nil)
@@ -137,12 +137,12 @@ func TestUnusableHostsNameThePinAndTheMissingCheckout(t *testing.T) {
   a: {local: true, staging: /s, kubeconfigs: /k, evidence: /e, max_builds: 1, max_load5: 10, clusters: [c1]}
   b: {local: false, ssh: b, staging: /s, kubeconfigs: /k, evidence: /e, max_builds: 1, max_load5: 10, clusters: [c2]}
 checkouts:
-  fuzzops: {0b528ac: {a: /fz}}
+  sdobench: {0b528ac: {a: /fz}}
 `)
 	must(t, err)
-	s := Spec{Fuzzops: "0b528ac", Hosts: []string{"a", "b"}}
+	s := Spec{SDOBench: "0b528ac", Hosts: []string{"a", "b"}}
 	got := inv.UnusableReasons(s)
-	if len(got) != 1 || got[0] != "b: not usable for fuzzops@0b528ac: no checkout" {
+	if len(got) != 1 || got[0] != "b: not usable for sdobench@0b528ac: no checkout" {
 		t.Fatalf("reasons = %q", got)
 	}
 }
@@ -153,7 +153,7 @@ func TestSSHJumpIsUsedForCommandsAndRsync(t *testing.T) {
 	argsFile := filepath.Join(dir, "args")
 	fakeSSH := filepath.Join(dir, "ssh")
 	must(t, os.WriteFile(fakeSSH, []byte("#!/bin/sh\necho \"$*\" >> "+argsFile+"\nlast=\"\"; for a; do last=$a; done\nexec sh -c \"$last\"\n"), 0o755))
-	t.Setenv("FUZZOPS_BENCH_SSH", fakeSSH)
+	t.Setenv("SDOBENCH_BENCH_SSH", fakeSSH)
 	h := sshHost{name: "h", h: Host{SSH: "inner", SSHJump: "jumper", Staging: filepath.Join(dir, "st")}}
 	if _, err := h.run(context.Background(), nil, "true"); err != nil {
 		t.Fatal(err)

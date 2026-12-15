@@ -20,7 +20,7 @@ func seedSpec(t *testing.T, l *flab, hooksRev string) (spec []byte, seed string)
 	must(t, os.WriteFile(filepath.Join(seed, "baseline.json"), []byte(`{"namespace":"app1","bundle":"b.bundle","branch":"main","commit":"abc1234"}`), 0o644))
 	y := fmt.Sprintf(`name: s1
 app: examples/shop
-fuzzops: 0b528ac
+sdobench: 0b528ac
 operator: {hooks: test, revision: %s, baseline: %s, seed: %s}
 namespace: app1
 faults:

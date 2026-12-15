@@ -10,7 +10,7 @@ from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any
 
-from benchmarks.fuzzops.config import BENCH_PROFILE
+from benchmarks.sdobench.config import BENCH_PROFILE
 from benchmarks.sregym.adapter.cluster_resources import kubectl
 from benchmarks.sregym.adapter.deployment_source import DeploymentPolicyConfig
 from benchmarks.sregym.adapter.native_operator import (

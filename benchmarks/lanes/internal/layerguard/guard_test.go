@@ -26,15 +26,16 @@ import (
 var update = flag.Bool("update-layer", false, "lower the allowlist counts to what the code has now (never raises one)")
 var dump = flag.Bool("dump-layer", false, "print the counts the code has now, as allowlist files (to seed an entry)")
 
-// terms are the names the layer must not know. Each is matched case-insensitively per line.
-var terms = []struct{ name, re string }{
-	{"sdo", `sdo`},
-	{"fuzzops", `fuzzops`},
-	{"app-names", `gitlab|hotel|astronomy|sregym|social-?network`},
-	{"playbook", `playbook`},
-	{"incident", `incident`},
-	{"operator", `operator`},
-	{"sdo-config", `startup_bound|image_tag|extra_env|auth_file|baseline\.json|\.Baseline|\.Seed\b|"stub"|memory migrate`},
+// terms are the names the layer must not know. Each is matched case-insensitively per line, after removing what the
+// term's except matches (the workload name sdobench contains sdo and is counted under its own term).
+var terms = []struct{ name, re, except string }{
+	{"sdo", `sdo`, `sdobench`},
+	{"sdobench", `sdobench`, ""},
+	{"app-names", `gitlab|hotel|astronomy|sregym|social-?network`, ""},
+	{"playbook", `playbook`, ""},
+	{"incident", `incident`, ""},
+	{"operator", `operator`, ""},
+	{"sdo-config", `startup_bound|image_tag|extra_env|auth_file|baseline\.json|\.Baseline|\.Seed\b|"stub"|memory migrate`, ""},
 }
 
 type fileEntry struct {
@@ -56,8 +57,12 @@ func count(t *testing.T) (map[string]map[string]int, []string) {
 	got := map[string]map[string]int{}
 	var adapters []string
 	res := make([]*regexp.Regexp, len(terms))
+	excepts := make([]*regexp.Regexp, len(terms))
 	for i, tm := range terms {
 		res[i] = regexp.MustCompile(`(?i)` + tm.re)
+		if tm.except != "" {
+			excepts[i] = regexp.MustCompile(`(?i)` + tm.except)
+		}
 	}
 	for _, dir := range []string{"cmd", "internal", "deploy"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(p string, d fs.DirEntry, err error) error {
@@ -85,7 +90,11 @@ func count(t *testing.T) (map[string]map[string]int, []string) {
 			for _, line := range strings.Split(string(b), "\n") {
 				line = importPath.ReplaceAllString(line, "")
 				for i, re := range res {
-					if re.MatchString(line) {
+					subject := line
+					if excepts[i] != nil {
+						subject = excepts[i].ReplaceAllString(subject, "")
+					}
+					if re.MatchString(subject) {
 						if got[rel] == nil {
 							got[rel] = map[string]int{}
 						}

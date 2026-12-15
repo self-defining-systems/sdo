@@ -35,7 +35,7 @@ func TestBadArtifactParksTheItemAndNeverStartsTheDependent(t *testing.T) {
 	for name, body := range map[string]string{
 		"p1.json": `{"name": "x", "app": "examples/a"}`,
 		"p2.json": `{"name": "x", "app": "examples/a", "operator": {"seed": "${artifact.memory}"}}`,
-		"plan.yaml": "plan: tp\npins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}\narms:\n  - {name: p1, spec: p1.json}\n  - {name: p2, spec: p2.json}\n" +
+		"plan.yaml": "plan: tp\npins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}\narms:\n  - {name: p1, spec: p1.json}\n  - {name: p2, spec: p2.json}\n" +
 			"items: [a]\nparallel: 2\nartifacts: {memory: {path: \"${run}/operator/learned-baseline\", verify: exists}}\nedges: [{from: p1, to: p2, artifact: memory}]\n",
 	} {
 		must(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))

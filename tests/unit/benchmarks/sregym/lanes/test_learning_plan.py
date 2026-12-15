@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 APP = next(p.name for p in sorted(learning_plan.APPS_DIR.iterdir()) if (p / "app.json").is_file())
 REAL = ("--tag", "synthetic-tag", "--auth-file", "/synthetic/adc.json", "--vertex-project", "synthetic-project")
-POOL_FIELDS = {"name", "app", "namespace", "hold", "lanes", "sequences", "fuzzops", "faults", "operator"}
+POOL_FIELDS = {"name", "app", "namespace", "hold", "lanes", "sequences", "sdobench", "faults", "operator"}
 
 
 def args(tmp_path: Path, *extra: str) -> list[str]:

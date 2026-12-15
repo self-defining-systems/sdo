@@ -125,7 +125,7 @@ def verify_mirror_serves(
     Bounded by ``MIRROR_CHECK_TIMEOUT``; the pod is always deleted. Raises :class:`MirrorCheckError` naming why the pull
     failed (typically the lane's node agent or ECR mirror, not this adapter). Returns the image."""
 
-    from benchmarks.fuzzops import sink
+    from benchmarks.sdobench import sink
 
     name = f"mirror-check-{os.getpid()}"
     kube = ["kubectl", "--kubeconfig", str(environment.kubeconfig)]

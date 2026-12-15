@@ -17,28 +17,28 @@ import (
 
 // Env describes the cluster and app under test.
 type Env struct {
-	KindCluster string // kind cluster name, default "fuzzops"
+	KindCluster string // kind cluster name, default "sdobench"
 	KubeContext string // default "kind-" + KindCluster
 	Namespace   string // app namespace, e.g. "shop"
 	NodePort    int    // api NodePort, also mapped to localhost on the host
 	RepoRoot    string
 	// StateDir holds the state a fault captured before it changed something
 	// (see internal/fault/state.go); it lives outside the app namespace and
-	// survives a restart of the fuzzops process. Default <RepoRoot>/results/state.
+	// survives a restart of the sdobench process. Default <RepoRoot>/results/state.
 	StateDir string
 	// ReportPath is the file an operator writes its diagnosis report to (see
 	// CONTRACT.md). The run loop sets a fresh path per run and reads it after
-	// the window. Empty: $FUZZOPS_REPORT is used when set.
+	// the window. Empty: $SDOBENCH_REPORT is used when set.
 	ReportPath string
 	// TimeScale stretches rollout and readiness waits on a slow host (the
 	// run sets it from the measured slowdown; 0 or 1: none). Pack scripts
-	// get it as FUZZOPS_TIME_SCALE.
+	// get it as SDOBENCH_TIME_SCALE.
 	TimeScale float64
 	// LaneProvider is how the lane's cluster is made: "" or "kind" (docker containers as nodes, the default) or
-	// "vcluster" (a virtual cluster on a shared host cluster: no node to exec into). Default $FUZZOPS_LANE_PROVIDER.
+	// "vcluster" (a virtual cluster on a shared host cluster: no node to exec into). Default $SDOBENCH_LANE_PROVIDER.
 	LaneProvider string
 	// EntryHost is the address users reach the app's NodePort on. Empty: the kind control-plane container's
-	// address. Default $FUZZOPS_ENTRY_HOST.
+	// address. Default $SDOBENCH_ENTRY_HOST.
 	EntryHost string
 
 	// run executes a command; nil means use os/exec. Tests set it.
@@ -68,23 +68,23 @@ func Default() Env {
 	return Env{}.WithDefaults()
 }
 
-// WithDefaults fills empty fields: cluster $FUZZOPS_KIND_CLUSTER or "fuzzops", context "kind-<cluster>",
+// WithDefaults fills empty fields: cluster $SDOBENCH_KIND_CLUSTER or "sdobench", context "kind-<cluster>",
 // namespace "shop", NodePort 30080, StateDir <RepoRoot>/results/state.
 func (e Env) WithDefaults() Env {
 	if e.KindCluster == "" {
-		e.KindCluster = os.Getenv("FUZZOPS_KIND_CLUSTER")
+		e.KindCluster = os.Getenv("SDOBENCH_KIND_CLUSTER")
 	}
 	if e.KindCluster == "" {
-		e.KindCluster = "fuzzops"
+		e.KindCluster = "sdobench"
 	}
 	if e.KubeContext == "" {
 		e.KubeContext = "kind-" + e.KindCluster
 	}
 	if e.LaneProvider == "" {
-		e.LaneProvider = os.Getenv("FUZZOPS_LANE_PROVIDER")
+		e.LaneProvider = os.Getenv("SDOBENCH_LANE_PROVIDER")
 	}
 	if e.EntryHost == "" {
-		e.EntryHost = os.Getenv("FUZZOPS_ENTRY_HOST")
+		e.EntryHost = os.Getenv("SDOBENCH_ENTRY_HOST")
 	}
 	if e.Namespace == "" {
 		e.Namespace = "shop"

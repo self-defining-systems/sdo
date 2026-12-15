@@ -22,7 +22,7 @@ func benchRoot(t *testing.T) string {
 
 func TestResolveRootPrecedence(t *testing.T) {
 	flagRoot, envRoot, mgrRoot := benchRoot(t), benchRoot(t), benchRoot(t)
-	ptr := filepath.Join(t.TempDir(), "state", "fuzzops", "bench-root")
+	ptr := filepath.Join(t.TempDir(), "state", "sdobench", "bench-root")
 	if err := RecordRoot(ptr, mgrRoot); err != nil {
 		t.Fatal(err)
 	}
@@ -61,11 +61,11 @@ func TestResolveRootNoneFound(t *testing.T) {
 func TestPointerPathFollowsXDGState(t *testing.T) {
 	env := map[string]string{"XDG_STATE_HOME": "/s", "HOME": "/h"}
 	get := func(k string) string { return env[k] }
-	if got := PointerPath(get); got != "/s/fuzzops/bench-root" {
+	if got := PointerPath(get); got != "/s/sdobench/bench-root" {
 		t.Fatalf("xdg: %q", got)
 	}
 	delete(env, "XDG_STATE_HOME")
-	if got := PointerPath(get); got != "/h/.local/state/fuzzops/bench-root" {
+	if got := PointerPath(get); got != "/h/.local/state/sdobench/bench-root" {
 		t.Fatalf("home: %q", got)
 	}
 	delete(env, "HOME")

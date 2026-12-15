@@ -72,11 +72,11 @@ func TestEksVclusterHostDefaultsItsCommandsEnvAndLabels(t *testing.T) {
 // A lane that needs a real kube-system or node access (the fault matrices) cannot be on a vcluster: it is refused at add
 // time with the labels every lane has, or routed to the full-cluster host; a spec with no selector takes either.
 func TestEksVclusterGatesSpecsThatNeedTheRealKubeSystemOrNodes(t *testing.T) {
-	inv, err := loadInv(t, vcEksHost+"checkouts:\n  fuzzops: {abc: {v: /fz}}\n")
+	inv, err := loadInv(t, vcEksHost+"checkouts:\n  sdobench: {abc: {v: /fz}}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	need := Spec{Hosts: []string{"v"}, Fuzzops: "abc", Selector: map[string]string{LabelNodeAccess: CapReal}}
+	need := Spec{Hosts: []string{"v"}, SDOBench: "abc", Selector: map[string]string{LabelNodeAccess: CapReal}}
 	for _, lane := range []string{"vc1", "vc2", "vc3"} {
 		if inv.LaneAccepts("v", lane, need) {
 			t.Errorf("vcluster lane %s takes a node-access spec", lane)
@@ -85,7 +85,7 @@ func TestEksVclusterGatesSpecsThatNeedTheRealKubeSystemOrNodes(t *testing.T) {
 	if !inv.LaneAccepts("v", "full1", need) || len(inv.SelectorProblems(need)) != 0 {
 		t.Error("the full-cluster lane does not take it, or the spec was refused although it can run there")
 	}
-	plain := Spec{Hosts: []string{"v"}, Fuzzops: "abc"}
+	plain := Spec{Hosts: []string{"v"}, SDOBench: "abc"}
 	for _, lane := range []string{"vc1", "full1"} {
 		if !inv.LaneAccepts("v", lane, plain) {
 			t.Errorf("a spec with no selector must take lane %s", lane)
@@ -93,7 +93,7 @@ func TestEksVclusterGatesSpecsThatNeedTheRealKubeSystemOrNodes(t *testing.T) {
 	}
 	// without a full-cluster lane, a spec that needs the real ones is refused at add time, with the reason
 	only := strings.Replace(strings.Replace(strings.Replace(vcEksHost, "full_lanes: [full1], ", "", 1), ", full1]", "]", 1), "max_lanes: 4", "max_lanes: 3", 1)
-	inv2, err := loadInv(t, only+"checkouts:\n  fuzzops: {abc: {v: /fz}}\n")
+	inv2, err := loadInv(t, only+"checkouts:\n  sdobench: {abc: {v: /fz}}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestEksVclusterLaneCostsItsNodesOnly(t *testing.T) {
 func vcManager(t *testing.T) *Manager {
 	t.Helper()
 	root := Root(t.TempDir())
-	must(t, os.WriteFile(root.path("hosts.yaml"), []byte(vcEksHost+"checkouts:\n  fuzzops: {abc: {v: /fz}}\n"), 0o644))
+	must(t, os.WriteFile(root.path("hosts.yaml"), []byte(vcEksHost+"checkouts:\n  sdobench: {abc: {v: /fz}}\n"), 0o644))
 	now := time.Date(2026, 11, 21, 8, 0, 0, 0, time.UTC)
 	m := &Manager{Root: root, Now: func() time.Time { return now }}
 	must(t, m.loadInventory())
@@ -226,7 +226,7 @@ func TestEksVclusterHostAdoptRunsHostUpAndRecordsTheDate(t *testing.T) {
 	root := t.TempDir()
 	staging := t.TempDir()
 	body := strings.Replace(vcEksHost, "staging: /s\n", "staging: "+staging+"\n", 1)
-	must(t, os.WriteFile(filepath.Join(root, "hosts.yaml"), []byte(body+"checkouts:\n  fuzzops: {abc: {v: /fz}}\n"), 0o644))
+	must(t, os.WriteFile(filepath.Join(root, "hosts.yaml"), []byte(body+"checkouts:\n  sdobench: {abc: {v: /fz}}\n"), 0o644))
 	inv, err := LoadInventory(root)
 	must(t, err)
 	var scripts []string

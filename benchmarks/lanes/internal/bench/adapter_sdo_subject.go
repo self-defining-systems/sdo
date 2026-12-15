@@ -313,7 +313,7 @@ func lastLine(s string) string {
 
 // sinkSnippet runs the pinned sink's transcript counter over a synthetic Claude session file.
 const sinkSnippet = `import pathlib, sys, tempfile
-from benchmarks.fuzzops import sink
+from benchmarks.sdobench import sink
 with tempfile.TemporaryDirectory() as t:
     d = pathlib.Path(t)
     f = d / "claude" / "projects" / "-synthetic" / "session.jsonl"

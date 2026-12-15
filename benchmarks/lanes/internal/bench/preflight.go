@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Preflight is `fuzzops-bench preflight`: a few minutes of checks, before any lane is built, for the failures
+// Preflight is `sdobench-bench preflight`: a few minutes of checks, before any lane is built, for the failures
 // that otherwise show up only after a 30-minute lane build (docs/bench.md, "Preflight"). It prints one
 // PASS/FAIL line per check per host and never reads a Secret or credential value: the credential check only
 // runs a call with the credential file mounted.
@@ -204,7 +204,7 @@ func runPreflight(ctx context.Context, inv Inventory, specs []specFile, opt Pref
 		}
 		for _, h := range s.Hosts {
 			if !usable[h] {
-				add(0, "pins["+s.Name+"]", h, false, "host is not in hosts.yaml or has no checkout of fuzzops %s%s", s.Fuzzops, hooksNote(s.Spec))
+				add(0, "pins["+s.Name+"]", h, false, "host is not in hosts.yaml or has no checkout of sdobench %s%s", s.SDOBench, hooksNote(s.Spec))
 			}
 		}
 	}
@@ -310,19 +310,19 @@ func runPreflight(ctx context.Context, inv Inventory, specs []specFile, opt Pref
 			// 8 pack identity
 			seenPack := map[string]bool{}
 			for _, s := range hs {
-				fz := inv.FuzzopsPath(s.Fuzzops, h)
-				key := fz + "|" + s.Fuzzops + "|" + s.App
+				fz := inv.SDOBenchPath(s.SDOBench, h)
+				key := fz + "|" + s.SDOBench + "|" + s.App
 				if fz == "" || seenPack[key] {
 					continue
 				}
 				seenPack[key] = true
-				out, err := run(ctx, h, pre+packScript(fz, s.Fuzzops, s.App))
+				out, err := run(ctx, h, pre+packScript(fz, s.SDOBench, s.App))
 				if err != nil {
-					add(8, "pack["+s.App+"@"+s.Fuzzops+"]", h, false, "probe failed: %v", err)
+					add(8, "pack["+s.App+"@"+s.SDOBench+"]", h, false, "probe failed: %v", err)
 					continue
 				}
-				ok, d := comparePack(out, s.Fuzzops)
-				add(8, "pack["+s.App+"@"+s.Fuzzops+"]", h, ok, "%s", d)
+				ok, d := comparePack(out, s.SDOBench)
+				add(8, "pack["+s.App+"@"+s.SDOBench+"]", h, ok, "%s", d)
 			}
 		}()
 	}
@@ -761,14 +761,14 @@ func compareImages(byHost map[string]map[string]string) []hostVerdict {
 
 // packScript prints the pack directory as committed at rev and as it is on disk (blob id and path per file). A
 // symlink is a file of the pack as git stores it: a blob of its target path, not of the file it points to.
-func packScript(fuzzopsDir, rev, app string) string {
+func packScript(sdobenchDir, rev, app string) string {
 	return fmt.Sprintf(`cd %[1]s || exit 3; `+
 		`git rev-parse --verify -q %[2]s'^{commit}' >/dev/null || { echo NOCOMMIT; exit 0; }; `+
 		`echo "HEAD $(git rev-parse HEAD)"; echo COMMITTED; git ls-tree -r %[2]s -- %[3]s | awk '{print $3, $4}'; `+
 		`echo WORKING; find %[3]s \( -type f -o -type l \) -not -path '*/.git/*' | sort | while IFS= read -r f; do `+
 		`if [ -L "$f" ]; then h=$(printf %%s "$(readlink -- "$f")" | git hash-object --stdin); else h=$(git hash-object -- "$f"); fi; `+
 		`echo "$h $f"; done`,
-		shellQuote(fuzzopsDir), shellQuote(rev), shellQuote(app))
+		shellQuote(sdobenchDir), shellQuote(rev), shellQuote(app))
 }
 
 // comparePack compares the on-disk pack with the one committed at the spec's revision.

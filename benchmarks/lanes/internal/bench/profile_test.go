@@ -6,7 +6,7 @@ import "testing"
 // claimed: two experiments match when both have no baseline, and never when only one has one.
 func TestSameOperatorProfileBaselines(t *testing.T) {
 	exp := func(baseline *Input) *Experiment {
-		s := Spec{App: "examples/gitlab", Fuzzops: "86e1c7c", Namespace: "fg1",
+		s := Spec{App: "examples/gitlab", SDOBench: "86e1c7c", Namespace: "fg1",
 			Operator: Operator{Hooks: "plain", Settings: map[string]any{"model": "m"}}}
 		return &Experiment{Spec: &s, Lock: Lock{Baseline: baseline}}
 	}

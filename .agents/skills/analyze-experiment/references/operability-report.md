@@ -120,7 +120,7 @@ A commit series (`benchmarks/commit_series`, README there) is one lane experimen
 runs event *i* of a series spec (with no `events` in the spec, commit *i*), so SDO and the app live on the lane for the
 whole series with no reset between positions. An event is a commit pushed to the branch SDO deploys from or a fault.
 `lanes plan results NAME --tsv` has **one row per event** (`position` column, 1-based; `run` is the position's run id);
-the event's record is the row's `grade`. A fault event's record is the wrapped fuzzops run record plus `series`,
+the event's record is the row's `grade`. A fault event's record is the wrapped SDOBench run record plus `series`,
 `index` (the position), `event: "fault"`, `fault_id` and `after_commit`. A commit event's fields: `series`, `index` (the
 position), `event: "commit"`, `commit_index`, `commit`
 (upstream SHA), `pushed` (the SHA on SDO's branch), `outcome` (`accepted`, `held`, `incident`, `timeout`, `conflict`,

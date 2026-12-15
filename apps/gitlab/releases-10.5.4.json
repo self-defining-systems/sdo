@@ -2,7 +2,7 @@
   "chart": "gitlab",
   "line": "10.5+",
   "repository": "https://charts.gitlab.io",
-  "derivation": "Each release was rendered with helm template through the fuzzops GitLab pack (its umbrella chart and values-fuzzops.yaml) and compared with the release before it: distinct image references of the workloads, workload names, object count, keys of the upstream chart's values.yaml, presence of values.schema.json. Digests and dates are the chart repository index's.",
+  "derivation": "Each release was rendered with helm template through the sdobench GitLab pack (its umbrella chart and values-sdobench.yaml) and compared with the release before it: distinct image references of the workloads, workload names, object count, keys of the upstream chart's values.yaml, presence of values.schema.json. Digests and dates are the chart repository index's.",
   "releases": [
     {
       "version": "10.5.4",
@@ -11,7 +11,7 @@
       "url": "https://gitlab-charts.s3.amazonaws.com/gitlab-10.5.4.tgz",
       "sha256": "aabc14c99bfc5829a54ecefdc99b2c2f16257e892fddf6425929dfd69375c62c",
       "baseline": true,
-      "note": "Series baseline: 40 rendered objects through the fuzzops GitLab pack."
+      "note": "Series baseline: 40 rendered objects through the sdobench GitLab pack."
     },
     {
       "version": "10.5.5",

@@ -26,7 +26,7 @@ func fourHostInventory(t *testing.T) Inventory {
 		names = append(names, h)
 		b.WriteString("  " + h + ": {ssh: u@" + h + ", staging: /s, kubeconfigs: /k, evidence: /e, max_load5: 10, max_builds: 1, clusters: [" + h + "1]}\n")
 	}
-	b.WriteString("checkouts:\n  fuzzops: {0b528ac: {")
+	b.WriteString("checkouts:\n  sdobench: {0b528ac: {")
 	for i, h := range names {
 		if i > 0 {
 			b.WriteString(", ")
@@ -54,7 +54,7 @@ func TestPinCheckAsksHostsTogetherWithinABound(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { addHostRunner = old })
-	s := Spec{Fuzzops: "0b528ac", Hosts: []string{"a", "b", "c", "d", "e", "f"}}
+	s := Spec{SDOBench: "0b528ac", Hosts: []string{"a", "b", "c", "d", "e", "f"}}
 	start := time.Now()
 	if err := checkPins(context.Background(), inv, s, nil, newMemoMap[string]()); err != nil {
 		t.Fatal(err)

@@ -110,7 +110,7 @@ func describeHook(ctx context.Context, h Hook, s Spec, log io.Writer) (*Describe
 	if err := writeJSON(opPath, HookOperator{Hooks: s.Operator.Hooks, Revision: s.Operator.Revision, Settings: s.Operator.Settings}); err != nil {
 		return nil, err
 	}
-	h.Env = append(h.Env, "BENCH_EXPERIMENT="+s.Name, "FUZZOPS_NAMESPACE="+s.Namespace, "BENCH_OPERATOR="+opPath, "BENCH_OUT="+tmp)
+	h.Env = append(h.Env, "BENCH_EXPERIMENT="+s.Name, "SDOBENCH_NAMESPACE="+s.Namespace, "BENCH_OPERATOR="+opPath, "BENCH_OUT="+tmp)
 	r := h.Run(ctx, "describe", nil, nil)
 	if r.Unsupported() || (r.OK() && r.Last == "") {
 		notePreContract(log, s, "describe")

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from benchmarks.fuzzops.config import BENCH_PROFILE
+from benchmarks.sdobench.config import BENCH_PROFILE
 from benchmarks.sregym.adapter.budgets import WaitKind, wait_for
 from benchmarks.sregym.adapter.cluster_resources import (
     BenchmarkClusterResourcesConfig,
@@ -322,7 +322,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         action="append",
         default=[Path(path) for path in config.get("config_files", ())],
-        help="operator config overlay file passed after benchmarks/fuzzops/sdo-bench.yaml (repeatable; docs/config.md)",
+        help=(
+            "operator config overlay file passed after benchmarks/sdobench/sdo-bench.yaml (repeatable; docs/config.md)"
+        ),
     )
     parser.add_argument(
         "--deployment-source-paths",

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from benchmarks.fuzzops.config import BENCH_PROFILE
+from benchmarks.sdobench.config import BENCH_PROFILE
 from benchmarks.sregym.adapter import driver, native_operator
 from benchmarks.sregym.adapter.deployment_source import raw_source
 from benchmarks.sregym.adapter.runtime import RuntimeConfig

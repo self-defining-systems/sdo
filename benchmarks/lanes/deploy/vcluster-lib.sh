@@ -7,7 +7,7 @@ set -euo pipefail
 
 vc_host_kubeconfig() {
   : "${VCLUSTER_HOST_KUBECONFIG:?VCLUSTER_HOST_KUBECONFIG (the shared cluster admin kubeconfig) is not set}"
-  local dir=${VCLUSTER_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/fuzzops-vcluster-$(id -u)}
+  local dir=${VCLUSTER_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/sdobench-vcluster-$(id -u)}
   mkdir -p "$dir" && chmod 700 "$dir"
   HK="$dir/host.kubeconfig"
   local g=${VCLUSTER_HOST_GROUP:-docker}

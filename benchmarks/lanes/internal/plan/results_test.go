@@ -33,7 +33,7 @@ func TestEachEndedAttemptHasARowWithGradeSourceStagesAndIsolation(t *testing.T) 
 	if r.Node != "p1/a/r1" || r.Status != "done" || !r.Valid || r.Run != "run-"+r.Exp || r.Isolation.Mode != "two-way" || r.Stages["pre-inject"] != 90 {
 		t.Fatalf("row %+v", r)
 	}
-	if r.Source.WorkloadPinned != "fuzzops@4652656" || r.Source.WorkloadObserved != "4652656aa4f8ad4c3" || r.Source.SubjectPinned != "sdo@9b2cadb7f" || !r.Source.OK || r.Source.App == "" {
+	if r.Source.WorkloadPinned != "sdobench@4652656" || r.Source.WorkloadObserved != "4652656aa4f8ad4c3" || r.Source.SubjectPinned != "sdo@9b2cadb7f" || !r.Source.OK || r.Source.App == "" {
 		t.Fatalf("source %+v", r.Source)
 	}
 	if !strings.Contains(string(r.Grade), `"recovered":true`) {
@@ -252,7 +252,7 @@ func TestTSVHasAHeaderWithNoRowsAndExpandsGradeFields(t *testing.T) {
 
 func TestPlanIsNotCompleteWhileAGradeIsStillToCome(t *testing.T) {
 	l := newLab(t)
-	e := l.add("plan: tp\npins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}\narms: [{name: p1, spec: tpl-plain.yaml}]\nitems: [a]\n")
+	e := l.add("plan: tp\npins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}\narms: [{name: p1, spec: tpl-plain.yaml}]\nitems: [a]\n")
 	l.tick(e)
 	exp := l.fb.expOf("p1/a/r1")
 	l.fb.rundata[exp] = RunData{Run: "r", Pending: true}

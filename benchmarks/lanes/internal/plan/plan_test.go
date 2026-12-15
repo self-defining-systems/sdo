@@ -8,7 +8,7 @@ import (
 
 const twopass = `
 plan: tp
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}
 arms:
   - {name: p1, spec: tpl-plain.yaml}
   - {name: cold, spec: tpl-plain.yaml}
@@ -23,7 +23,7 @@ edges: [{from: p1, to: p2, artifact: memory}]
 func TestParseRejectsBadPlans(t *testing.T) {
 	cases := map[string]string{
 		"no arms":     "plan: tp\npins: {workload: f@1234567, subject: s@1234567}\nitems: [a]\n",
-		"bad pin":     strings.Replace(twopass, "fuzzops@4652656", "fuzzops", 1),
+		"bad pin":     strings.Replace(twopass, "sdobench@4652656", "sdobench", 1),
 		"bad order":   twopass + "order: random\n",
 		"cycle":       twopass + "edges2: x\n",
 		"edge arm":    strings.Replace(twopass, "to: p2", "to: p9", 1),

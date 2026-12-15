@@ -34,7 +34,7 @@ const addPinTimeout = 30 * time.Second
 // maxAddProbes bounds the hosts a pin check asks at once.
 const maxAddProbes = 4
 
-// checkPins refuses a spec whose built-in fuzzops workload binary on any usable host does not report the pinned
+// checkPins refuses a spec whose built-in sdobench workload binary on any usable host does not report the pinned
 // revision, before a lane is spent on it. A host that cannot be asked is skipped (said on log); a spec none of
 // whose hosts can be asked is refused. cache remembers answers per host and pin within one session; the hosts are asked
 // together (at most maxAddProbes at a time), each bounded by addPinTimeout.
@@ -45,8 +45,8 @@ func checkPins(ctx context.Context, inv Inventory, s Spec, log io.Writer, cache 
 	sem := make(chan struct{}, maxAddProbes)
 	var wg sync.WaitGroup
 	for i, h := range hosts {
-		fz := inv.FuzzopsPath(s.Fuzzops, h)
-		key := h + "|" + fz + "|" + s.Fuzzops
+		fz := inv.SDOBenchPath(s.SDOBench, h)
+		key := h + "|" + fz + "|" + s.SDOBench
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {
@@ -63,7 +63,7 @@ func checkPins(ctx context.Context, inv Inventory, s Spec, log io.Writer, cache 
 				case json.Unmarshal([]byte(lastNonEmpty([]byte(out))), &v) != nil:
 					return "?unreadable version: " + clip(out, 100), nil
 				}
-				return pinMismatch(v, s.Fuzzops), nil
+				return pinMismatch(v, s.SDOBench), nil
 			})
 		}()
 	}

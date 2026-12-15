@@ -3,7 +3,7 @@
 A row is graded by the oracle on what the cluster shows, but the comparison it feeds also needs the agents' own
 transcripts (cost, request counts, time in model and tools, what the agent did). A cell that lost one must not be
 graded as if it had them. The gate reads the run's copy of the evidence sink (:mod:`evidence_sink`) with the same
-validator fuzzops cells use (:func:`benchmarks.fuzzops.cellevidence.copy_problems`) and stamps every SDO row it cannot
+validator sdobench cells use (:func:`benchmarks.sdobench.cellevidence.copy_problems`) and stamps every SDO row it cannot
 vouch for with ``evidence_incomplete``, which makes the row ``NOT-GRADED``. It runs once when the run ends, also after
 a crash, from the files on disk, so it never depends on the run having finished.
 
@@ -25,7 +25,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from benchmarks.fuzzops import cellevidence, sink
+from benchmarks.sdobench import cellevidence, sink
 from benchmarks.sregym.fastloop import evidence_sink
 from benchmarks.sregym.fastloop.records import IncidentRecord, load_records, write_records
 

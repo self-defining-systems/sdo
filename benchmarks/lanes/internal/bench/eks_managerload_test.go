@@ -284,9 +284,9 @@ func TestProbeReadsCPUPressureAndReportsNoneWithoutPSI(t *testing.T) {
 // `lanes preflight` reports the manager machine's load, cores and free memory for an eks host and fails it over the limit,
 // so a plan is not added to a machine that cannot run it.
 func TestPreflightFailsAnEksHostWhoseManagerMachineIsOverloaded(t *testing.T) {
-	inv, err := loadInv(t, eksHost+"checkouts:\n  fuzzops: {abc: {e: /fz}}\n")
+	inv, err := loadInv(t, eksHost+"checkouts:\n  sdobench: {abc: {e: /fz}}\n")
 	must(t, err)
-	spec := Spec{Name: "x", Fuzzops: "abc", Hosts: []string{"e"}}
+	spec := Spec{Name: "x", SDOBench: "abc", Hosts: []string{"e"}}
 	for _, tc := range []struct {
 		load   string
 		psi    string // "": the machine has no PSI

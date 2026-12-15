@@ -25,7 +25,7 @@ func waitingPlan(t *testing.T, m *Manager, hosts, selector string) {
 	must(t, os.WriteFile(filepath.Join(dir, "p2.json"), []byte(tpl), 0o644))
 	file := filepath.Join(dir, "plan.yaml")
 	must(t, os.WriteFile(file, []byte(`plan: waits
-pins: {workload: fuzzops@abc, subject: test@abcdef0}
+pins: {workload: sdobench@abc, subject: test@abcdef0}
 arms: [{name: p1, spec: p1.json}, {name: p2, spec: p2.json}]
 items: [a]
 artifacts: {rec: {path: "${run}/run.json"}}
@@ -34,7 +34,7 @@ edges: [{from: p1, to: p2, artifact: rec}]
 	// The plan pins full revisions; the host has a checkout of the workload at that one.
 	const fz, hooks = "0b528ac000000000000000000000000000000000", "abcdef0000000000000000000000000000000000"
 	revs := map[string]string{"abc": fz, "abcdef0": hooks}
-	must(t, os.WriteFile(m.Root.path("hosts.yaml"), []byte(eksHost+"checkouts:\n  fuzzops: {"+fz+": {e: /fz}}\n  hooks:\n    test: {"+hooks+": {e: /h}}\nhook_command: {test: \"true\"}\n"), 0o644))
+	must(t, os.WriteFile(m.Root.path("hosts.yaml"), []byte(eksHost+"checkouts:\n  sdobench: {"+fz+": {e: /fz}}\n  hooks:\n    test: {"+hooks+": {e: /h}}\nhook_command: {test: \"true\"}\n"), 0o644))
 	must(t, m.loadInventory())
 	if _, err := plan.Add(m.Root.PlansDir(), file, SystemClock{}, nil, plan.WithResolver(func(_, ref string) (string, error) { return revs[ref], nil })); err != nil {
 		t.Fatal(err)

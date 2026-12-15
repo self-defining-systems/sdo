@@ -32,12 +32,12 @@ var varTmp = "/var/tmp"
 // DefaultLedgerDir is where the ledger of the current user lives unless hosts.yaml `lanes.state` says otherwise:
 // the same for every bench of the user on the machine, and private to the user.
 func DefaultLedgerDir() string {
-	return filepath.Join(varTmp, fmt.Sprintf("fuzzops-lanes-%d", os.Getuid()))
+	return filepath.Join(varTmp, fmt.Sprintf("sdobench-lanes-%d", os.Getuid()))
 }
 
 // LegacyLedgerDir is where the ledger lived before it was per user: world-writable. A user's own entries in it are
 // adopted into DefaultLedgerDir once.
-func LegacyLedgerDir() string { return filepath.Join(varTmp, "fuzzops-lanes") }
+func LegacyLedgerDir() string { return filepath.Join(varTmp, "sdobench-lanes") }
 
 // fileOwner is the uid that owns fi (a variable for tests).
 var fileOwner = func(fi os.FileInfo) int {
@@ -322,7 +322,7 @@ func (a CPUAllocator) locked(f func(*ledger) error) error {
 			return rerr
 		}
 		if err := json.Unmarshal(b, &st); err != nil {
-			return fmt.Errorf("lane ledger %s is not valid JSON (%v): while no lane is being built, remove the file and re-register the lanes that exist with `fuzzops-bench ledger adopt`", p, err)
+			return fmt.Errorf("lane ledger %s is not valid JSON (%v): while no lane is being built, remove the file and re-register the lanes that exist with `sdobench-bench ledger adopt`", p, err)
 		}
 	} else if errors.Is(err, fs.ErrNotExist) {
 		if a.Dir == "" && !a.Shared {

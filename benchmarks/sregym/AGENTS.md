@@ -35,14 +35,14 @@ The external SREGym implementation is a separately pinned Git submodule at `thir
 ## Operator configuration and experiment settings
 
 Every SREGym and fastloop lane installs SDO with operator configuration, never one flag per knob
-([`docs/config.md`](../../docs/config.md)): `--config benchmarks/fuzzops/sdo-bench.yaml` (the benchmark profile; only
+([`docs/config.md`](../../docs/config.md)): `--config benchmarks/sdobench/sdo-bench.yaml` (the benchmark profile; only
 `response.repair_policy: recorded-actions` differs from production), then the lane's own `--config` files, then a
 temporary overlay of the values the lane chose (`NativeInstallConfig.overlay()`, plus an experiment's `[...config]`
 table or `settings`). Per-run values are environment variables: `SDO_AGENT_PROVIDER`, `SDO_AGENT_MODEL`,
-`SDO_AGENT_EFFORT`, `SDO_MODE` (`frozen` or `external`; fuzzops' watch-only install sets `watch-only`), and
+`SDO_AGENT_EFFORT`, `SDO_MODE` (`frozen` or `external`; SDOBench's watch-only install sets `watch-only`), and
 `SDO_EVIDENCE_HOST_PATH` (`/opt/sdo-evidence`, only on lanes created with an evidence root) with
 `SDO_EVIDENCE_RUN_ID`. A knob a lane leaves unset (`None`) is decided by the files and the production default.
-`sdo-operator config print --config benchmarks/fuzzops/sdo-bench.yaml [--config F]...` prints what a lane runs with,
+`sdo-operator config print --config benchmarks/sdobench/sdo-bench.yaml [--config F]...` prints what a lane runs with,
 and the controller records the resolved file as `.sdo-runtime/config.yaml` in the run evidence.
 
 - `fastloop run` keeps its lane flags (`--repair-policy`, `--reflection-guidance`,

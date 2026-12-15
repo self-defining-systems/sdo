@@ -2946,7 +2946,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         action="append",
         default=[],
-        help="operator config overlay file passed after benchmarks/fuzzops/sdo-bench.yaml (repeatable; docs/config.md)",
+        help=(
+            "operator config overlay file passed after benchmarks/sdobench/sdo-bench.yaml (repeatable; docs/config.md)"
+        ),
     )
     run.add_argument(
         "--repair-policy", choices=("recorded-actions", "commit"), default=None, help="default: the configured value"

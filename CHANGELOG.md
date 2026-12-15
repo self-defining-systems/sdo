@@ -15,6 +15,16 @@ prototype: interfaces and on-disk formats may change between releases.
   repository checkout so that the tree lands at `PATH` (for example
   `/srv/sdo/sdobench`).
 
+### Changed
+
+- **SDOBench adapter renamed** (`benchmarks/fuzzops/` → `benchmarks/sdobench/`):
+  the Python adapter, its tests, `benchmarks/lanes`, workflows, scripts and docs
+  use the names the in-repository `sdobench/` harness uses: `SDOBENCH_*`
+  variables, `bin/sdobench`, `sdobench-bench`, `sdobench.view/v1`,
+  `sdobench.transcript/v1`, `sdobench.io/golden`, `values-sdobench.yaml`, and the
+  `sdobench` keys in bench roots, specs and run records. Lane and step files still
+  read and write the pre-`workload_rev` key `fuzzops_rev` for rollback.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

@@ -194,7 +194,7 @@ func TestEnsureImagesFailsNamingTheImageWhenNothingWorks(t *testing.T) {
 	}
 }
 
-// A local tag that was rebuilt (hotel's fuzzops/hotel:dev) is a different image under the same name: the nodes
+// A local tag that was rebuilt (hotel's sdobench/hotel:dev) is a different image under the same name: the nodes
 // that hold the old one are loaded again, as `kind load` does.
 func TestEnsureImagesReloadsAStaleLocalTag(t *testing.T) {
 	e := imgSetup(t)
@@ -256,8 +256,8 @@ func TestEnsureImagesRefusesAnEmptyList(t *testing.T) {
 // A locally built image is in no registry: when kind load cannot deliver it, the error names it.
 func TestEnsureImagesNamesALocalImageItCannotDeliver(t *testing.T) {
 	e := imgSetup(t)
-	out, _, err := e.runImages([]string{"fuzzops/hotel:dev"}, "STUB_HOST_HAS=id", "STUB_LOAD_FAIL=1", "STUB_CRICTL_FAIL=1")
-	if err == nil || !strings.Contains(out, "fuzzops/hotel:dev") {
+	out, _, err := e.runImages([]string{"sdobench/hotel:dev"}, "STUB_HOST_HAS=id", "STUB_LOAD_FAIL=1", "STUB_CRICTL_FAIL=1")
+	if err == nil || !strings.Contains(out, "sdobench/hotel:dev") {
 		t.Fatalf("%v: %s", err, out)
 	}
 }

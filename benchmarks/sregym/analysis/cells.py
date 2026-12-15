@@ -3,7 +3,7 @@
 A *cell* directory holds ``runs/<run>/`` with the grader's ``record.json`` and ``result.json`` and the
 operator evidence under ``operator/evidence/incidents/<id>/`` (``ledger.json``, ``reflection-usage.jsonl``).
 Every report reads cells through :func:`load_cell`. Times, costs and grader numbers come from the per-cell
-evidence manifest (``benchmarks.fuzzops.cellevidence``, derived on the fly for older cells); the ledger adds
+evidence manifest (``benchmarks.sdobench.cellevidence``, derived on the fly for older cells); the ledger adds
 the detail the manifest does not carry (what opened the incident, detector activations, playbook ids, tokens).
 
 All timestamps are RFC3339 UTC; every derived duration is ``None`` when its source is absent, and the
@@ -197,7 +197,7 @@ class Cell:
 
 def _evidence(run: Path) -> Any:
     """The run's cell-evidence manifest, derived on the fly for cells collected before it existed; None if unreadable."""  # noqa: E501
-    from benchmarks.fuzzops import cellevidence
+    from benchmarks.sdobench import cellevidence
 
     try:
         return cellevidence.load(run)

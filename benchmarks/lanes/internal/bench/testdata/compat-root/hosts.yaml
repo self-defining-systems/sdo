@@ -1,4 +1,4 @@
-# Synthetic root in the layout of a fuzzops-bench root (docs/contract.md, "Compatibility").
+# Synthetic root in the layout of an sdobench-bench root (docs/contract.md, "Compatibility").
 hosts:
   h1:
     local: true
@@ -24,8 +24,8 @@ hosts:
     cluster_up: "deploy/kind-lane.sh up {cluster} {kubeconfig} {evidence}"
     cluster_down: "deploy/kind-lane.sh down {cluster}"
 checkouts:
-  fuzzops:
-    0b528ac: {h1: /var/tmp/compat/fuzzops, h2: /var/tmp/compat/fuzzops}
+  sdobench:
+    0b528ac: {h1: /var/tmp/compat/sdobench, h2: /var/tmp/compat/sdobench}
   hooks:
     test: {abc1234: {h1: /var/tmp/compat/hooks}}
 hook_command: {test: "./hook.sh"}

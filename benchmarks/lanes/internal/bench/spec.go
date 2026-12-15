@@ -1,10 +1,10 @@
-// Package bench is fuzzops-bench: a long-running manager that turns
-// experiment specs (one file each, in <root>/specs) into fuzzops runs on
+// Package bench is sdobench-bench: a long-running manager that turns
+// experiment specs (one file each, in <root>/specs) into sdobench runs on
 // lanes (one kind cluster each) across listed hosts, and keeps every result
 // under <root>. It knows no operator and no app: an operator takes part
 // through a small hook executable (prepare, idle, watch, collect, teardown,
-// check), an app through its fuzzops pack, and everything else comes from the
-// spec. Measurement stays in the pinned fuzzops binary (docs/bench.md).
+// check), an app through its sdobench pack, and everything else comes from the
+// spec. Measurement stays in the pinned sdobench binary (docs/bench.md).
 package bench
 
 import (
@@ -22,15 +22,15 @@ import (
 	"github.com/self-defining-systems/sdo/benchmarks/lanes/internal/miniyaml"
 )
 
-// Healthy is the fault ID of a run that injects nothing (`fuzzops run --fault none`).
+// Healthy is the fault ID of a run that injects nothing (`sdobench run --fault none`).
 const Healthy = "healthy"
 
 // Spec is one experiment (<root>/specs/<name>.yaml).
 type Spec struct {
-	Name    string `json:"name"`
-	App     string `json:"app"`     // fuzzops pack, a path in the pinned fuzzops checkout
-	Fuzzops string `json:"fuzzops"` // pinned fuzzops revision (prefix)
-	// Workload names the workload adapter (docs/contract.md): "" or "fuzzops" is the built-in one, anything else a
+	Name     string `json:"name"`
+	App      string `json:"app"`      // sdobench pack, a path in the pinned sdobench checkout
+	SDOBench string `json:"sdobench"` // pinned sdobench revision (prefix)
+	// Workload names the workload adapter (docs/contract.md): "" or "sdobench" is the built-in one, anything else a
 	// command run in the pinned checkout. Not part of the identity: the spec of an existing root never sets it.
 	Workload string   `json:"workload,omitempty"`
 	Operator Operator `json:"operator"`
@@ -44,7 +44,7 @@ type Spec struct {
 	Faults   Faults            `json:"faults"`
 	// Sequences: per fault, the seed lists run in order on one fresh lane each.
 	Sequences [][]int `json:"sequences"`
-	// Run holds extra `fuzzops run` flags, --key=value.
+	// Run holds extra `sdobench run` flags, --key=value.
 	Run          map[string]any `json:"run"`
 	ReadyFor     string         `json:"ready_for"`     // the gate: journeys clean and the operator idle this long
 	ReadyTimeout string         `json:"ready_timeout"` // longest wait for the gate before the lane is rebuilt
@@ -87,7 +87,7 @@ type Spec struct {
 	// the reset keeps no ledger: the swap's build check confirms fresh writes, as a rebuilt lane's does. Live.
 	ResetInPlace bool `json:"reset_in_place,omitempty"`
 	// Claim names a Hold experiment whose ready lane this experiment takes instead of building: the lane's operator
-	// gets this experiment's sources by the hooks' swap. It must match the pool in app, namespace, fuzzops, hooks,
+	// gets this experiment's sources by the hooks' swap. It must match the pool in app, namespace, sdobench, hooks,
 	// baseline and operator settings (the revision may differ). With no such lane the sequence waits for one (see
 	// ClaimOnly).
 	Claim string `json:"claim,omitempty"`
@@ -160,7 +160,7 @@ func (s Spec) NeedsFreshCluster(fault string) bool {
 }
 
 // Operator is the operator under test: hooks (an external operator) or a
-// fuzzops built-in operator (noop, best-fix, ...).
+// sdobench built-in operator (noop, best-fix, ...).
 type Operator struct {
 	Hooks    string `json:"hooks,omitempty"`
 	Builtin  string `json:"builtin,omitempty"`
@@ -172,7 +172,7 @@ type Operator struct {
 	Settings map[string]any `json:"settings,omitempty"` // opaque; passed to the hooks
 }
 
-// Faults are the fuzzops instances run.
+// Faults are the sdobench instances run.
 type Faults struct {
 	Instances string   `json:"instances,omitempty"`
 	IDs       []string `json:"ids"`
@@ -231,8 +231,8 @@ func (s Spec) Validate() error {
 	if s.App == "" {
 		bad("app is required")
 	}
-	if !revRE.MatchString(s.Fuzzops) {
-		bad("fuzzops %q: a revision (7-40 hex digits)", s.Fuzzops)
+	if !revRE.MatchString(s.SDOBench) {
+		bad("sdobench %q: a revision (7-40 hex digits)", s.SDOBench)
 	}
 	switch o := s.Operator; {
 	case (o.Hooks == "") == (o.Builtin == ""):
@@ -262,7 +262,7 @@ func (s Spec) Validate() error {
 		needInstances = needInstances || id != Healthy
 	}
 	if needInstances && s.Faults.Instances == "" {
-		bad("faults.instances is required (a fuzzops instances file)")
+		bad("faults.instances is required (an sdobench instances file)")
 	}
 	if len(s.Sequences) == 0 {
 		bad("sequences is empty (for example [[1]])")
@@ -359,7 +359,7 @@ func (s Spec) Durations() (readyFor, readyTimeout, cap time.Duration) {
 	return
 }
 
-// RunFlags are the spec's extra `fuzzops run` flags, sorted.
+// RunFlags are the spec's extra `sdobench run` flags, sorted.
 func (s Spec) RunFlags() []string {
 	keys := make([]string, 0, len(s.Run))
 	for k := range s.Run {
@@ -376,7 +376,7 @@ func (s Spec) RunFlags() []string {
 // identity is what a column is measured by: frozen at `add`.
 type identity struct {
 	App       string         `json:"app"`
-	Fuzzops   string         `json:"fuzzops"`
+	SDOBench  string         `json:"sdobench"`
 	Operator  Operator       `json:"operator"`
 	Namespace string         `json:"namespace"`
 	Instances string         `json:"instances"`
@@ -389,13 +389,13 @@ type identity struct {
 }
 
 func (s Spec) identity() identity {
-	return identity{s.App, s.Fuzzops, s.Operator, s.Namespace, s.Faults.Instances, s.Sequences, s.Run, s.ReadyFor, s.ReadyTimeout, s.Cap, s.GateAfterCheck}
+	return identity{s.App, s.SDOBench, s.Operator, s.Namespace, s.Faults.Instances, s.Sequences, s.Run, s.ReadyFor, s.ReadyTimeout, s.Cap, s.GateAfterCheck}
 }
 
 // withIdentityOf is s with every identity field taken from l (the live fields stay s's).
 func (s Spec) withIdentityOf(l Spec) Spec {
 	ids := s.Faults.IDs
-	s.App, s.Fuzzops, s.Operator, s.Namespace, s.Faults, s.Sequences, s.Run = l.App, l.Fuzzops, l.Operator, l.Namespace, l.Faults, l.Sequences, l.Run
+	s.App, s.SDOBench, s.Operator, s.Namespace, s.Faults, s.Sequences, s.Run = l.App, l.SDOBench, l.Operator, l.Namespace, l.Faults, l.Sequences, l.Run
 	s.ReadyFor, s.ReadyTimeout, s.Cap, s.GateAfterCheck = l.ReadyFor, l.ReadyTimeout, l.Cap, l.GateAfterCheck
 	s.Faults.IDs = ids
 	return s
@@ -407,7 +407,7 @@ func (s Spec) IdentityDiff(l Lock) []string {
 	fields := []struct {
 		name string
 		x, y any
-	}{{"app", a.App, b.App}, {"fuzzops", a.Fuzzops, b.Fuzzops}, {"operator", a.Operator, b.Operator}, {"namespace", a.Namespace, b.Namespace},
+	}{{"app", a.App, b.App}, {"sdobench", a.SDOBench, b.SDOBench}, {"operator", a.Operator, b.Operator}, {"namespace", a.Namespace, b.Namespace},
 		{"faults.instances", a.Instances, b.Instances}, {"sequences", a.Sequences, b.Sequences}, {"run", a.Run, b.Run},
 		{"ready_for", a.ReadyFor, b.ReadyFor}, {"ready_timeout", a.ReadyTO, b.ReadyTO}, {"cap", a.Cap, b.Cap}, {"gate_after_check", a.Gate, b.Gate}}
 	var out []string
@@ -461,7 +461,7 @@ func RunID(fault string, q, position, attempt int) string {
 	return fmt.Sprintf("%s-q%d-r%d-a%d", Slug(fault), q, position, attempt)
 }
 
-// OperatorLabel is the fuzzops --operator of position r: every position of a
+// OperatorLabel is the sdobench --operator of position r: every position of a
 // sequence is graded in its own cell.
 func (s Spec) OperatorLabel(position int) string {
 	if s.Operator.Builtin != "" {

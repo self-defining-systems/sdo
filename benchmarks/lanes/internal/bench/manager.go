@@ -32,9 +32,9 @@ type Manager struct {
 	stepWoken map[string]bool
 	// Ops returns how to reach host (default: local steps with Bin, or ssh).
 	Ops func(name string, h Host) HostOps
-	Bin string // fuzzops-bench for local steps (default: this executable)
+	Bin string // sdobench-bench for local steps (default: this executable)
 	// RootPointer, when set, is the file Serve records the root in (PointerPath), so
-	// `fuzzops view` finds it with no flag.
+	// `sdobench view` finds it with no flag.
 	RootPointer string
 	// Now is the manager's clock (default the wall clock); tests set a fake one.
 	Now func() time.Time
@@ -178,7 +178,7 @@ func (m *Manager) Serve(ctx context.Context) error {
 	}
 	if m.RootPointer != "" {
 		if err := RecordRoot(m.RootPointer, string(m.Root)); err != nil {
-			m.logf("cannot record the root for `fuzzops view` at %s: %v", m.RootPointer, err)
+			m.logf("cannot record the root for `sdobench view` at %s: %v", m.RootPointer, err)
 		}
 	}
 	m.logf("manager started")
@@ -299,7 +299,7 @@ func (m *Manager) rawOps(host string) HostOps {
 		}
 		return localHost{staging: h.Staging, bin: bin, health: h.Health.Thresholds(), mins: h.KernelMins(), env: h.EnvList(), noCanary: h.IsEks()}
 	}
-	return sshHost{name: host, h: h, fuzzops: m.inv.Checkouts.Fuzzops, health: h.Health.Thresholds()}
+	return sshHost{name: host, h: h, sdobench: m.inv.Checkouts.SDOBench, health: h.Health.Thresholds()}
 }
 
 // toolWarnings are what a host's steps would not find or run with: a platform tool missing from the step environment of
@@ -375,7 +375,7 @@ func (m *Manager) probeAll(ctx context.Context) map[string]hostProbe {
 	for name := range m.inv.Hosts {
 		steps := m.stepsOn(name)
 		var fz []string
-		for _, byHost := range m.inv.Checkouts.Fuzzops {
+		for _, byHost := range m.inv.Checkouts.SDOBench {
 			if p := byHost[name]; p != "" {
 				fz = append(fz, p)
 			}
@@ -697,7 +697,7 @@ func (m *Manager) load() error {
 		// (the experiment the lane's prepared state names), not a guess among the host's checkouts.
 		if p := l.Prepared; p != nil && p.WorkloadRev == "" {
 			if x := m.exps[p.Experiment]; x != nil {
-				p.Workload, p.WorkloadRev = x.Measured().Workload, x.Measured().Fuzzops
+				p.Workload, p.WorkloadRev = x.Measured().Workload, x.Measured().SDOBench
 			}
 		}
 	}
@@ -819,7 +819,7 @@ func (m *Manager) start(ctx context.Context, l *LaneFile, s Step) bool {
 			s.Cap = Seconds(c.Seconds())
 		}
 	}
-	if s.Fuzzops == "" {
+	if s.SDOBench == "" {
 		// A step without an experiment (release, recover, unhold) works with what the lane was prepared with.
 		prep := s.Prev
 		if prep == nil {
@@ -827,15 +827,15 @@ func (m *Manager) start(ctx context.Context, l *LaneFile, s Step) bool {
 		}
 		switch {
 		case prep != nil && prep.WorkloadRev != "":
-			s.Fuzzops = m.inv.FuzzopsPath(prep.WorkloadRev, l.Host)
-			if s.Fuzzops == "" {
+			s.SDOBench = m.inv.SDOBenchPath(prep.WorkloadRev, l.Host)
+			if s.SDOBench == "" {
 				if s.Kind == StepRelease && s.DeleteCluster {
 					// The pins moved on while the lane sat prepared: deleting its cluster needs no workload, and
 					// refusing it every pass would leave the lane's nodes billing for want of a checkout.
 					m.logf("lane %s: workload checkout %s is not on %s: deleting its cluster without one", l.Lane, prep.WorkloadRev, l.Host)
 					break
 				}
-				m.logf("lane %s: %s refused: the lane's fuzzops %s has no checkout on %s", l.Lane, s.Kind, prep.WorkloadRev, l.Host)
+				m.logf("lane %s: %s refused: the lane's sdobench %s has no checkout on %s", l.Lane, s.Kind, prep.WorkloadRev, l.Host)
 				return false
 			}
 			s.Workload, s.WorkloadRev = prep.Workload, prep.WorkloadRev
@@ -843,7 +843,7 @@ func (m *Manager) start(ctx context.Context, l *LaneFile, s Step) bool {
 			// Deleting a cluster needs no workload: a lane whose builds failed before anything was recorded must not
 			// be left billing for want of a checkout to run the delete in.
 		default:
-			m.logf("lane %s: %s refused: no recorded workload and fuzzops checkout for the lane (it was prepared before they were recorded)", l.Lane, s.Kind)
+			m.logf("lane %s: %s refused: no recorded workload and sdobench checkout for the lane (it was prepared before they were recorded)", l.Lane, s.Kind)
 			return false
 		}
 	}
@@ -900,7 +900,7 @@ func (m *Manager) start(ctx context.Context, l *LaneFile, s Step) bool {
 func (m *Manager) preparedFor(l *LaneFile, x *Experiment) *Prepared {
 	s := x.Measured()
 	p := &Prepared{Experiment: x.Name, Namespace: s.Namespace, AppPack: m.appPackFor(l.Host, s),
-		Workload: s.Workload, WorkloadRev: s.Fuzzops}
+		Workload: s.Workload, WorkloadRev: s.SDOBench}
 	if o := s.Operator; o.Hooks != "" {
 		p.Hooks, p.HooksPath, p.Command = o.Hooks, m.inv.HooksPath(o.Hooks, o.Revision, l.Host), m.inv.HookCommand[o.Hooks]
 	}
@@ -914,13 +914,13 @@ func (m *Manager) preparedFor(l *LaneFile, x *Experiment) *Prepared {
 // expStep is the experiment part of a build or run step.
 func (m *Manager) expStep(ctx context.Context, l *LaneFile, x *Experiment, kind string) (Step, error) {
 	s := x.Measured()
-	fz := m.inv.FuzzopsPath(s.Fuzzops, l.Host)
+	fz := m.inv.SDOBenchPath(s.SDOBench, l.Host)
 	rf, rt, cap := s.Durations()
 	var gate time.Duration
 	if s.GateAfterCheck != "" {
 		gate, _ = time.ParseDuration(s.GateAfterCheck)
 	}
-	st := Step{Kind: kind, Experiment: x.Name, VerifyEvidence: kind == StepRun && x.declaresEvidence(), Fuzzops: fz, Workload: s.Workload, WorkloadRev: s.Fuzzops, ReadyFor: Seconds(rf.Seconds()), GateAfterCheck: Seconds(gate.Seconds()),
+	st := Step{Kind: kind, Experiment: x.Name, VerifyEvidence: kind == StepRun && x.declaresEvidence(), SDOBench: fz, Workload: s.Workload, WorkloadRev: s.SDOBench, ReadyFor: Seconds(rf.Seconds()), GateAfterCheck: Seconds(gate.Seconds()),
 		ReadyTimeout: Seconds(rt.Seconds()), Cap: Seconds(cap.Seconds())}
 	if kind == StepBuild {
 		b := s.BuildBad()
@@ -1263,7 +1263,7 @@ func (m *Manager) buildBlock(h string, s Spec, reachable map[string]bool) string
 	case m.hostBlock(h) != "":
 		return m.hostBlock(h)
 	case !slices.Contains(m.inv.UsableHosts(s), h):
-		return fmt.Sprintf("host %s has no checkout of the spec's pinned fuzzops or hooks", h)
+		return fmt.Sprintf("host %s has no checkout of the spec's pinned sdobench or hooks", h)
 	case !reachable[h]:
 		return fmt.Sprintf("host %s is unreachable: %s", h, m.hosts[h].Error)
 	case m.machineLoad(h) != "":
@@ -1346,7 +1346,7 @@ func (m *Manager) holdsApp(l *LaneFile, s Spec) bool {
 
 // appPackFor is the absolute path of s's app pack on host h.
 func (m *Manager) appPackFor(h string, s Spec) string {
-	return filepath.Join(m.inv.FuzzopsPath(s.Fuzzops, h), s.App)
+	return filepath.Join(m.inv.SDOBenchPath(s.SDOBench, h), s.App)
 }
 
 // holdsOtherApp: l's cluster holds a ready copy of another app than s's, so a build of s must make the cluster anew
@@ -1844,7 +1844,7 @@ func (m *Manager) endRun(x *Experiment, l *LaneFile, rs *RunSpec, res Result) {
 // runFile is the run.json of run rs, which ended with res on lane l.
 func (m *Manager) runFile(x *Experiment, l *LaneFile, rs *RunSpec, res Result, status, reason string) RunFile {
 	rf := RunFile{ID: rs.ID, Experiment: x.Name, Fault: rs.Fault, Position: rs.Position, Seed: rs.Seed,
-		Attempt: l.Attempt, Status: status, Reason: reason, Lane: l.Lane, Host: l.Host, OperatorLabel: rs.Label, Fuzzops: res.Fuzzops,
+		Attempt: l.Attempt, Status: status, Reason: reason, Lane: l.Lane, Host: l.Host, OperatorLabel: rs.Label, SDOBench: res.SDOBench,
 		Started: res.Started, Ended: res.Ended, InjectAt: res.InjectAt, SettleEnd: res.SettleEnd, Capped: res.Capped, Isolation: res.Isolation, Layout: m.eksLayout(l)}
 	if l.Seq != nil {
 		rf.Sequence = l.Seq.Q
@@ -2071,10 +2071,10 @@ func resetAndReady(l *LaneFile) bool {
 }
 
 // sameOperatorProfile: everything a swap cannot change on a prepared lane is equal: the app and where it runs, the
-// fuzzops checkout, the hooks, the baseline memory and the operator settings (the sources' revision may differ).
+// sdobench checkout, the hooks, the baseline memory and the operator settings (the sources' revision may differ).
 func sameOperatorProfile(a, b *Experiment) bool {
 	x, y := a.Measured(), b.Measured()
-	if x.App != y.App || x.Fuzzops != y.Fuzzops || x.Namespace != y.Namespace ||
+	if x.App != y.App || x.SDOBench != y.SDOBench || x.Namespace != y.Namespace ||
 		x.Operator.Hooks == "" || x.Operator.Hooks != y.Operator.Hooks || !reflect.DeepEqual(x.Operator.Settings, y.Operator.Settings) {
 		return false
 	}

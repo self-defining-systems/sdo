@@ -2,7 +2,7 @@
 
 A standalone benchmark-side component: it pushes a series of upstream commits to the branch SDO deploys from, one at a
 time, the way an engineer would. SDO is unaware of it (it only sees pushes). The replayer knows nothing about lanes,
-SREGym or fuzzops; workload adapters call it, and the lane platform (`benchmarks/lanes`) has no notion of commits
+SREGym or SDOBench; workload adapters call it, and the lane platform (`benchmarks/lanes`) has no notion of commits
 (`tests/unit/test_architecture.py` enforces both).
 
 - `replay.py`: `replay(ReplayConfig)` applies each commit three-way onto the branch head in a scratch clone, commits it as

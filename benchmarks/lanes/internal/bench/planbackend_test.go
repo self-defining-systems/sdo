@@ -158,7 +158,7 @@ func TestPlanBackendStepRunsDetachedAndIsObservedFromItsRecords(t *testing.T) {
 	}
 }
 
-// A plan on the real manager: the first arm of each item runs through the fake fuzzops, its run record is the
+// A plan on the real manager: the first arm of each item runs through the fake sdobench, its run record is the
 // artifact the second arm takes, and the manager's own passes drive the plan to its end.
 func TestPlanRunsOnTheManagerEndToEnd(t *testing.T) {
 	l := newLab(t)
@@ -171,7 +171,7 @@ func TestPlanRunsOnTheManagerEndToEnd(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(l.specs, "second.json"), []byte(tpl), 0o644))
 	planFile := filepath.Join(l.specs, "plan.yaml")
 	must(t, os.WriteFile(planFile, []byte(`plan: e2e
-pins: {workload: fuzzops@0b528ac, subject: test@`+rev+`}
+pins: {workload: sdobench@0b528ac, subject: test@`+rev+`}
 arms: [{name: one, spec: first.json}, {name: two, spec: second.json}]
 items: [{id: a, vars: {fault: "a@x"}}, {id: b, vars: {fault: "b@y"}}]
 parallel: 2
@@ -233,7 +233,7 @@ func TestPlanSequenceOfSeedsGivesOneRowPerRunOnTheManager(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(l.specs, "seq.json"), []byte(tpl), 0o644))
 	planFile := filepath.Join(l.specs, "plan.yaml")
 	must(t, os.WriteFile(planFile, []byte(`plan: seqrows
-pins: {workload: fuzzops@0b528ac, subject: test@`+rev+`}
+pins: {workload: sdobench@0b528ac, subject: test@`+rev+`}
 arms: [{name: one, spec: seq.json}]
 items: [{id: a, vars: {fault: "a@x"}}]
 parallel: 1
@@ -351,7 +351,7 @@ func TestPlanBackendRunDataReadsIdentityAndTheRunsGradeLine(t *testing.T) {
 	ctx := context.Background()
 	end := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	l.experiment("e", map[string]RunFile{"r1": {Status: StatusDone, Lane: "c1", Host: "h1", OperatorLabel: "exec:e-r1", Ended: end,
-		Fuzzops:   Version{Revision: "46526567aa4f8ad4c"},
+		SDOBench:  Version{Revision: "46526567aa4f8ad4c"},
 		Isolation: &Isolation{Mode: "two-way", Reserved: true, OOMKills: 0, CPUs: "4-11", Memory: "20Gi"}}})
 	must(t, writeJSON(filepath.Join(l.root.RunDir("e", "r1"), "result.json"), Result{Prepared: &Prepared{Version: "4844e69dba6c", AppPack: "/co/examples/gitlab"}}))
 	dir := l.root.path("e", "results")
@@ -421,7 +421,7 @@ func TestPlanBackendRunDataWithAnEmptyGradeFileIsAnErrorNotACrash(t *testing.T) 
 	}
 	// A failed grade is reported, not retried for ever.
 	must(t, os.Remove(filepath.Join(dir, "grading")))
-	must(t, os.WriteFile(filepath.Join(dir, "grade.error"), []byte("fuzzops report: exit 1\nno such pack"), 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, "grade.error"), []byte("sdobench report: exit 1\nno such pack"), 0o644))
 	if rd, _ := l.b.RunData(ctx, "e"); !strings.Contains(rd.GradeError, "no such pack") {
 		t.Fatalf("RunData = %+v", rd)
 	}
@@ -429,7 +429,7 @@ func TestPlanBackendRunDataWithAnEmptyGradeFileIsAnErrorNotACrash(t *testing.T) 
 
 func TestPlanBackendRunDataOfAnInvalidRunHasIdentityAndNoGrade(t *testing.T) {
 	l := newPlanLab(t)
-	l.experiment("e", map[string]RunFile{"r1": {Status: StatusInvalid, Reason: "oom", Ended: time.Now(), Fuzzops: Version{Revision: "abc1234"}}})
+	l.experiment("e", map[string]RunFile{"r1": {Status: StatusInvalid, Reason: "oom", Ended: time.Now(), SDOBench: Version{Revision: "abc1234"}}})
 	rd, err := l.b.RunData(context.Background(), "e")
 	if err != nil || rd.Run != "r1" || rd.WorkloadObserved != "abc1234" || rd.Grade != nil || rd.Pending {
 		t.Fatalf("RunData = %+v %v", rd, err)

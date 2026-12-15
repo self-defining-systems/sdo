@@ -38,8 +38,8 @@ hosts:
       GOMODCACHE: <work-root>/cache/gomod
       GOFLAGS: "-modcacherw -p=4"
       SDO_BINARY_CACHE: <work-root>/cache/sdo-operator-bins
-      FUZZOPS_BIN: <fuzzops checkout>/bin/fuzzops   # release-series pool snapshots need it
-      FUZZOPS_LANE_PROVIDER: vcluster
+      SDOBENCH_BIN: <sdobench checkout>/bin/sdobench   # release-series pool snapshots need it
+      SDOBENCH_LANE_PROVIDER: vcluster
     workload_env:
       "benchmarks/sregym/lanes/run.sh workload":
         SREGYM_LANES_ENV: <work-root>/lanes/eks/sregym-env
@@ -55,9 +55,9 @@ hook_command:
   sregym: benchmarks/sregym/lanes/run.sh subject
   sdo: ./tp-hook.sh                 # release-series hooks checkout
 checkouts:
-  fuzzops:                          # workload pins, SREGym pins included
+  sdobench:                          # workload pins, SREGym pins included
     "<full sha>": {aws-vc: <work-root>/lanes/eks/checkouts/sregym-<sha8>}
-    "86e1c7c": {aws-vc: <fuzzops checkout>}
+    "86e1c7c": {aws-vc: <sdobench checkout>}
   hooks:                            # subject pins, per subject
     sregym: {"<full sha>": {aws-vc: <work-root>/lanes/eks/checkouts/sregym-<sha8>}}
     sdo: {"<sha8>": {aws-vc: <hooks checkout>}}

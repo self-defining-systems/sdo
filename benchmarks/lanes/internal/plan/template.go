@@ -88,7 +88,7 @@ func substitute(tree any, vars map[string]string) (any, error) {
 }
 
 // Render is the spec of attempt of node n, as JSON. The engine owns these fields whatever the template says: name,
-// the pinned workload revision (fuzzops), the pinned subject revision (operator.revision), retries 0 (only the runner
+// the pinned workload revision (sdobench), the pinned subject revision (operator.revision), retries 0 (only the runner
 // retries) and the plan's isolation; relative input paths are made absolute against the plan file's directory.
 func (e *Engine) Render(n Node, attempt int, artifacts map[string]string) ([]byte, string, error) {
 	name := ExpName(e.Plan.Name, n.ID, attempt)
@@ -108,7 +108,7 @@ func (e *Engine) Render(n Node, attempt int, artifacts map[string]string) ([]byt
 	}
 	spec["name"] = name
 	pins := e.pinsOf(n.Pins)
-	spec["fuzzops"] = pins.Workload.Rev
+	spec["sdobench"] = pins.Workload.Rev
 	op, _ := spec["operator"].(map[string]any)
 	if op == nil {
 		op = map[string]any{}
@@ -138,7 +138,7 @@ func (e *Engine) Render(n Node, attempt int, artifacts map[string]string) ([]byt
 }
 
 // engineOwned are the spec fields the engine sets itself; an override may not name them.
-var engineOwned = []string{"name", "fuzzops", "retries", "isolation"}
+var engineOwned = []string{"name", "sdobench", "retries", "isolation"}
 
 // checkOverride refuses an override that sets a field the engine owns.
 func checkOverride(ov map[string]any) error {

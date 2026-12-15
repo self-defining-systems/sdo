@@ -14,7 +14,7 @@ type verbHelp struct {
 	flags string // the flags the verb reads, one per line, already indented; "" when it has none of its own
 }
 
-const rootFlag = "  --root R   the results root (default $FUZZOPS_BENCH_ROOT)\n"
+const rootFlag = "  --root R   the results root (default $SDOBENCH_BENCH_ROOT)\n"
 
 // helpTable has one entry per verb run dispatches; TestEveryVerbPrintsItsOwnHelp runs each with --help.
 var helpTable = map[string]verbHelp{
@@ -117,8 +117,8 @@ var helpTable = map[string]verbHelp{
 	},
 	"probe": {
 		desc:  "how a host's steps stand, as JSON (the manager runs it over ssh)",
-		usage: "probe --staging S [--fuzzops F,..] LANE=STEP ...",
-		flags: "  --staging S   the host's staging directory\n  --fuzzops F   fuzzops checkouts whose in-flight markers to list (comma-separated)\n",
+		usage: "probe --staging S [--sdobench F,..] LANE=STEP ...",
+		flags: "  --staging S   the host's staging directory\n  --sdobench F   sdobench checkouts whose in-flight markers to list (comma-separated)\n",
 	},
 	"gc-staging": {
 		desc:  "delete staging directories nothing uses, as JSON (the manager runs it over ssh)",

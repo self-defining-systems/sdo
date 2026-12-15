@@ -78,7 +78,7 @@ func ValidateRendered(ctx context.Context, inv Inventory, s Spec, c *RenderedChe
 		return err
 	}
 	if local := inv.LocalHost(); local != "" {
-		if fz := inv.FuzzopsPath(s.Fuzzops, local); fz != "" {
+		if fz := inv.SDOBenchPath(s.SDOBench, local); fz != "" {
 			if st, err := os.Stat(filepath.Join(fz, s.App)); err != nil || !st.IsDir() {
 				return fmt.Errorf("app %s: not a pack directory in %s", s.App, fz)
 			}

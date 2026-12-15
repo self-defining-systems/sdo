@@ -1,21 +1,21 @@
 {
   "files": {
     "cmd/lanes/help.go": {
-      "reason": "help text of the FUZZOPS_BENCH_ROOT default and the --fuzzops probe flag (audit B9)",
+      "reason": "help text of the SDOBENCH_BENCH_ROOT default and the --sdobench probe flag (audit B9)",
       "terms": {
-        "fuzzops": 3
+        "sdobench": 3
       }
     },
     "cmd/lanes/main.go": {
-      "reason": "CLI: FUZZOPS_BENCH_ROOT and the --fuzzops probe flag are what the live manager and its ssh probes use (audit B9); gains a --workload alias in a later change",
+      "reason": "CLI: SDOBENCH_BENCH_ROOT and the --sdobench probe flag are what the live manager and its ssh probes use (audit B9); gains a --workload alias in a later change",
       "terms": {
-        "fuzzops": 7
+        "sdobench": 7
       }
     },
     "cmd/lanes/manager.go": {
-      "reason": "the systemd unit passes FUZZOPS_* env and reads FUZZOPS_BENCH_ROOT, the live names (audit B7, B9)",
+      "reason": "the systemd unit passes SDOBENCH_* env and reads SDOBENCH_BENCH_ROOT, the live names (audit B7, B9)",
       "terms": {
-        "fuzzops": 3
+        "sdobench": 3
       }
     },
     "internal/bench/bound.go": {
@@ -31,35 +31,35 @@
       }
     },
     "internal/bench/cpualloc.go": {
-      "reason": "ledger dir /var/tmp/fuzzops-lanes-\u003cuid\u003e and the `fuzzops-bench ledger adopt` hint: an on-disk path the live hosts use (audit B9)",
+      "reason": "ledger dir /var/tmp/sdobench-lanes-\u003cuid\u003e and the `sdobench-bench ledger adopt` hint: an on-disk path the live hosts use (audit B9)",
       "terms": {
-        "fuzzops": 3
+        "sdobench": 3
       }
     },
     "internal/bench/describe.go": {
-      "reason": "reads the spec keys operator.{hooks,revision,settings,baseline,seed} and sets FUZZOPS_NAMESPACE for the hook call: spec-format and env compat names (audit C1, B7)",
+      "reason": "reads the spec keys operator.{hooks,revision,settings,baseline,seed} and sets SDOBENCH_NAMESPACE for the hook call: spec-format and env compat names (audit C1, B7)",
       "terms": {
-        "fuzzops": 1,
+        "sdobench": 1,
         "operator": 18,
         "sdo-config": 3
       }
     },
     "internal/bench/discover.go": {
-      "reason": "bench-root pointer path under fuzzops/ on live hosts (audit B9)",
+      "reason": "bench-root pointer path under sdobench/ on live hosts (audit B9)",
       "terms": {
-        "fuzzops": 7
+        "sdobench": 7
       }
     },
     "internal/bench/footprint.go": {
-      "reason": "looks the workload checkout up through the hosts.yaml key checkouts.fuzzops (inventory FuzzopsPath): a format key (audit B4, B10)",
+      "reason": "looks the workload checkout up through the hosts.yaml key checkouts.sdobench (inventory SDOBenchPath): a format key (audit B4, B10)",
       "terms": {
-        "fuzzops": 1
+        "sdobench": 1
       }
     },
     "internal/bench/hooks.go": {
       "reason": "hook operator file shape and the reset-incidents verb (audit A7, A8, C1)",
       "terms": {
-        "fuzzops": 1,
+        "sdobench": 1,
         "incident": 2,
         "operator": 5
       }
@@ -67,7 +67,7 @@
     "internal/bench/host.go": {
       "reason": "probe takes workload checkouts under the old name (audit B9)",
       "terms": {
-        "fuzzops": 7
+        "sdobench": 7
       }
     },
     "internal/bench/hostloss.go": {
@@ -77,17 +77,17 @@
       }
     },
     "internal/bench/input_check.go": {
-      "reason": "reads the spec keys operator.{hooks,revision,settings,baseline,seed} and sets FUZZOPS_NAMESPACE for the hook call: spec-format and env compat names (audit C1, B7)",
+      "reason": "reads the spec keys operator.{hooks,revision,settings,baseline,seed} and sets SDOBENCH_NAMESPACE for the hook call: spec-format and env compat names (audit C1, B7)",
       "terms": {
-        "fuzzops": 1,
+        "sdobench": 1,
         "operator": 12,
         "sdo-config": 1
       }
     },
     "internal/bench/inventory.go": {
-      "reason": "hosts.yaml keys checkouts.fuzzops and checkouts.hooks, FUZZOPS_LANE_PROVIDER env (audit B4, B7)",
+      "reason": "hosts.yaml keys checkouts.sdobench and checkouts.hooks, SDOBENCH_LANE_PROVIDER env (audit B4, B7)",
       "terms": {
-        "fuzzops": 12,
+        "sdobench": 12,
         "operator": 4
       }
     },
@@ -98,22 +98,22 @@
       }
     },
     "internal/bench/lanestep.go": {
-      "reason": "FUZZOPS_LANE_* env names kept for adapters; sdo-eval-reserve helper path (audit A9, B7)",
+      "reason": "SDOBENCH_LANE_* env names kept for adapters; sdo-eval-reserve helper path (audit A9, B7)",
       "terms": {
-        "fuzzops": 4,
+        "sdobench": 4,
         "sdo": 2
       }
     },
     "internal/bench/ledgercmd.go": {
-      "reason": "CLI text of the ledger command: the fuzzops-bench name and ledger adopt hint on live hosts (audit B9)",
+      "reason": "CLI text of the ledger command: the sdobench-bench name and ledger adopt hint on live hosts (audit B9)",
       "terms": {
-        "fuzzops": 2
+        "sdobench": 2
       }
     },
     "internal/bench/manager.go": {
-      "reason": "operator block staging, FuzzopsRev, reset-incidents step (audit A6, A7, B3, B10)",
+      "reason": "operator block staging, SDOBenchRev, reset-incidents step (audit A6, A7, B3, B10)",
       "terms": {
-        "fuzzops": 19,
+        "sdobench": 19,
         "incident": 1,
         "operator": 31,
         "sdo": 6,
@@ -123,20 +123,20 @@
     "internal/bench/phase.go": {
       "reason": "comment only",
       "terms": {
-        "fuzzops": 2,
+        "sdobench": 2,
         "operator": 1
       }
     },
     "internal/bench/pincheck.go": {
-      "reason": "asks bin/fuzzops for its revision (audit B1); moves to the identity verb",
+      "reason": "asks bin/sdobench for its revision (audit B1); moves to the identity verb",
       "terms": {
-        "fuzzops": 4
+        "sdobench": 4
       }
     },
     "internal/bench/planbackend.go": {
-      "reason": "checkSpecMemory (audit A1), operator inputs (A6), run result Fuzzops field (B3)",
+      "reason": "checkSpecMemory (audit A1), operator inputs (A6), run result SDOBench field (B3)",
       "terms": {
-        "fuzzops": 1,
+        "sdobench": 1,
         "operator": 9,
         "sdo": 3
       }
@@ -145,7 +145,7 @@
       "reason": "SDO fallback checks: credentials, sink, proto, memory, pack (audit A1, A2, B6)",
       "terms": {
         "app-names": 1,
-        "fuzzops": 10,
+        "sdobench": 10,
         "operator": 5,
         "sdo": 4,
         "sdo-config": 2
@@ -165,31 +165,31 @@
       }
     },
     "internal/bench/spec.go": {
-      "reason": "Spec format keys fuzzops and operator.*, StartupBound (audit A3, B4, C1, C3)",
+      "reason": "Spec format keys sdobench and operator.*, StartupBound (audit A3, B4, C1, C3)",
       "terms": {
-        "fuzzops": 21,
+        "sdobench": 21,
         "operator": 28,
         "sdo-config": 1
       }
     },
     "internal/bench/ssh.go": {
-      "reason": "FUZZOPS_BENCH_SSH env and probe flag (audit B9)",
+      "reason": "SDOBENCH_BENCH_SSH env and probe flag (audit B9)",
       "terms": {
-        "fuzzops": 6
+        "sdobench": 6
       }
     },
     "internal/bench/state.go": {
-      "reason": "persisted result and prepared formats: fuzzops, fuzzops_rev, operator_version (audit B3, A8)",
+      "reason": "persisted result and prepared formats: sdobench, sdobench_rev, operator_version (audit B3, A8)",
       "terms": {
-        "fuzzops": 3,
+        "sdobench": 3,
         "operator": 7,
         "sdo": 3
       }
     },
     "internal/bench/step.go": {
-      "reason": "step runner: fuzzops env, recover text, hook operator file, StepUnhold (audit A7, B3, B7, B8)",
+      "reason": "step runner: sdobench env, recover text, hook operator file, StepUnhold (audit A7, B3, B7, B8)",
       "terms": {
-        "fuzzops": 37,
+        "sdobench": 37,
         "incident": 14,
         "operator": 69,
         "sdo": 2,
@@ -197,18 +197,18 @@
       }
     },
     "internal/bench/validaterendered.go": {
-      "reason": "seed-needs-baseline rule, pinned fuzzops message (audit A5, B10)",
+      "reason": "seed-needs-baseline rule, pinned sdobench message (audit A5, B10)",
       "terms": {
-        "fuzzops": 1,
+        "sdobench": 1,
         "operator": 7,
         "sdo": 1,
         "sdo-config": 5
       }
     },
     "internal/bench/verbs.go": {
-      "reason": "baseline and seed shipping, fuzzops report, transcripts wording (audit A6, A8, B8)",
+      "reason": "baseline and seed shipping, sdobench report, transcripts wording (audit A6, A8, B8)",
       "terms": {
-        "fuzzops": 17,
+        "sdobench": 17,
         "incident": 7,
         "operator": 33,
         "sdo": 6,
@@ -216,28 +216,28 @@
       }
     },
     "internal/bench/workload.go": {
-      "reason": "built-in fuzzops workload (audit B2); moves to adapter_fuzzops_workload.go",
+      "reason": "built-in sdobench workload (audit B2); moves to adapter_sdobench_workload.go",
       "terms": {
-        "fuzzops": 3
+        "sdobench": 3
       }
     },
     "internal/env/env.go": {
-      "reason": "FUZZOPS_* env contract kept for compatibility (audit B7)",
+      "reason": "SDOBENCH_* env contract kept for compatibility (audit B7)",
       "terms": {
-        "fuzzops": 11,
+        "sdobench": 11,
         "operator": 3
       }
     },
     "internal/lanelock/lock.go": {
       "reason": "comment only",
       "terms": {
-        "fuzzops": 1
+        "sdobench": 1
       }
     },
     "internal/miniyaml/miniyaml.go": {
       "reason": "comment only",
       "terms": {
-        "fuzzops": 1
+        "sdobench": 1
       }
     },
     "internal/plan/control.go": {
@@ -260,15 +260,15 @@
       }
     },
     "internal/plan/template.go": {
-      "reason": "engine renders the spec keys fuzzops and operator.* (audit B4, C1)",
+      "reason": "engine renders the spec keys sdobench and operator.* (audit B4, C1)",
       "terms": {
-        "fuzzops": 3,
+        "sdobench": 3,
         "operator": 5
       }
     }
   },
   "adapter_files": {
-    "internal/bench/adapter_fuzzops_workload.go": "the built-in fuzzops workload: the default adapter for specs that name none (bin/fuzzops verbs, identity command). Delete when every spec names its workload adapter",
+    "internal/bench/adapter_sdobench_workload.go": "the built-in sdobench workload: the default adapter for specs that name none (bin/sdobench verbs, identity command). Delete when every spec names its workload adapter",
     "internal/bench/adapter_legacy_workloadrev.go": "reads the pre-rename lane/step key fuzzops_rev and still writes it for a rollback. Delete when no build that reads only it can run",
     "internal/bench/adapter_sdo_memory.go": "built-in SDO memory check (sdo-operator memory migrate) for hooks checkouts that predate `check-input`. Delete when every pin answers it",
     "internal/bench/adapter_sdo_subject.go": "built-in SDO subject for hooks checkouts that predate `preflight` and `describe`: images, credential call, sink, proto, baseline memory check, legacy describe. Delete when every pin answers both verbs"

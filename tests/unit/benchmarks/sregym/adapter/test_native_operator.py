@@ -11,7 +11,7 @@ import pytest
 
 # The receipt checker binds the real subprocess.run when first imported; import it before any test fakes it.
 import benchmarks.sregym.protocol.native_receipt  # noqa: F401
-from benchmarks.fuzzops.config import BENCH_PROFILE
+from benchmarks.sdobench.config import BENCH_PROFILE
 from benchmarks.sregym.adapter.deployment_source import raw_source
 from benchmarks.sregym.adapter.native_operator import (
     NativeHostConfig,

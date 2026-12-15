@@ -1,4 +1,4 @@
-// Command lanes (formerly fuzzops-bench) runs fuzzops experiments from spec files on lanes
+// Command lanes (formerly sdobench-bench) runs sdobench experiments from spec files on lanes
 // (one kind cluster each) across hosts, and keeps every result under one
 // root directory (docs/bench.md).
 package main
@@ -39,7 +39,7 @@ const usage = `usage: lanes VERB --root R ...
   host reserve HOST|all | unreserve HOST [--drain] | status [HOST] | adopt HOST [--cpus LIST] | install-helper HOST
                              the hosts.yaml reserve: block: apply it through the root helper, undo it, show it, record an existing one
   plan add FILE [--dry-run [--json]] | pause|resume|remove [--keep] NAME | skip [--cancel] NAME ITEM | unskip NAME ITEM | retry NAME ITEM|NODE|--all-parked [--repin ROLE=REV]... | status [NAME] [--json] | results NAME [--tsv] [--final] [--done] [--grade-fields a,b]   the plan engine: arms x items x reps with verified-artifact edges (docs/plan.md)
-  probe --staging S [--fuzzops F,..] LANE=STEP ...   how a host's steps stand, as JSON (the manager runs it over ssh)`
+  probe --staging S [--sdobench F,..] LANE=STEP ...   how a host's steps stand, as JSON (the manager runs it over ssh)`
 
 func main() {
 	if len(os.Args) < 2 {
@@ -58,7 +58,7 @@ func run(verb string, args []string) int {
 		return 0
 	}
 	fs := flag.NewFlagSet(verb, flag.ContinueOnError)
-	root := fs.String("root", os.Getenv("FUZZOPS_BENCH_ROOT"), "results root (default $FUZZOPS_BENCH_ROOT)")
+	root := fs.String("root", os.Getenv("SDOBENCH_BENCH_ROOT"), "results root (default $SDOBENCH_BENCH_ROOT)")
 	var with multi
 	var specs multi
 	maxLoad := fs.Float64("max-load", 1.0, "preflight: highest accepted load5 per core")
@@ -144,10 +144,10 @@ func run(verb string, args []string) int {
 		return 2
 	}
 	if *root == "" {
-		fmt.Fprintln(os.Stderr, "--root (or $FUZZOPS_BENCH_ROOT) is required")
+		fmt.Fprintln(os.Stderr, "--root (or $SDOBENCH_BENCH_ROOT) is required")
 		return 2
 	}
-	abs, err := filepath.Abs(*root) // steps and fuzzops run in other directories
+	abs, err := filepath.Abs(*root) // steps and sdobench run in other directories
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -263,11 +263,11 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(s string) error { *m = append(*m, s); return nil }
 
-// probe implements `fuzzops-bench probe --staging S [--fuzzops F,...] LANE=STEP-ID ...`.
+// probe implements `sdobench-bench probe --staging S [--sdobench F,...] LANE=STEP-ID ...`.
 func probe(args []string) int {
 	fs := flag.NewFlagSet("probe", flag.ContinueOnError)
 	staging := fs.String("staging", "", "the host's staging directory")
-	fz := fs.String("fuzzops", "", "fuzzops checkouts whose in-flight markers to list (comma-separated)")
+	fz := fs.String("sdobench", "", "sdobench checkouts whose in-flight markers to list (comma-separated)")
 	if err := fs.Parse(args); err != nil || *staging == "" {
 		return 2
 	}
