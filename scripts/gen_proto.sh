@@ -26,6 +26,18 @@ if ! command -v protoc-gen-go >/dev/null 2>&1; then
     exit 1
 fi
 
+# Generate buf.validate from the protovalidate commit buf.lock pins, not the
+# newest BSR commit, so an upstream publish cannot drift the vendored gencode.
+PROTOVALIDATE_COMMIT="$(awk '
+    $0 ~ /name: buf\.build\/bufbuild\/protovalidate$/ { found = 1; next }
+    found && $1 == "commit:" { print $2; exit }
+    found && $1 == "-" { exit }
+' buf.lock 2>/dev/null || true)"
+if [ -z "${PROTOVALIDATE_COMMIT}" ]; then
+    echo "Error: buf.lock has no commit for buf.build/bufbuild/protovalidate; run 'buf dep update'." >&2
+    exit 1
+fi
+
 echo "==> buf lint"
 timeout 30 buf lint
 
@@ -94,7 +106,7 @@ fi
 # codebase's classic protobuf runtime (see buf.gen.validate.yaml). buf.gen.yaml
 # uses clean:true, so this must run after `buf generate`.
 echo "==> vendor buf.validate python gencode"
-if timeout 60 buf generate --include-imports --template "$VALIDATE_TEMPLATE" -o "${VALIDATE_TMP}" buf.build/bufbuild/protovalidate 2>"${VALIDATE_TMP}/error"; then
+if timeout 60 buf generate --include-imports --template "$VALIDATE_TEMPLATE" -o "${VALIDATE_TMP}" "buf.build/bufbuild/protovalidate:${PROTOVALIDATE_COMMIT}" 2>"${VALIDATE_TMP}/error"; then
     rm -rf sdo/contracts/_gen/buf
     cp -r "${VALIDATE_TMP}/_gen_validate/buf" sdo/contracts/_gen/buf
 elif grep -Eqi 'resource_exhausted|the server hosted at that remote is unavailable' "${VALIDATE_TMP}/error" && [ -d "${VALIDATE_TMP}/cached-validate" ]; then
