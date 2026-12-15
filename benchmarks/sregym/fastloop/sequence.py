@@ -49,7 +49,7 @@ class SequencePlan(BaseModel):
     lane: str = Field(min_length=1)
     rows: list[SequenceRow] = Field(min_length=2)
     lease: str = "le-hu"
-    coord: str = "/mnt/data/shli/coord/coord"
+    coord: str = Field(default_factory=lambda: os.environ.get("SDO_COORD_BIN", "coord"))
     timeout_seconds: int = Field(default=int(wait_for(WaitKind.RESPONSE)), gt=0)
     # Retained as experiment provenance. Automatic program trust gating was
     # removed; this value grants no execution or publication authority.

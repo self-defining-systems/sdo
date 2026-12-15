@@ -514,7 +514,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--budget-seconds", type=int, default=DEFAULT_BUDGET_SECONDS)
     parser.add_argument("--auth", type=Path, help="provider credential file; defaults to its CLI home")
     parser.add_argument(
-        "--toolchain-cache", type=Path, default=Path("/mnt/data/shli/cache/skilleval-toolchain"), help="extracted Go"
+        "--toolchain-cache",
+        type=Path,
+        default=Path.home() / ".cache" / "sdo" / "skilleval-toolchain",
+        help="extracted Go",
     )
     args = parser.parse_args(argv)
     if (args.code_root is None) != (args.operator_binary is None):

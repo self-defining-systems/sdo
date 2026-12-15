@@ -1,33 +1,33 @@
 [submodule "apps/deathstarbench"]
 	path = apps/deathstarbench
-	url = git@gitlab.cs.washington.edu:shli/deathstarbench.git
+	url = https://github.com/delimitrou/DeathStarBench.git
 [submodule "apps/train-ticket"]
 	path = apps/train-ticket
-	url = git@gitlab.cs.washington.edu:shli/train-ticket.git
+	url = https://github.com/FudanSELab/train-ticket.git
 [submodule "apps/onlineboutique"]
 	path = apps/onlineboutique
-	url = git@github.com:vic-lsh/microservices-demo.git
+	url = https://github.com/vic-lsh/microservices-demo.git
 [submodule "apps/fleetcast"]
 	path = apps/fleetcast
-	url = git@github.com:lilygn/FleetCast.git
+	url = https://github.com/lilygn/FleetCast.git
 [submodule "apps/pitstop"]
 	path = apps/pitstop
-	url = git@github.com:EdwinVW/pitstop.git
+	url = https://github.com/EdwinVW/pitstop.git
 [submodule "apps/teastore-saga"]
 	path = apps/teastore-saga
-	url = git@github.com:t2-project/t2-project.git
+	url = https://github.com/t2-project/t2-project.git
 [submodule "apps/teastore"]
 	path = apps/teastore
-	url = git@github.com:DescartesResearch/TeaStore.git
+	url = https://github.com/DescartesResearch/TeaStore.git
 [submodule "apps/sockshop-helidon"]
 	path = apps/sockshop-helidon
-	url = git@github.com:vic-lsh/sockshop-helidon.git
+	url = https://github.com/vic-lsh/sockshop-helidon.git
 [submodule "apps/sockshop"]
 	path = apps/sockshop
-	url = git@github.com:vic-lsh/sockshop.git
+	url = https://github.com/vic-lsh/sockshop.git
 [submodule "third_party/sregym"]
 	path = third_party/sregym
-	url = git@github.com:vic-lsh/SREGym.git
+	url = https://github.com/vic-lsh/SREGym.git
 [submodule "apps/astronomy_shop/upstream"]
 	path = apps/astronomy_shop/upstream
 	url = https://github.com/open-telemetry/opentelemetry-demo.git

@@ -2807,7 +2807,7 @@ def build_parser() -> argparse.ArgumentParser:
     retire.add_argument("--next-problem", required=True)
     retire.add_argument("--seed", type=Path, required=True)
     retire.add_argument("--lease", required=True)
-    retire.add_argument("--coord", default="/mnt/data/shli/coord/coord")
+    retire.add_argument("--coord", default=os.environ.get("SDO_COORD_BIN", "coord"))
     retire.add_argument("--sregym-dir", type=Path, default=DEFAULT_SREGYM_DIR)
     for role in ("controller", "responder"):
         retire.add_argument(f"--{role}-image", required=True)

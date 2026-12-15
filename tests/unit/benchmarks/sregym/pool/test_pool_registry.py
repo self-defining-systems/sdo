@@ -10,7 +10,7 @@ import pytest
 from benchmarks.sregym.pool.registry import MAX_LANES_PER_HOST, Lane, LaneRegistry, RegistryError
 
 
-def lane(lane_id: str, host: str = "chelan5", **changes: object) -> Lane:
+def lane(lane_id: str, host: str = "host-a", **changes: object) -> Lane:
     values: dict[str, object] = {
         "id": lane_id,
         "host": host,
@@ -22,7 +22,7 @@ def lane(lane_id: str, host: str = "chelan5", **changes: object) -> Lane:
     return Lane.model_validate(values)
 
 
-def ready(lane_id: str, host: str = "chelan5", app: str = "toy") -> Lane:
+def ready(lane_id: str, host: str = "host-a", app: str = "toy") -> Lane:
     return lane(
         lane_id,
         host,
@@ -72,19 +72,19 @@ def test_transition_refuses_unexpected_state(tmp_path: Path) -> None:
 )
 def test_lane_states_carry_their_facts(changes: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="lane a"):
-        Lane.model_validate({"id": "a", "host": "chelan5", "run_dir": "/l", "work": "p", **changes})
+        Lane.model_validate({"id": "a", "host": "host-a", "run_dir": "/l", "work": "p", **changes})
 
 
 def test_unique_ids_and_host_cap(tmp_path: Path) -> None:
     registry = LaneRegistry(tmp_path / "lanes.json")
     registry.add(ready("a"))
     with pytest.raises(RegistryError, match="already"):
-        registry.add(ready("a", host="chelan4"))
+        registry.add(ready("a", host="host-b"))
     for index in range(1, MAX_LANES_PER_HOST):
         registry.add(ready(f"l{index}"))
     with pytest.raises(RegistryError, match="15"):
         registry.add(ready("over"))
-    registry.add(ready("other", host="chelan4"))
+    registry.add(ready("other", host="host-b"))
 
 
 def test_concurrent_writers_never_lose_a_lane(tmp_path: Path) -> None:

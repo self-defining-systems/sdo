@@ -16,6 +16,7 @@ the run uses a private copy (``private_environment``) with its own application w
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -34,7 +35,7 @@ if TYPE_CHECKING:
 SCRIPTED_REGISTRATIONS = Path(__file__).resolve().parents[1] / "fastloop/agent_registrations"
 #: Stage names of a real-app problem, in order. ``lane-ready`` is the guarded reset the next problem starts from.
 REAL_STAGES = ("admission", "inject", "detect", "responder", "closure", "recovery", "cleanup", "lane-ready")
-COORD = "/mnt/data/shli/coord/coord"
+COORD = os.environ.get("SDO_COORD_BIN", "coord")
 PROBLEM_TIMEOUT_SECONDS = 1500
 RESET_TIMEOUT_SECONDS = 600
 #: Kinds whose leftovers a fault can leave behind (namespaced first, then cluster-scoped).

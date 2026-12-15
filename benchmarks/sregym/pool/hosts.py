@@ -11,6 +11,7 @@ scheduler restart never kills a running pair.
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import time
@@ -24,8 +25,9 @@ from benchmarks.sregym.pool.placement import DEFAULT_MAX_LOAD
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-COORD = Path("/mnt/data/shli/coord/coord")
-ENV_SCRIPT = Path("/mnt/data/shli/cache/env.sh")
+COORD = Path(os.environ.get("SDO_COORD_BIN", "coord"))
+#: Optional host script sourced before each lane command (toolchain caches, PATH).
+ENV_SCRIPT = Path(os.environ["SDO_ENV_SCRIPT"]) if os.environ.get("SDO_ENV_SCRIPT") else None
 _ABSENT = 3
 
 

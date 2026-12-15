@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from benchmarks.sregym.adapter import WaitKind, control_namespace_for, kubectl, wait_for
@@ -40,7 +41,7 @@ class RetirementRequest:
     namespace: str
     next_namespace: str
     lease: str
-    coord: str = "/mnt/data/shli/coord/coord"
+    coord: str = field(default_factory=lambda: os.environ.get("SDO_COORD_BIN", "coord"))
 
     def __post_init__(self) -> None:
         if self.namespace not in APPLICATION_NAMESPACES or self.next_namespace not in APPLICATION_NAMESPACES:

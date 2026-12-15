@@ -254,3 +254,15 @@ def test_attach_only_retains_the_fenced_kubeconfig(tmp_path: Path, monkeypatch):
     )
     assert attach_existing_cluster(infra) == {"cluster": "luna-pilot-53", "kubeconfig": str(path)}
     assert checked == [("luna-pilot-53", str(path))]
+
+
+def test_coord_binary_defaults_to_sdo_coord_bin_else_path_lookup(monkeypatch):
+    def make() -> RetirementRequest:
+        return RetirementRequest(
+            cluster="lane", namespace="hotel-reservation", next_namespace="social-network", lease="lease"
+        )
+
+    monkeypatch.delenv("SDO_COORD_BIN", raising=False)
+    assert make().coord == "coord"
+    monkeypatch.setenv("SDO_COORD_BIN", "/opt/synthetic/coord")
+    assert make().coord == "/opt/synthetic/coord"
