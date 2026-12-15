@@ -12,7 +12,7 @@ import (
 func values(t *testing.T, env ...string) string {
 	t.Helper()
 	cmd := exec.Command("bash", "-c", `set -e; source <(sed -n '/^write_values()/,/^}/p' vcluster-lane.sh); write_values chelan4 /dev/stdout`)
-	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "FUZZOPS_ENTRY_HOST=192.168.1.108"}, env...)
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "SDOBENCH_ENTRY_HOST=192.168.1.108"}, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)

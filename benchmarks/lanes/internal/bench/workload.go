@@ -15,10 +15,10 @@ import (
 )
 
 // The workload adapter role (docs/contract.md): the executable that owns the app and its grading. The platform
-// calls it by verb; the built-in "fuzzops" workload maps every verb onto the pinned checkout's bin/fuzzops, so a
+// calls it by verb; the built-in "sdobench" workload maps every verb onto the pinned checkout's bin/sdobench, so a
 // spec with no workload runs exactly as it always did.
 const (
-	VerbIdentity    = "identity" // which workload revision answers (fuzzops: `version`)
+	VerbIdentity    = "identity" // which workload revision answers (sdobench: `version`)
 	VerbAppUp       = "app-up"
 	VerbAppSnapshot = "app-snapshot"
 	VerbAppReset    = "app-reset"
@@ -50,7 +50,7 @@ type Workload interface {
 	// Call runs a verb. code is the adapter's exit status (-1: it could not run) and tail the end of what it said
 	// on stderr. A verb the adapter does not implement returns ErrUnsupported.
 	Call(ctx context.Context, c WorkloadCall) (code int, tail string, err error)
-	// Grade turns the runs under dir into results (fuzzops: `report DIR`).
+	// Grade turns the runs under dir into results (sdobench: `report DIR`).
 	// env is the call's environment, like WorkloadCall.Env.
 	Grade(ctx context.Context, dir string, env []string, log io.Writer) error
 }

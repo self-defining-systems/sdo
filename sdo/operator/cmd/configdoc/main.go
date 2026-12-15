@@ -61,7 +61,7 @@ environment; use ` + "`SDO_AGENT_CODE_PATH`" + ` and ` + "`SDO_RESPONSE_MENU`" +
 
 ## Benchmark profile
 
-` + "`benchmarks/fuzzops/sdo-bench.yaml`" + ` is the profile every benchmark harness passes first. It sets only what differs from the
+` + "`benchmarks/sdobench/sdo-bench.yaml`" + ` is the profile every benchmark harness passes first. It sets only what differs from the
 defaults above: ` + "`response.repair_policy: recorded-actions`" + `, ` + "`detection.self_heal_hold: 60s`" + `, and, to measure the upper bound of what
 learned playbooks achieve alone, ` + "`response.after_playbook: wait`" + ` with ` + "`response.after_playbook_wait: 5m`" + `: after a playbook applied,
 the agent is never dispatched; recovery gets the whole bound (slow readiness and windowed detectors need more than the

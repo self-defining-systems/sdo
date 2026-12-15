@@ -9,7 +9,7 @@ workload, so the hooks only report a version and pass the plan's seed through th
 
 The agent is the spec's ``operator.settings`` (``agent.py``): without a model it is the scripted, model-free agent (the
 scripted registrations and the host's placeholder credentials hook); with ``provider``, ``model``, ``effort``,
-``auth_file`` and ``config`` (the same keys the fuzzops hooks take) ``run`` drives SDO's own responder and closing turn
+``auth_file`` and ``config`` (the same keys the sdobench hooks take) ``run`` drives SDO's own responder and closing turn
 (``fastloop run --provider --model --reasoning-effort --config``, ``credentials_hook.sh`` putting ``auth_file`` into the
 ``sdo-agent-credentials`` Secret) and the subject describes itself as needing credentials. ``run`` returns after the
 closing turn (fastloop drains it), so the exported memory carries what the closing turn learned. Each run's grade has

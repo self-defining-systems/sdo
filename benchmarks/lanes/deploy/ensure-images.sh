@@ -7,7 +7,7 @@
 #
 # A node is skipped only when it holds the very image: a digest reference the node has; or, for an
 # image the host's docker has, the same image ID or repo digest as docker's copy (so a rebuilt
-# local tag such as fuzzops/hotel:dev is loaded again, as `kind load` would); or, for an image only
+# local tag such as sdobench/hotel:dev is loaded again, as `kind load` would); or, for an image only
 # the node knows, the tag. So a second `up` loads nothing.
 # The nodes that lack it get docker's copy with `kind load docker-image --nodes`, after a
 # `docker pull` when the host has no copy. On a shared host that path fails for reasons that are not

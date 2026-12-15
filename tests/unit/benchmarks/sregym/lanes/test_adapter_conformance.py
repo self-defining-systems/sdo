@@ -48,7 +48,7 @@ NAMESPACE = "hotel-reservation"
 
 # Variables only the call itself carries (WorkloadEnv in workload.go) and the ones a step adds around a verb.
 CALL_ENV = frozenset({"WORKLOAD_VERB", "WORKLOAD_ACTION", "WORKLOAD_ARGS", "WORKLOAD_RESULTS", "WORKLOAD_BUILTIN"})
-RUN_ENV = frozenset({"FUZZOPS_EXEC_OUT", "BENCH_RUN", "BENCH_FAULT"})
+RUN_ENV = frozenset({"SDOBENCH_EXEC_OUT", "BENCH_RUN", "BENCH_FAULT"})
 #: The host's own settings of the SREGym workload (``workload_env`` of hosts.yaml), never given by the platform.
 HOST_PREFIX = "SREGYM_LANES_"
 #: ``SDO_OPUS_POOL_NFS_SERVER``: where an Opus pool lives when its lane has no node of its own (``hosts.yaml`` ``env``).
@@ -91,7 +91,7 @@ def contract_values(root: Path) -> dict[str, str]:
             "BENCH_EVIDENCE_HOST": str(root / "evidence"),
             "BENCH_ENTRY_HOST": "203.0.113.7",
             "BENCH_PACK": str(PACK),
-            "FUZZOPS_NAMESPACE": NAMESPACE,
+            "SDOBENCH_NAMESPACE": NAMESPACE,
             "BENCH_EXPERIMENT": "conformance",
             # The host's workload_env, keyed by the spec's workload string (docs/contract.md).
             "SREGYM_LANES_ENV": str(root / "env"),
@@ -333,7 +333,7 @@ CASES: tuple[Case, ...] = (
                 "BENCH_LANE_VIRTUAL",
                 "BENCH_EXPERIMENT",
                 "BENCH_RUN",
-                "FUZZOPS_EXEC_OUT",
+                "SDOBENCH_EXEC_OUT",
                 "BENCH_CAP_SECONDS",
                 "BENCH_READY_TIMEOUT_SECONDS",
             }
@@ -353,7 +353,7 @@ CASES: tuple[Case, ...] = (
                 "BENCH_LANE_VIRTUAL",
                 "BENCH_EXPERIMENT",
                 "BENCH_RUN",
-                "FUZZOPS_EXEC_OUT",
+                "SDOBENCH_EXEC_OUT",
                 "BENCH_CAP_SECONDS",
                 "BENCH_READY_TIMEOUT_SECONDS",
             }
@@ -403,7 +403,7 @@ def run_case(
     values = contract_values(root)
     values["WORKLOAD_RESULTS"] = str(root / "results")
     if case.verb == "run":
-        values.update({"FUZZOPS_EXEC_OUT": str(root / "exec"), "BENCH_RUN": "r1", "BENCH_FAULT": PROBLEM})
+        values.update({"SDOBENCH_EXEC_OUT": str(root / "exec"), "BENCH_RUN": "r1", "BENCH_FAULT": PROBLEM})
     case.prepare(lane, values)
     if case.verb == "grade":
         (root / "results" / "runs.jsonl").write_text(

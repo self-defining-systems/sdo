@@ -155,7 +155,7 @@ def script_environment():
         # A controller sets the agent effort and limits in every worker Job; a local replay takes them, like
         # every other operator value, from `sdo-operator config print`, never from a default of its own.
         if any(not env.get(name) for name in LOCAL_WORKER_VARIABLES):
-            from benchmarks.fuzzops.config import local_operator, worker_environment
+            from benchmarks.sdobench.config import local_operator, worker_environment
 
             env = {**worker_environment(local_operator()), **{k: v for k, v in env.items() if v}}
         # Resolve role providers without requiring a real login or a model API.

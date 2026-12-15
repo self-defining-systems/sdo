@@ -39,7 +39,7 @@ func TestVerifyStepReadsTheSubjectsAnswer(t *testing.T) {
 			hook, step := filepath.Join(dir, "hook.sh"), filepath.Join(dir, "c1", "verify-1")
 			must(t, os.WriteFile(hook, []byte("[ \"$1\" = verify-evidence ] || exit 64\nenv | sort > "+dir+"/env\n"+tc.script+"\n"), 0o644))
 			must(t, os.MkdirAll(filepath.Join(step, "run"), 0o755))
-			s := Step{ID: "verify-1", Kind: "verify", Lane: "c1", Fuzzops: testdata("fakefuzzops"), LaneDir: filepath.Join(dir, "lane"),
+			s := Step{ID: "verify-1", Kind: "verify", Lane: "c1", SDOBench: testdata("fakesdobench"), LaneDir: filepath.Join(dir, "lane"),
 				Run:  &RunSpec{ID: "r1", Fault: "a@x"},
 				Prev: &Prepared{Experiment: "e1", Namespace: "ns", Hooks: "h", HooksPath: dir, Command: "sh " + hook}}
 			must(t, writeJSON(filepath.Join(step, "step.json"), s))

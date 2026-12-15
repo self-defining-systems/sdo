@@ -9,8 +9,8 @@ import (
 )
 
 func TestVclusterLaneHasNoNodes(t *testing.T) {
-	t.Setenv("FUZZOPS_LANE_PROVIDER", "vcluster")
-	t.Setenv("FUZZOPS_ENTRY_HOST", "10.1.2.3")
+	t.Setenv("SDOBENCH_LANE_PROVIDER", "vcluster")
+	t.Setenv("SDOBENCH_ENTRY_HOST", "10.1.2.3")
 	e := Env{}.WithDefaults()
 	if e.HasNodes() || e.LaneProvider != ProviderVcluster || e.EntryHost != "10.1.2.3" {
 		t.Fatalf("got %+v", e)
@@ -29,7 +29,7 @@ func TestVclusterLaneHasNoNodes(t *testing.T) {
 }
 
 func TestKindLaneKeepsItsNodes(t *testing.T) {
-	t.Setenv("FUZZOPS_LANE_PROVIDER", "")
+	t.Setenv("SDOBENCH_LANE_PROVIDER", "")
 	var calls []call
 	e := Env{}.WithRunner(fake("ok", nil, &calls))
 	if !e.HasNodes() {

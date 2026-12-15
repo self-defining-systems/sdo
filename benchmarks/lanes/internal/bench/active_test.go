@@ -34,14 +34,14 @@ func TestSafetyReadsActiveFromTheResultLine(t *testing.T) {
 	}
 }
 
-// The built-in fuzzops workload keeps printing `active=<bool>`; its call turns that into the structured answer.
-func TestFuzzopsActiveTextBecomesTheStructuredAnswer(t *testing.T) {
+// The built-in sdobench workload keeps printing `active=<bool>`; its call turns that into the structured answer.
+func TestSDOBenchActiveTextBecomesTheStructuredAnswer(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\necho 'instance f@x active=true (checked)'\n"
-	if err := os.WriteFile(filepath.Join(dir, "bin", "fuzzops"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "bin", "sdobench"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer

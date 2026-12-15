@@ -421,5 +421,5 @@ def test_the_core_names_no_benchmark() -> None:
 
     for module in (controller, swap, tree, binary, cli, devtree, kube, contractdiff):
         source = Path(module.__file__).read_text()  # type: ignore[arg-type]
-        assert "benchmarks.fuzzops" not in source
+        assert "benchmarks.sdobench" not in source
         assert "benchmarks.sregym" not in source

@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
-from benchmarks.fuzzops import sink
+from benchmarks.sdobench import sink
 from benchmarks.sregym.fastloop import cli, evidence_gate, evidence_sink
 from benchmarks.sregym.fastloop.records import IncidentRecord, OracleVerdict, load_records, write_records
 

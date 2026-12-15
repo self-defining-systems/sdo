@@ -25,7 +25,7 @@
     "1200s",
     "--exit-after-closure",
     "--config",
-    "benchmarks/fuzzops/sdo-bench.yaml",
+    "benchmarks/sdobench/sdo-bench.yaml",
     "--config",
     "install-existing.config.yaml"
   ],
@@ -161,7 +161,7 @@
     "--agent-registrations",
     "/fixture/registrations.json",
     "--config",
-    "benchmarks/fuzzops/sdo-bench.yaml",
+    "benchmarks/sdobench/sdo-bench.yaml",
     "--config",
     "host.config.yaml"
   ],

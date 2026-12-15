@@ -21,7 +21,7 @@ func TestPlanRemoveFreesTheNameForACorrectedPlan(t *testing.T) {
  "namespace": "app1", "faults": {"instances": "instances.json", "ids": ["${item.fault}"]}, "sequences": [[1]], "run": {"window": "1s"},
  "ready_for": "100ms", "ready_timeout": "`+l.ready+`", "cap": "`+l.cap+`", "lanes": 1, "hosts": ["h1"], "pause_after_wave": false}`), 0o644))
 	planFile := filepath.Join(l.specs, "plan.yaml")
-	text := "plan: rm\npins: {workload: fuzzops@0b528ac, subject: test@" + rev + "}\narms: [{name: one, spec: t.json}]\nitems: [{id: a, vars: {fault: \"a@x\"}}]\nisolation: one-way-ok\n"
+	text := "plan: rm\npins: {workload: sdobench@0b528ac, subject: test@" + rev + "}\narms: [{name: one, spec: t.json}]\nitems: [{id: a, vars: {fault: \"a@x\"}}]\nisolation: one-way-ok\n"
 	must(t, os.WriteFile(planFile, []byte(text), 0o644))
 	must(t, PlanAdd(l.root, planFile, io.Discard))
 	dir := plan.Dir(l.root.PlansDir(), "rm")

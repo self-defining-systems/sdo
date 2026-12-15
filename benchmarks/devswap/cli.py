@@ -1,4 +1,4 @@
-"""Command line of the compiled swap, for a benchmark runner that is not the fuzzops hooks.
+"""Command line of the compiled swap, for a benchmark runner that is not the sdobench hooks.
 
 Two commands, both printing one JSON line on stdout and failing with ``error: <reason>`` (exit 1)::
 

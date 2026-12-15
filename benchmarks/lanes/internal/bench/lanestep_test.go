@@ -22,11 +22,11 @@ func limitRunner(t *testing.T, cores int) *stepRunner {
 	r.oom = func() (int, error) { return 0, nil }
 	r.s.Limits = &StepLimits{Cores: cores, Memory: "2Gi", CPUs: "2-7", State: filepath.Join(t.TempDir(), "state")}
 	r.s.New = &Prepared{Experiment: "x"}
-	r.s.Fuzzops = t.TempDir()
+	r.s.SDOBench = t.TempDir()
 	return r
 }
 
-const printEnv = `printf '%s|%s|%s' "${FUZZOPS_LANE_CPUSET-unset}" "${FUZZOPS_LANE_MEMORY-unset}" "${FUZZOPS_LANE_SLICE-unset}" > `
+const printEnv = `printf '%s|%s|%s' "${SDOBENCH_LANE_CPUSET-unset}" "${SDOBENCH_LANE_MEMORY-unset}" "${SDOBENCH_LANE_SLICE-unset}" > `
 
 // The lane's cluster-up gets the cores the host's allocator picked, in bytes, and the shared parent slice.
 func TestClusterUpGetsTheLaneLimits(t *testing.T) {
@@ -83,7 +83,7 @@ func TestClusterUpFailsWhenCoresNeverFree(t *testing.T) {
 	if r.makeClusterUp(context.Background()) || !strings.Contains(r.res.Reason, "no free cores") {
 		t.Fatalf("reason %q", r.res.Reason)
 	}
-	if _, err := os.Stat(filepath.Join(r.s.Fuzzops, "ran")); err == nil {
+	if _, err := os.Stat(filepath.Join(r.s.SDOBench, "ran")); err == nil {
 		t.Fatal("cluster-up ran")
 	}
 }
@@ -300,7 +300,7 @@ func TestReapplyLimitsUsesTheLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "applied")
-	script := "#!/bin/sh\necho \"$@|$FUZZOPS_LANE_CPUSET|$FUZZOPS_LANE_MEMORY|$FUZZOPS_LANE_SLICE\" > " + out + "\n"
+	script := "#!/bin/sh\necho \"$@|$SDOBENCH_LANE_CPUSET|$SDOBENCH_LANE_MEMORY|$SDOBENCH_LANE_SLICE\" > " + out + "\n"
 	if err := os.WriteFile(filepath.Join(r.platform(), "deploy", "lane-limits.sh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestReapplyLimitsDoesNotNeedTheWorkloadCheckoutToCarryDeploy(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", stubs+":"+os.Getenv("PATH"))
-	if _, err := os.Stat(filepath.Join(r.s.Fuzzops, "deploy")); err == nil {
+	if _, err := os.Stat(filepath.Join(r.s.SDOBench, "deploy")); err == nil {
 		t.Fatal("fixture: the workload checkout must not carry deploy/")
 	}
 	r.reapplyLimits(context.Background())

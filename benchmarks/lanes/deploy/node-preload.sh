@@ -11,7 +11,7 @@
 #
 # Template: the containerd directory of a throwaway node from BASE (so it keeps BASE's own images) after IMAGE...
 # were pulled through the host registry's `_default` mirror exactly as a node's kubelet would (registry.sh puts
-# them there); at most FUZZOPS_PRELOAD_PARALLEL (default 3) pulls at a time. Its key is a hash of a format version,
+# them there); at most SDOBENCH_PRELOAD_PARALLEL (default 3) pulls at a time. Its key is a hash of a format version,
 # BASE's identity (its digest when pinned, else its image id: the containerd store is tied to the node image's
 # containerd) and the sorted image list, so another base or pack image list is another template. Keep images that
 # change per build (the SDO controller, responder, script-tools) out of IMAGE...: they come through the registry.
@@ -22,13 +22,13 @@
 # layers with upperdir/workdir inside it. A filesystem that cannot hold an overlayfs upper layer (NFS, most FUSE)
 # mounts fine but every pod then fails with "invalid argument", so `check` really mounts an overlay there first;
 # ensure runs it, and kind-lane.sh refuses the lane when it fails. Use a local disk (ext4, xfs with d_type).
-# Settings: FUZZOPS_PRELOAD_PARALLEL, FUZZOPS_PRELOAD_ROOT (default $FUZZOPS_CACHE/node-preload; templates and
-# lane directories must share one filesystem), FUZZOPS_REGISTRY_NAME (as registry.sh).
+# Settings: SDOBENCH_PRELOAD_PARALLEL, SDOBENCH_PRELOAD_ROOT (default $SDOBENCH_CACHE/node-preload; templates and
+# lane directories must share one filesystem), SDOBENCH_REGISTRY_NAME (as registry.sh).
 set -euo pipefail
-REG_NAME=${FUZZOPS_REGISTRY_NAME:-fuzzops-registry}
+REG_NAME=${SDOBENCH_REGISTRY_NAME:-sdobench-registry}
 FORMAT=1
-ROOT=${FUZZOPS_PRELOAD_ROOT:-${FUZZOPS_CACHE:-$HOME/.cache/fuzzops}/node-preload}
-PARALLEL=${FUZZOPS_PRELOAD_PARALLEL:-3}
+ROOT=${SDOBENCH_PRELOAD_ROOT:-${SDOBENCH_CACHE:-$HOME/.cache/sdobench}/node-preload}
+PARALLEL=${SDOBENCH_PRELOAD_PARALLEL:-3}
 
 base_id() { # the base's identity: its digest when pinned, else the local image id
   local base=$1
@@ -97,7 +97,7 @@ check() { # BASE: a real overlay mount with its upper and work directories in RO
     mkdir -p $p/l $p/u $p/w $m
     mount -t overlay overlay -o lowerdir=$p/l,upperdir=$p/u,workdir=$p/w $m' 2>&1) || {
     echo "node-preload: $ROOT cannot hold overlayfs layers (the overlay mount failed: ${out##*$'\n'})." >&2
-    echo "  Containerd in the workers would fail every pod with 'invalid argument'. Set FUZZOPS_PRELOAD_ROOT (or FUZZOPS_CACHE)" >&2
+    echo "  Containerd in the workers would fail every pod with 'invalid argument'. Set SDOBENCH_PRELOAD_ROOT (or SDOBENCH_CACHE)" >&2
     echo "  to a directory on a local disk (ext4, or xfs with d_type), not NFS." >&2
     return 1
   }

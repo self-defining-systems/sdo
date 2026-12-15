@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Decode reads JSON or the small YAML subset described in the fuzzops app-pack docs
+// Decode reads JSON or the small YAML subset described in the sdobench app-pack docs
 // into v (a pointer to a struct). Unknown fields are an error, so a typo in a
 // pack file is caught at load time.
 func Decode(data []byte, v any) error {

@@ -53,7 +53,7 @@ timeout_sec = 3600
 controller_image = "sdo-controller:v0.1.0"
 responder_image = "sdo-sregym-responder:v0.1.0"
 credentials_secret = "sdo-agent-credentials"
-# Operator configuration is benchmarks/fuzzops/sdo-bench.yaml plus this arm's overlay (docs/config.md), for example:
+# Operator configuration is benchmarks/sdobench/sdo-bench.yaml plus this arm's overlay (docs/config.md), for example:
 # config_files = ["/abs/path/arm.yaml"]
 # [defaults.agent_config.sdo_codex.config]
 # response = { max_loops = 5 }

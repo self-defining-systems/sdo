@@ -2,7 +2,7 @@
 # The lanes host's cluster_up for SREGym lanes: `cluster.sh up CLUSTER KUBECONFIG [EVIDENCE]`.
 # It runs the workload's `app-up up` (fastloop up: the kind cluster, the app of $SREGYM_LANES_PACK and SDO) with
 # the lane docker shim first in PATH, so the kind nodes start under the lane's cgroup slice, cpuset and memory
-# (FUZZOPS_LANE_* from the platform). A later `app-up up` of the build finds the lane and reuses it.
+# (SDOBENCH_LANE_* from the platform). A later `app-up up` of the build finds the lane and reuses it.
 set -eu
 [ "${1:-}" = up ] || { echo "usage: cluster.sh up CLUSTER KUBECONFIG [EVIDENCE]" >&2; exit 2; }
 cd "$(dirname "$0")/../../.."
@@ -21,8 +21,8 @@ BENCH_PACK=$root/${pack:?SREGym lanes need SREGYM_LANES_PACKS or SREGYM_LANES_PA
 # SREGYM_LANES_NODE_SLICE overrides the nodes' cgroup parent. On a reserved host the step itself runs in the lane's
 # slice, and cgroup v2 refuses a docker scope beneath a cgroup that holds processes ("Couldn't move process ...
 # Operation not supported"), so such a host names lanes.slice here; the shim still pins the nodes to the lane's cores.
-FUZZOPS_LANE_SLICE=${SREGYM_LANES_NODE_SLICE:-${FUZZOPS_LANE_SLICE:-}}
-export FUZZOPS_LANE_SLICE
+SDOBENCH_LANE_SLICE=${SREGYM_LANES_NODE_SLICE:-${SDOBENCH_LANE_SLICE:-}}
+export SDOBENCH_LANE_SLICE
 WORKLOAD_ACTION=up
 WORKLOAD_ARGS='[]'
 SREGYM_LANES_CLUSTER_UP=1

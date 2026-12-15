@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from benchmarks.fuzzops import sink
+from benchmarks.sdobench import sink
 from benchmarks.sregym.adapter import WaitKind, wait_for
 
 if TYPE_CHECKING:

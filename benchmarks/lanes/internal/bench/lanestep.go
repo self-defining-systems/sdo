@@ -181,8 +181,8 @@ func (r *stepRunner) laneEnvLimits(ctx context.Context) (env []string, ok bool) 
 			parent := laneParentSlice(r.s)
 			r.logf("lane limits: cpus %s, memory %s, parent %s", FormatCPUList(cpus), l.Memory, parent)
 			r.res.Isolation = &Isolation{CPUs: FormatCPUList(cpus), Memory: l.Memory, Mode: r.s.IsolationMode}
-			return []string{"FUZZOPS_LANE_CPUSET=" + FormatCPUList(cpus), "FUZZOPS_LANE_MEMORY=" + strconv.FormatInt(mem, 10),
-				"FUZZOPS_LANE_SLICE=" + parent}, true
+			return []string{"SDOBENCH_LANE_CPUSET=" + FormatCPUList(cpus), "SDOBENCH_LANE_MEMORY=" + strconv.FormatInt(mem, 10),
+				"SDOBENCH_LANE_SLICE=" + parent}, true
 		case errors.Is(err, ErrNeverFits):
 			_ = a.Dequeue(r.s.Lane)
 			r.config("lane.cpus %d / lane.memory %s: %v (host lanes.cpus %s)", l.Cores, l.Memory, err, l.CPUs)
@@ -299,8 +299,8 @@ func (r *stepRunner) reapplyLimits(ctx context.Context) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", "-c", "deploy/lane-limits.sh apply "+shellQuote(r.s.Lane))
 	cmd.Dir = r.platform()
-	cmd.Env = append(append(os.Environ(), r.s.HostEnv...), "FUZZOPS_LANE_CPUSET="+FormatCPUList(e.CPUs),
-		"FUZZOPS_LANE_MEMORY="+strconv.FormatInt(e.Memory, 10), "FUZZOPS_LANE_SLICE="+laneParentSlice(r.s))
+	cmd.Env = append(append(os.Environ(), r.s.HostEnv...), "SDOBENCH_LANE_CPUSET="+FormatCPUList(e.CPUs),
+		"SDOBENCH_LANE_MEMORY="+strconv.FormatInt(e.Memory, 10), "SDOBENCH_LANE_SLICE="+laneParentSlice(r.s))
 	cmd.Stdout, cmd.Stderr = r.log, r.log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

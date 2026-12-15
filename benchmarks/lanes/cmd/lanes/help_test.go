@@ -33,7 +33,7 @@ func captureOut(t *testing.T, f func() int) (code int, out string) {
 // Every subcommand answers --help and -h with its own usage, from an empty directory with no hosts.yaml, no root and
 // no environment: help needs nothing the verb itself needs.
 func TestEveryVerbPrintsItsOwnHelp(t *testing.T) {
-	t.Setenv("FUZZOPS_BENCH_ROOT", "")
+	t.Setenv("SDOBENCH_BENCH_ROOT", "")
 	t.Chdir(t.TempDir())
 	for _, v := range allVerbs {
 		for _, flag := range []string{"--help", "-h"} {

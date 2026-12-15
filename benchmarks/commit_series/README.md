@@ -10,10 +10,10 @@ scripted commits first ran in the fastloop harness; this package makes it availa
 | Layer | Piece | Knows |
 |---|---|---|
 | SDO | production, unchanged | only engineers' pushes to its branch (`install-existing --source-branch-url/--source-branch`) |
-| Replayer | [`benchmarks/common/replay`](../common/replay/README.md): `replay`, `Series` | commit source, schedule, conflict policy; nothing of lanes, SREGym or fuzzops |
+| Replayer | [`benchmarks/common/replay`](../common/replay/README.md): `replay`, `Series` | commit source, schedule, conflict policy; nothing of lanes, SREGym or SDOBench |
 | Series spec | a JSON file, data only | where the commits come from and why they are realistic |
 | Workload adapter | this package: `python -m benchmarks.commit_series <verb>` | runs one series event (a commit or a fault) per run, records SDO's outcome |
-| Subject hooks | `benchmarks/fuzzops/hooks.py`, `settings.source_branch` | creates the remote (`up`) and passes it to SDO; knows nothing of commits |
+| Subject hooks | `benchmarks/sdobench/hooks.py`, `settings.source_branch` | creates the remote (`up`) and passes it to SDO; knows nothing of commits |
 | Lane platform | [`benchmarks/lanes`](../lanes/docs/plan.md) | generic only: a multi-seed sequence is one lane, run in order, and `plan results` has a row per run |
 
 A guard test (`tests/unit/test_architecture.py`) keeps lanes free of replay and commit-series code.
@@ -57,7 +57,7 @@ the platform's settle waits only for work in flight.
 
 ### A fault event
 
-A fault event is the wrapped fuzzops workload's `run` of that fault (`fault_instances` in the instances file names the
+A fault event is the wrapped SDOBench workload's `run` of that fault (`fault_instances` in the instances file names the
 fault file), exactly as a fault run outside a series: it injects, watches and grades the fault. Its record is the
 position's run record, plus `series`, `index` (the position), `event: "fault"`, `fault_id` and `after_commit` (the
 number of commits pushed before it). It writes no `settle-work-only.json`, so the platform's settle waits until SDO is
@@ -84,7 +84,7 @@ The run's record is its grade (`grade` writes `report.md`, a table with one row 
 outcome, deploy seconds, incident and agent tasks; a fault row has the fault id, valid, `recovered_in_window`, window
 bad seconds and `last_bad_second`). `lanes plan results NAME --tsv --grade-fields
 outcome,deploy_seconds,incident_opened,agent_tasks` gives **one row per event** (column `position`). Every other verb
-(app up, gate, report of ordinary faults) is the wrapped fuzzops workload's, found through `WORKLOAD_BUILTIN`.
+(app up, gate, report of ordinary faults) is the wrapped SDOBench workload's, found through `WORKLOAD_BUILTIN`.
 
 ## Using it
 
@@ -109,7 +109,7 @@ at position 1. The baseline must also name the series' Jobs: `python -m benchmar
 --series series.json` derives it (a head push cannot amend the deployment plan). The baseline must be SDO's memory for the app
 **as of the series base commit**: the first push is a diff against the base. The derived commit claims a health judgment only when the
 source memory's last one saw its app source; a baseline moved to another release by hand gets none, so its first
-install runs the health refresh (write a judged baseline after it with `python -m benchmarks.fuzzops.judged`).
+install runs the health refresh (write a judged baseline after it with `python -m benchmarks.sdobench.judged`).
 
 ## Series
 
@@ -123,12 +123,12 @@ install runs the health refresh (write a judged baseline after it with `python -
     series skips some patches, as an operator who upgrades every few weeks would.
   - `releases.json`: base 10.4.2, then 10.5.0, 10.5.1, 10.5.3, 10.5.4, for a baseline made at 10.4.2 (none exists yet).
 
-  Each commit's tree is the fuzzops GitLab pack rendered at that release (`helm template` of the pack's chart and
+  Each commit's tree is the SDOBench GitLab pack rendered at that release (`helm template` of the pack's chart and
   values, plain-manifest conversion as the hooks do it) as `k8s/render.yaml`, so a commit is the diff one chart bump
   makes to the file the baseline's repository holds. Pod `checksum/*` annotations are left out (SDO's own
   instrumentation changes the config they hash, so they would conflict by construction). Checked: all four commits of
   the 10.5.4 series apply cleanly onto the `gitlab-std-v2` memory branch. Build: `python -m benchmarks.commit_series
-  ...gitlab build DEST --pack <fuzzops>/examples/gitlab --cache DIR [--list PATH]`; new lists are measured with
+  ...gitlab build DEST --pack <SDOBench>/examples/gitlab --cache DIR [--list PATH]`; new lists are measured with
   `... derive`. Built at run time from the archives (digest checked).
 
 Both are built into a scratch directory outside the repository; no history is committed.

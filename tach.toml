@@ -64,7 +64,7 @@ depends_on = [
 [[modules]]
 path = "benchmarks.sregym.adapter"
 depends_on = [
-    "benchmarks.fuzzops",
+    "benchmarks.sdobench",
     "benchmarks.lanes",
     "benchmarks.sregym.repository_git",
     "libs.agent_cli",
@@ -79,7 +79,7 @@ path = "benchmarks.sregym.fastloop"
 depends_on = [
     "benchmarks.common.replay",
     "benchmarks.devswap",
-    "benchmarks.fuzzops",
+    "benchmarks.sdobench",
     "benchmarks.lanes",
     "benchmarks.sregym.repository_git",
     "libs.agent_cli",
@@ -93,7 +93,7 @@ depends_on = [
 [[modules]]
 path = "benchmarks.sregym.skilleval"
 depends_on = [
-    "benchmarks.fuzzops",
+    "benchmarks.sdobench",
     "benchmarks.sregym.repository_git",
     "libs.agent_cli",
     "sdo.agents.responder",
@@ -145,7 +145,7 @@ depends_on = []
 path = "benchmarks.commit_series"
 depends_on = [
     "benchmarks.common.replay",
-    "benchmarks.fuzzops",
+    "benchmarks.sdobench",
     "benchmarks.sregym.fastloop",
 ]
 
@@ -158,7 +158,7 @@ path = "benchmarks.onboarding_gate"
 depends_on = []
 
 [[modules]]
-path = "benchmarks.fuzzops"
+path = "benchmarks.sdobench"
 depends_on = ["benchmarks.devswap", "benchmarks.lanes"]
 
 [[modules]]

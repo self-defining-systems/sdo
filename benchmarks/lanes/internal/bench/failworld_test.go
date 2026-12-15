@@ -249,7 +249,7 @@ type flab struct {
 	hosts  []string
 	extra  map[string]string // host -> extra inventory fields
 	clusts map[string][]string
-	// moreFz adds fuzzops checkouts to hosts.yaml (", 0000000: {h1: /x}"); specExtra adds lines to every spec.
+	// moreFz adds sdobench checkouts to hosts.yaml (", 0000000: {h1: /x}"); specExtra adds lines to every spec.
 	moreFz, specExtra string
 }
 
@@ -290,13 +290,13 @@ func (l *flab) writeInventory() {
 		}
 		fmt.Fprintf(&hs, "  %s: {%s, isolation: one-way-ok, staging: %s/stg-%s, max_builds: 1, max_load5: 100000, kubeconfigs: %s/kube, evidence: %s/ev, clusters: [%s]%s}\n",
 			h, access, l.dir, h, l.dir, l.dir, strings.Join(l.clusts[h], ", "), l.extra[h])
-		fz = append(fz, h+": "+testdata("fakefuzzops"))
+		fz = append(fz, h+": "+testdata("fakesdobench"))
 	}
 	var hk []string
 	for _, h := range l.hosts {
 		hk = append(hk, h+": "+l.dir)
 	}
-	inv := "hosts:\n" + hs.String() + "checkouts:\n  fuzzops: {0b528ac: {" + strings.Join(fz, ", ") + "}" + l.moreFz + "}\n  hooks:\n    test: {abcdef0: {" + strings.Join(hk, ", ") + "}}\nhook_command: {test: \"true\"}\n"
+	inv := "hosts:\n" + hs.String() + "checkouts:\n  sdobench: {0b528ac: {" + strings.Join(fz, ", ") + "}" + l.moreFz + "}\n  hooks:\n    test: {abcdef0: {" + strings.Join(hk, ", ") + "}}\nhook_command: {test: \"true\"}\n"
 	must(l.t, os.WriteFile(l.root.path("hosts.yaml"), []byte(inv), 0o644))
 	for _, h := range l.hosts {
 		adoptClusters(l.t, filepath.Join(l.dir, "kube"), l.clusts[h]...)
@@ -315,7 +315,7 @@ func (l *flab) addErr(name string, hosts []string, ids string, retries int) erro
 	l.t.Helper()
 	spec := fmt.Sprintf(`name: %s
 app: examples/shop
-fuzzops: 0b528ac
+sdobench: 0b528ac
 operator: {builtin: none}
 namespace: app1
 faults:

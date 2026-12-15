@@ -43,7 +43,7 @@ def lane_env(tmp_path: Path, **extra: str) -> dict[str, str]:
         "BENCH_LANE": "sgl1",
         "KUBECONFIG": str(tmp_path / "kube" / "sgl1"),
         "BENCH_PACK": str(PACK),
-        "FUZZOPS_NAMESPACE": "hotel-reservation",
+        "SDOBENCH_NAMESPACE": "hotel-reservation",
         "BENCH_EXPERIMENT": "sg-p1",
     }
     env.update(extra)
@@ -405,7 +405,7 @@ def active_after(tmp_path: Path, row: dict | None, *, killed: bool = False) -> b
             )
         return ""
 
-    env = lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x"))
+    env = lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x"))
     try:
         call("run", "run", RUN_ARGS, env, runner=workload.run_process, long_runner=fast)
     except SystemExit:
@@ -509,7 +509,7 @@ def test_run_records_the_incident_and_exports_the_learned_memory(tmp_path):
     env_dir = write_environment(tmp_path, repo, seed_commit=base)
     fast, calls = fake_fastloop_run(tmp_path, env_dir, repo)
     exec_out = tmp_path / "run" / "exec"
-    env = lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(exec_out), BENCH_RUN="r1")
+    env = lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(exec_out), BENCH_RUN="r1")
     code, record = call("run", "run", RUN_ARGS, env, runner=workload.run_process, long_runner=fast)
     assert code == 0, record
     argv = calls[0]
@@ -539,7 +539,7 @@ def test_a_seeded_run_starts_from_the_seed_commit_fetched_from_its_bundle(tmp_pa
         "run",
         "run",
         RUN_ARGS,
-        lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(exec_out), BENCH_RUN="r1"),
+        lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(exec_out), BENCH_RUN="r1"),
         runner=workload.run_process,
         long_runner=fast,
     )
@@ -568,7 +568,7 @@ def test_a_seeded_run_starts_from_the_seed_commit_fetched_from_its_bundle(tmp_pa
         return ""
 
     env = lane_env(
-        tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "p2" / "exec"), BENCH_RUN="r2", BENCH_OPERATOR=str(operator)
+        tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "p2" / "exec"), BENCH_RUN="r2", BENCH_OPERATOR=str(operator)
     )
     code, record = call("run", "run", RUN_ARGS, env, runner=workload.run_process, long_runner=run2)
     assert code == 0, record
@@ -603,7 +603,7 @@ def planned_of(tmp_path: Path, operator: dict) -> tuple[int, dict, list[str]]:
 
     path = tmp_path / "operator.json"
     path.write_text(json.dumps(operator))
-    env = lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x"), BENCH_OPERATOR=str(path))
+    env = lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x"), BENCH_OPERATOR=str(path))
     code, record = call(
         "run", "run", RUN_ARGS, env, runner=workload.run_process, long_runner=fast, page_cluster=FakePageCluster(True)
     )
@@ -669,7 +669,7 @@ def test_a_run_without_a_record_is_invalid_with_the_fastloop_failure(tmp_path):
         "run",
         "run",
         RUN_ARGS,
-        lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x")),
+        lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x")),
         runner=workload.run_process,
         long_runner=broken,
     )
@@ -698,7 +698,7 @@ def test_a_not_injected_record_is_invalid(tmp_path):
         "run",
         "run",
         RUN_ARGS,
-        lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x")),
+        lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x")),
         runner=workload.run_process,
         long_runner=no_inject,
     )
@@ -724,7 +724,7 @@ def test_a_row_fastloop_refused_to_grade_is_invalid(tmp_path):
         "run",
         "run",
         RUN_ARGS,
-        lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x")),
+        lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x")),
         runner=workload.run_process,
         long_runner=refused,
     )
@@ -817,7 +817,7 @@ def paged_run(tmp_path: Path, cluster: FakePageCluster, ticks_at: list[float]) -
         return ""
 
     exec_out = tmp_path / "exec"
-    env = lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(exec_out), BENCH_RUN="r1")
+    env = lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(exec_out), BENCH_RUN="r1")
     code, record = dispatch(
         "run",
         {**env, "WORKLOAD_ACTION": "run", "WORKLOAD_ARGS": json.dumps(RUN_ARGS)},
@@ -871,7 +871,7 @@ def test_the_run_uses_the_eval_runners_row_flags(tmp_path):
         (env_dir / "results" / run_id).mkdir(parents=True)
         return ""
 
-    env = lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x"))
+    env = lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x"))
     call("run", "run", RUN_ARGS, env, runner=workload.run_process, long_runner=fast, page_cluster=FakePageCluster(True))
     for flag in ("--healthy-baseline", "--inject-before-resume", "--require-fault-tracking", "--require-full-cleanup"):
         assert flag in seen[0]
@@ -982,7 +982,7 @@ def test_run_gives_the_runner_a_row_deadline_from_the_spec_cap(tmp_path):
 
     env = lane_env(
         tmp_path,
-        FUZZOPS_EXEC_OUT=str(tmp_path / "x"),
+        SDOBENCH_EXEC_OUT=str(tmp_path / "x"),
         BENCH_CAP_SECONDS="1800",
         BENCH_READY_TIMEOUT_SECONDS="2400",
     )
@@ -1003,7 +1003,7 @@ def test_run_bounds_the_incident_closure_by_the_spec_cap(tmp_path):
         commands.append(list(argv))
         return fast(argv, env=env, cwd=cwd, tick=tick)
 
-    env = lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x"), BENCH_CAP_SECONDS="1800")
+    env = lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x"), BENCH_CAP_SECONDS="1800")
     code, _ = call("run", "run", RUN_ARGS, env, runner=workload.run_process, long_runner=runner)
     assert code == 0
     argv = commands[0]
@@ -1017,7 +1017,7 @@ def test_a_run_past_its_row_deadline_ends_invalid_with_the_named_wait(tmp_path):
     def stuck(argv, **_):
         raise workload.RowDeadlineError("row deadline 4200s exceeded while waiting for: outcome commit of incident i-7")
 
-    env = lane_env(tmp_path, FUZZOPS_EXEC_OUT=str(tmp_path / "x"), BENCH_CAP_SECONDS="1800")
+    env = lane_env(tmp_path, SDOBENCH_EXEC_OUT=str(tmp_path / "x"), BENCH_CAP_SECONDS="1800")
     code, record = call("run", "run", RUN_ARGS, env, runner=workload.run_process, long_runner=stuck)
     assert code == 1
     assert record["valid"] is False

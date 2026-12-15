@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 from agentshim import PricingTable, TokenUsage, cost_usd, default_pricing, price_for
 
-from benchmarks.fuzzops import sink
+from benchmarks.sdobench import sink
 from libs.agent_cli.claude_usage import ClaudeLedger, epoch, json_records
 
 if TYPE_CHECKING:

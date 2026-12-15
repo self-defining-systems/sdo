@@ -21,7 +21,7 @@ func (c *RenderedChecks) footprint(ctx context.Context, inv Inventory, s Spec) (
 	local := inv.LocalHost()
 	dir := ""
 	if local != "" {
-		dir = inv.FuzzopsPath(s.Fuzzops, local)
+		dir = inv.SDOBenchPath(s.SDOBench, local)
 	}
 	if dir == "" {
 		return nil, nil

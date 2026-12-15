@@ -34,7 +34,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from benchmarks.fuzzops import config as operator_config
+from benchmarks.sdobench import config as operator_config
 from benchmarks.sregym.skilleval.metrics import (
     RunMetrics,
     Usage,

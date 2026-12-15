@@ -156,8 +156,8 @@ func TestEveryWorkloadCallOfARunAndAReleaseSeesTheOperatorFile(t *testing.T) {
 // says the spec has an operator block agrees with the variable that names it.
 func TestRunStepWritesTheOperatorFileBeforeItsFirstWorkloadCall(t *testing.T) {
 	root := t.TempDir()
-	fuzzops := filepath.Join(root, "wl")
-	if err := os.MkdirAll(fuzzops, 0o755); err != nil {
+	sdobench := filepath.Join(root, "wl")
+	if err := os.MkdirAll(sdobench, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	seenFile := filepath.Join(root, "seen")
@@ -166,14 +166,14 @@ echo "$WORKLOAD_VERB/$WORKLOAD_ACTION op=$BENCH_OPERATOR block=$BENCH_OPERATOR_B
 case "$WORKLOAD_VERB" in identity) echo '{"revision":"r","modified":false}';; esac
 exit 0
 `
-	if err := os.WriteFile(filepath.Join(fuzzops, "adapter"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(sdobench, "adapter"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	stepDir := filepath.Join(root, "vc1.steps", "build-1")
 	if err := os.MkdirAll(stepDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s := Step{ID: "build-1", Kind: StepBuild, Lane: "vc1", Host: "h", Fuzzops: fuzzops, Workload: "./adapter", LaneDir: filepath.Join(root, "lane"),
+	s := Step{ID: "build-1", Kind: StepBuild, Lane: "vc1", Host: "h", SDOBench: sdobench, Workload: "./adapter", LaneDir: filepath.Join(root, "lane"),
 		Kubeconfig: filepath.Join(root, "kube"), ClusterUp: "exit 1", Create: true,
 		New: &Prepared{Experiment: "e", Namespace: "ns", AppPack: "pack"}, OperatorFile: operatorSpec()}
 	b, _ := json.Marshal(s)
@@ -230,7 +230,7 @@ if [ "$2" = prepare ]; then echo '{"pack":"pack"}'; fi
 	for _, subject := range []string{"subject-a", "subject-b"} {
 		s := Step{
 			ID: "build-" + subject, Kind: StepBuild, Lane: "c1", Experiment: subject,
-			Fuzzops: root, Workload: "./adapter", LaneDir: filepath.Join(staging, "c1", "lane"),
+			SDOBench: root, Workload: "./adapter", LaneDir: filepath.Join(staging, "c1", "lane"),
 			Cap: 1, ReadyTimeout: 1, Poll: 0.001,
 			New: &Prepared{Experiment: subject, Hooks: subject, HooksPath: root,
 				Command: shellQuote(hook) + " " + subject, AppPack: "pack"},

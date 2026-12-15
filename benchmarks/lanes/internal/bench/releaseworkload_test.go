@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// A step without an experiment (release, recover, unhold) takes the workload and the fuzzops checkout from what the
-// lane was prepared with, never from "any pinned fuzzops on the host". Here another checkout sorts first on the host.
+// A step without an experiment (release, recover, unhold) takes the workload and the sdobench checkout from what the
+// lane was prepared with, never from "any pinned sdobench on the host". Here another checkout sorts first on the host.
 func TestReleaseAndRecoverUseTheWorkloadAndCheckoutOfTheLanesPrepared(t *testing.T) {
 	l := newFlab(t, "h1=c1")
 	l.moreFz = ", 0000000: {h1: /nonexistent/other-checkout}"
@@ -23,14 +23,14 @@ func TestReleaseAndRecoverUseTheWorkloadAndCheckoutOfTheLanesPrepared(t *testing
 	if lane.Prepared == nil {
 		t.Fatalf("lane has no prepared operator: %+v", lane)
 	}
-	want := testdata("fakefuzzops")
+	want := testdata("fakesdobench")
 	for _, kind := range []string{StepRelease, StepRecover, StepUnhold} {
 		lane.Step = nil
 		if !l.m.start(context.Background(), lane, Step{Kind: kind, Prev: lane.Prepared}) {
 			t.Fatalf("%s was refused", kind)
 		}
 		s := l.w.last("c1", kind)
-		if s == nil || s.Fuzzops != want || s.Workload != "./adapter-x" || s.WorkloadRev != "0b528ac" {
+		if s == nil || s.SDOBench != want || s.Workload != "./adapter-x" || s.WorkloadRev != "0b528ac" {
 			t.Errorf("%s started with %+v, want checkout %s, workload ./adapter-x", kind, s, want)
 		}
 	}
@@ -96,7 +96,7 @@ func TestClusterDeleteOfALaneWhoseCheckoutLeftTheInventoryIsStarted(t *testing.T
 	if !l.m.start(context.Background(), lane, Step{Kind: StepRelease, Prev: lane.Prepared, DeleteCluster: true}) {
 		t.Fatalf("the cluster delete was refused: %q", logs.String())
 	}
-	if s := l.w.last("c1", StepRelease); s == nil || s.Fuzzops != "" || !s.DeleteCluster {
+	if s := l.w.last("c1", StepRelease); s == nil || s.SDOBench != "" || !s.DeleteCluster {
 		t.Fatalf("delete started with %+v, want no checkout", s)
 	}
 }

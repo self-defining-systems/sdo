@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from benchmarks.fuzzops.sink import EVIDENCE_CLAIM, SinkError, claim_manifest, volume_node
+from benchmarks.sdobench.sink import EVIDENCE_CLAIM, SinkError, claim_manifest, volume_node
 from benchmarks.sregym.adapter.budgets import WaitKind, wait_for
 
 _DNS_LABEL = re.compile(r"^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$")
@@ -340,7 +340,7 @@ def _claim_node(config: BenchmarkClusterResourcesConfig, kubeconfig: Path) -> st
 
 def evidence_claim_volume() -> str:
     """``SDO_EVIDENCE_VOLUME`` for a lane whose nodes the runner cannot mount: the control namespace's evidence claim,
-    which the runner pulls over the API before it deletes the namespace (fuzzops pull mode)."""
+    which the runner pulls over the API before it deletes the namespace (sdobench pull mode)."""
     return json.dumps({"persistentVolumeClaim": {"claimName": EVIDENCE_CLAIM}}, separators=(",", ":"))
 
 

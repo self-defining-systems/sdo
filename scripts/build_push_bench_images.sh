@@ -4,8 +4,8 @@
 #   scripts/build_push_bench_images.sh <sha> <host>...
 #
 # Produces sdo-controller, sdo-responder and sdo-script-tools tagged fz-<sha8> (the tag
-# benchmarks/fuzzops/hooks.py derives from the revision) from a worktree at <sha>, and
-# leaves them in each host's Docker daemon and in its fuzzops-registry (the registry
+# benchmarks/sdobench/hooks.py derives from the revision) from a worktree at <sha>, and
+# leaves them in each host's Docker daemon and in its sdobench-registry (the registry
 # kind lane nodes pull from).
 #
 # Why this is fast:

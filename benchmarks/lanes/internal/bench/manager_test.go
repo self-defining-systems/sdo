@@ -18,8 +18,8 @@ import (
 	"time"
 )
 
-// The conformance tests run real detached steps (the fuzzops-bench binary)
-// against a fake fuzzops whose faults are marker files, and the shell hook in
+// The conformance tests run real detached steps (the sdobench-bench binary)
+// against a fake sdobench whose faults are marker files, and the shell hook in
 // testdata.
 
 // benchBin and pkgDir are set once by TestMain and only read afterwards.
@@ -40,9 +40,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	benchBin = filepath.Join(dir, "fuzzops-bench")
+	benchBin = filepath.Join(dir, "sdobench-bench")
 	if out, err := exec.Command("go", "build", "-o", benchBin, "../../cmd/lanes").CombinedOutput(); err != nil {
-		panic(fmt.Sprintf("build fuzzops-bench: %v\n%s", err, out))
+		panic(fmt.Sprintf("build sdobench-bench: %v\n%s", err, out))
 	}
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -81,7 +81,7 @@ const (
 
 const labSpec = `name: %s
 app: examples/shop
-fuzzops: 0b528ac
+sdobench: 0b528ac
 operator: %s
 namespace: app1
 faults:
@@ -105,14 +105,14 @@ func newLab(t *testing.T) *lab {
 	for _, d := range []string{string(l.root), l.state, l.hooks, filepath.Join(l.specs, "base")} {
 		must(t, os.MkdirAll(d, 0o755))
 	}
-	fake := testdata("fakefuzzops")
+	fake := testdata("fakesdobench")
 	hook := testdata("hook.sh")
 	adoptClusters(t, filepath.Join(dir, "kube"), "c1")
 	stubPlatformTools(t)
 	inv := `hosts:
   h1: {local: true, isolation: one-way-ok, staging: ` + dir + `/staging, max_builds: 1, max_load5: 100000, kubeconfigs: ` + dir + `/kube, evidence: ` + dir + `/evidence, clusters: [c1]}
 checkouts:
-  fuzzops: {0b528ac: {h1: ` + fake + `}}
+  sdobench: {0b528ac: {h1: ` + fake + `}}
   hooks:
     test: {HEAD: {h1: ` + dir + `}}
 hook_command: {test: "` + hook + `"}
@@ -295,7 +295,7 @@ func (l *lab) until(what string, cond func() bool) {
 	for !cond() {
 		if time.Now().After(deadline) {
 			b, _ := os.ReadFile(l.root.path("bench.log"))
-			l.t.Fatalf("timed out waiting for %s\nbench.log:\n%s\nfuzzops.log:\n%s", what, b, l.read("fuzzops.log"))
+			l.t.Fatalf("timed out waiting for %s\nbench.log:\n%s\nsdobench.log:\n%s", what, b, l.read("sdobench.log"))
 		}
 		must(l.t, l.m.Reconcile(context.Background()))
 		time.Sleep(30 * time.Millisecond)
@@ -347,13 +347,13 @@ func idle(l *lab) func() bool {
 func TestBenchHostEnvReachesTheHooks(t *testing.T) {
 	l := newLab(t)
 	inv, _ := os.ReadFile(l.root.path("hosts.yaml"))
-	must(t, os.WriteFile(l.root.path("hosts.yaml"), []byte(strings.Replace(string(inv), "h1: {local: true,", "h1: {env: {FUZZOPS_REGISTRY_PORT: \"5999\"}, local: true,", 1)), 0o644))
+	must(t, os.WriteFile(l.root.path("hosts.yaml"), []byte(strings.Replace(string(inv), "h1: {local: true,", "h1: {env: {SDOBENCH_REGISTRY_PORT: \"5999\"}, local: true,", 1)), 0o644))
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("run done", func() bool { return l.exp("e1").Count(0).Done == 1 })
 	l.until("lane released", idle(l))
 	b, err := os.ReadFile(filepath.Join(l.hooks, "regport"))
 	if err != nil || strings.TrimSpace(string(b)) != "5999" {
-		t.Fatalf("FUZZOPS_REGISTRY_PORT = %q (%v)", b, err)
+		t.Fatalf("SDOBENCH_REGISTRY_PORT = %q (%v)", b, err)
 	}
 	l.noFault()
 }
@@ -369,7 +369,7 @@ func TestBenchHooksKnowTheHostRegistryScript(t *testing.T) {
 	// The lanes install's script, never the workload checkout's.
 	got := strings.TrimSpace(string(b))
 	if err != nil || !strings.Contains(got, string(filepath.Separator)+platformPrefix) || !strings.HasSuffix(got, filepath.Join("deploy", "registry.sh")) ||
-		strings.HasPrefix(got, testdata("fakefuzzops")) {
+		strings.HasPrefix(got, testdata("fakesdobench")) {
 		t.Fatalf("BENCH_REGISTRY = %q (%v)", b, err)
 	}
 	l.noFault()
@@ -383,13 +383,13 @@ func TestBenchRunsASequenceAndReleasesTheLane(t *testing.T) {
 	l.until("lane released", idle(l))
 	x := l.exp("e1")
 	r2 := x.Runs[RunID("a@x", 1, 2, 1)]
-	if r2.Seed != 2 || r2.OperatorLabel != "exec:test-e1-r2" || r2.InjectAt == nil || r2.SettleEnd == nil || r2.Fuzzops.MeasureVersion != 12 {
+	if r2.Seed != 2 || r2.OperatorLabel != "exec:test-e1-r2" || r2.InjectAt == nil || r2.SettleEnd == nil || r2.SDOBench.MeasureVersion != 12 {
 		t.Fatalf("run 2: %+v", r2)
 	}
 	if b, err := os.ReadFile(filepath.Join(l.root.RunDir("e1", r2.ID), "operator", "collected.txt")); err != nil || !strings.Contains(string(b), r2.ID) {
 		t.Fatalf("collect output: %v %s", err, b)
 	}
-	if n := strings.Count(l.read("fuzzops.log"), "app up"); n != 1 {
+	if n := strings.Count(l.read("sdobench.log"), "app up"); n != 1 {
 		t.Fatalf("%d builds for one sequence", n)
 	}
 	hooks := l.read("hooks.log")
@@ -416,11 +416,11 @@ func TestBenchFailedGateInjectsNothing(t *testing.T) {
 	l.set("busy-at-gate", "alarm: incident open")
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("lane down", func() bool { return l.lane().State == LaneDown })
-	if strings.Contains(l.read("fuzzops.log"), "inject") {
-		t.Fatalf("a fault was injected:\n%s", l.read("fuzzops.log"))
+	if strings.Contains(l.read("sdobench.log"), "inject") {
+		t.Fatalf("a fault was injected:\n%s", l.read("sdobench.log"))
 	}
-	if !strings.Contains(l.lane().Reason, "2 not-ready gates") || strings.Count(l.read("fuzzops.log"), "app up") != 2 {
-		t.Fatalf("lane %+v\n%s", l.lane(), l.read("fuzzops.log"))
+	if !strings.Contains(l.lane().Reason, "2 not-ready gates") || strings.Count(l.read("sdobench.log"), "app up") != 2 {
+		t.Fatalf("lane %+v\n%s", l.lane(), l.read("sdobench.log"))
 	}
 	c := l.exp("e1").Count(0)
 	if c.Queued != 1 || c.Invalid != 0 {
@@ -468,8 +468,8 @@ func TestBenchCapEndsTheSequenceAndRebuilds(t *testing.T) {
 		t.Fatalf("r1 %+v\nr2 %+v", r1, r2)
 	}
 	l.until("lane released", idle(l))
-	if strings.Count(l.read("fuzzops.log"), "inject") != 1 {
-		t.Fatalf("the busy lane ran again:\n%s", l.read("fuzzops.log"))
+	if strings.Count(l.read("sdobench.log"), "inject") != 1 {
+		t.Fatalf("the busy lane ran again:\n%s", l.read("sdobench.log"))
 	}
 }
 
@@ -494,7 +494,7 @@ func TestBenchKilledStepIsRecovered(t *testing.T) {
 	l := newLab(t)
 	l.set("sleep", "30")
 	l.add("e1", l.hooked, "a@x", "[[1]]", 1)
-	l.until("injected", func() bool { return strings.Contains(l.read("fuzzops.log"), "inject") })
+	l.until("injected", func() bool { return strings.Contains(l.read("sdobench.log"), "inject") })
 	step := l.lane().Step.ID
 	out, _ := exec.Command("pgrep", "-f", step).Output()
 	for _, pid := range strings.Fields(string(out)) {
@@ -532,7 +532,7 @@ func TestBenchCancelledBuildLeavesTheLaneToBeRecreated(t *testing.T) {
 	l.set("app-up-sleep", "30")
 	l.addReusing("e1", "keep_lanes: true\n")
 	l.until("app up running", func() bool {
-		return l.lane().State == LaneBuilding && strings.Contains(l.read("fuzzops.log"), "app up")
+		return l.lane().State == LaneBuilding && strings.Contains(l.read("sdobench.log"), "app up")
 	})
 	must(t, RemoveCancel(l.root, "e1"))
 	l.until("lane free", func() bool { lf := l.lane(); return lf.Step == nil && lf.State == LaneFree })
@@ -546,7 +546,7 @@ func TestBenchStuckFaultTakesTheLaneDown(t *testing.T) {
 	l := newLab(t)
 	l.set("sleep", "30")
 	l.add("e1", l.hooked, "a@x", "[[1]]", 1)
-	l.until("injected", func() bool { return strings.Contains(l.read("fuzzops.log"), "inject") })
+	l.until("injected", func() bool { return strings.Contains(l.read("sdobench.log"), "inject") })
 	step := l.lane().Step.ID
 	out, _ := exec.Command("pgrep", "-f", step).Output()
 	for _, pid := range strings.Fields(string(out)) {
@@ -562,11 +562,11 @@ func TestBenchStuckFaultTakesTheLaneDown(t *testing.T) {
 	if !strings.Contains(l.lane().Reason, "fault still active") {
 		t.Fatalf("lane %+v", l.lane())
 	}
-	before := strings.Count(l.read("fuzzops.log"), "app up")
+	before := strings.Count(l.read("sdobench.log"), "app up")
 	for i := 0; i < 5; i++ {
 		must(t, l.m.Reconcile(context.Background()))
 	}
-	if strings.Count(l.read("fuzzops.log"), "app up") != before {
+	if strings.Count(l.read("sdobench.log"), "app up") != before {
 		t.Fatal("a down lane was used")
 	}
 }
@@ -586,7 +586,7 @@ func TestBenchBuiltinAfterHookedTearsTheOperatorDown(t *testing.T) {
 	l.add("e2", "{builtin: noop}", "a@x", "[[1], [2]]", 0)
 	l.until("e2 done", func() bool { return l.exp("e2").Count(0).Done == 2 })
 	hooks := l.read("hooks.log")
-	if !strings.Contains(hooks, "teardown c1 e1") || strings.Count(l.read("fuzzops.log"), "app up") != 3 {
+	if !strings.Contains(hooks, "teardown c1 e1") || strings.Count(l.read("sdobench.log"), "app up") != 3 {
 		t.Fatalf("hooked operator never torn down:\n%s", hooks)
 	}
 	after := hooks[strings.LastIndex(hooks, "collect c1 e1"):]
@@ -606,7 +606,7 @@ func TestBenchBuiltinAfterHookedTearsTheOperatorDown(t *testing.T) {
 	l.noFault()
 }
 
-// A killed step whose fuzzops run lives on: recover waits for that run (it
+// A killed step whose sdobench run lives on: recover waits for that run (it
 // holds the lane and undoes its own fault), then the lane goes on.
 func TestBenchOrphanedRunIsWaitedFor(t *testing.T) {
 	if testing.Short() {
@@ -615,7 +615,7 @@ func TestBenchOrphanedRunIsWaitedFor(t *testing.T) {
 	l := newLab(t)
 	l.set("sleep", "3")
 	l.add("e1", l.hooked, "a@x", "[[1]]", 1)
-	l.until("injected", func() bool { return strings.Contains(l.read("fuzzops.log"), "inject") })
+	l.until("injected", func() bool { return strings.Contains(l.read("sdobench.log"), "inject") })
 	step := l.lane().Step.ID
 	out, _ := exec.Command("pgrep", "-f", step).Output()
 	for _, pid := range strings.Fields(string(out)) {
@@ -635,7 +635,7 @@ func TestBenchOperatorIsRestoredOnlyOnAnAppThatWasClean(t *testing.T) {
 	l := newLab(t)
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("run done", func() bool { return l.exp("e1").Count(0).Done == 1 })
-	log := l.read("fuzzops.log")
+	log := l.read("sdobench.log")
 	without, with := strings.Index(log, "check-without-operator"), strings.Index(log, "check-with-operator")
 	if without < 0 || with < 0 || without > with {
 		t.Fatalf("the journeys must be checked on the bare app first:\n%s", log)
@@ -663,7 +663,7 @@ func TestBenchAppGateToleratesBadSeconds(t *testing.T) {
 	l.set("app-bad-seconds", "1")
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("run done", func() bool { return l.exp("e1").Count(0).Done == 1 })
-	log := l.read("fuzzops.log")
+	log := l.read("sdobench.log")
 	if n := strings.Count(log, "check-without-operator"); n != 1 {
 		t.Fatalf("the bare-app gate took %d tries for an app with one bad second:\n%s", n, log)
 	}
@@ -689,8 +689,8 @@ func TestBenchBuildCheckWaitsForTheOperatorToStart(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(l.hooks, "starting"), []byte("4"), 0o644))
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("run done", func() bool { return l.exp("e1").Count(0).Done == 1 })
-	if strings.Count(l.read("fuzzops.log"), "app up") != 1 {
-		t.Fatalf("rebuilt:\n%s", l.read("fuzzops.log"))
+	if strings.Count(l.read("sdobench.log"), "app up") != 1 {
+		t.Fatalf("rebuilt:\n%s", l.read("sdobench.log"))
 	}
 	l.until("lane idle", idle(l))
 }
@@ -703,8 +703,8 @@ func TestBenchBuildCheckStartsJourneysOnceTheOperatorIsIdle(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(l.hooks, "starting"), []byte("4"), 0o644))
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("run done", func() bool { return l.exp("e1").Count(0).Done == 1 })
-	if n := strings.Count(l.read("fuzzops.log"), "check-with-operator"); n != 1 {
-		t.Fatalf("journeys checks with the operator = %d, want 1:\n%s", n, l.read("fuzzops.log"))
+	if n := strings.Count(l.read("sdobench.log"), "check-with-operator"); n != 1 {
+		t.Fatalf("journeys checks with the operator = %d, want 1:\n%s", n, l.read("sdobench.log"))
 	}
 }
 
@@ -714,7 +714,7 @@ func TestBenchRunGateIsShortRightAfterTheBuildCheckWhenTheSpecAsks(t *testing.T)
 	l := newLab(t)
 	l.addReusing("e1", "gate_after_check: 10ms\n")
 	l.until("run done", func() bool { return l.exp("e1").Count(0).Done == 1 })
-	log := l.read("fuzzops.log")
+	log := l.read("sdobench.log")
 	if !strings.Contains(log, "ready-for 10ms") {
 		t.Fatalf("run gate was not shortened:\n%s", log)
 	}
@@ -742,8 +742,8 @@ func TestBenchClusterScopedResidueRecreatesTheCluster(t *testing.T) {
 	}
 	os.Remove(filepath.Join(l.state, "residue"))
 	l.until("retry built", func() bool { return strings.Contains(l.read("clusters.log"), "down c1\nup c1") })
-	if !strings.Contains(l.read("clusters.log"), "down c1\nup c1") || !strings.Contains(l.read("fuzzops.log"), "app images") {
-		t.Fatalf("clusters:\n%s\nfuzzops:\n%s", l.read("clusters.log"), l.read("fuzzops.log"))
+	if !strings.Contains(l.read("clusters.log"), "down c1\nup c1") || !strings.Contains(l.read("sdobench.log"), "app images") {
+		t.Fatalf("clusters:\n%s\nsdobench:\n%s", l.read("clusters.log"), l.read("sdobench.log"))
 	}
 }
 
@@ -754,8 +754,8 @@ func TestBenchTwoFailedGatesRecreateTheCluster(t *testing.T) {
 	l.set("busy-at-gate", "alarm: incident open")
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("lane down", func() bool { return l.lane().State == LaneDown })
-	if n := strings.Count(l.read("clusters.log"), "up c1"); n != 2 || strings.Count(l.read("fuzzops.log"), "app up") != 4 {
-		t.Fatalf("%d recreations\n%s", n, l.read("fuzzops.log"))
+	if n := strings.Count(l.read("clusters.log"), "up c1"); n != 2 || strings.Count(l.read("sdobench.log"), "app up") != 4 {
+		t.Fatalf("%d recreations\n%s", n, l.read("sdobench.log"))
 	}
 }
 
@@ -827,7 +827,7 @@ func TestBenchLaneNeedsItsEvidenceSink(t *testing.T) {
 	must(t, os.WriteFile(filepath.Join(l.hooks, "fail-transcripts"), []byte("no sink: layout.json missing\n"), 0o644))
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("lane down", func() bool { return l.lane().State == LaneDown })
-	if !strings.Contains(l.lane().Reason, "evidence sink not on the host") || strings.Contains(l.read("fuzzops.log"), "inject") {
+	if !strings.Contains(l.lane().Reason, "evidence sink not on the host") || strings.Contains(l.read("sdobench.log"), "inject") {
 		t.Fatalf("lane %+v", l.lane())
 	}
 }
@@ -906,7 +906,7 @@ func TestBenchBuildCheckToleratesBadSeconds(t *testing.T) {
 	l := newLab(t)
 	l.add("e1", l.hooked, "a@x", "[[1]]", 0)
 	l.until("run done", func() bool { return l.exp("e1").Count(0).Done == 1 })
-	if log := l.read("fuzzops.log"); !strings.Contains(log, fmt.Sprintf("check-max-bad %d\n", DefaultBuildBadSeconds)) {
+	if log := l.read("sdobench.log"); !strings.Contains(log, fmt.Sprintf("check-max-bad %d\n", DefaultBuildBadSeconds)) {
 		t.Fatalf("build check did not pass the default tolerance:\n%s", log)
 	}
 	l.until("lane idle", idle(l))
@@ -935,8 +935,8 @@ func TestBenchSequencesBuildFreshAppsByDefault(t *testing.T) {
 	l.addReusing("e1", "")
 	l.until("both sequences done", func() bool { return l.exp("e1").Count(0).Done == 2 })
 	l.until("lane idle", idle(l))
-	if n := countLines(l.read("fuzzops.log"), "app up"); n != 2 {
-		t.Fatalf("%d app copies for two sequences:\n%s", n, l.read("fuzzops.log"))
+	if n := countLines(l.read("sdobench.log"), "app up"); n != 2 {
+		t.Fatalf("%d app copies for two sequences:\n%s", n, l.read("sdobench.log"))
 	}
 }
 
@@ -947,7 +947,7 @@ func TestBenchReuseAppRewindsTheLaneInPlace(t *testing.T) {
 	l.addReusing("e1", "reuse_app: true\n")
 	l.until("both sequences done", func() bool { return l.exp("e1").Count(0).Done == 2 })
 	l.until("lane idle", idle(l))
-	log, hooks := l.read("fuzzops.log"), l.read("hooks.log")
+	log, hooks := l.read("sdobench.log"), l.read("hooks.log")
 	if n := countLines(log, "app up"); n != 1 {
 		t.Fatalf("%d app copies, want 1:\n%s", n, log)
 	}
@@ -973,9 +973,9 @@ func TestBenchReuseAppAcrossExperiments(t *testing.T) {
 	l.addReusing("e2", "reuse_app: true\n")
 	l.until("e2 done", func() bool { return l.exp("e2").Count(0).Done == 2 })
 	l.until("lane idle", idle(l))
-	if n := countLines(l.read("fuzzops.log"), "app up"); n != 1 {
+	if n := countLines(l.read("sdobench.log"), "app up"); n != 1 {
 		b, _ := os.ReadFile(l.root.path("bench.log"))
-		t.Fatalf("%d app copies for two experiments, want 1:\n%s\n%s", n, l.read("fuzzops.log"), b)
+		t.Fatalf("%d app copies for two experiments, want 1:\n%s\n%s", n, l.read("sdobench.log"), b)
 	}
 }
 
@@ -987,7 +987,7 @@ func TestBenchClaimTakesAHeldLaneBySwap(t *testing.T) {
 	l.until("pool lane held", func() bool { lf := l.lane(); return lf.State == LaneReady && lf.Experiment == "pool" && lf.Step == nil })
 	l.addReusing("e2", "claim: pool\nreuse_app: true\n")
 	l.until("e2 done", func() bool { return l.exp("e2").Count(0).Done == 2 })
-	hooks, log := l.read("hooks.log"), l.read("fuzzops.log")
+	hooks, log := l.read("hooks.log"), l.read("sdobench.log")
 	if n := strings.Count(hooks, "swap c1 e2"); n < 1 {
 		t.Fatalf("no swap for the claimant:\n%s", hooks)
 	}
@@ -1058,7 +1058,7 @@ func TestBenchResetLaneGoesToAWaitingClaimantBeforeThePoolRefills(t *testing.T) 
 				addOne("z2", "claim: a-pool\nreuse_app: true\n")
 			}
 			l.until("z2 done", func() bool { return l.exp("z2").Count(0).Done == 1 })
-			hooks, log := l.read("hooks.log"), l.read("fuzzops.log")
+			hooks, log := l.read("hooks.log"), l.read("sdobench.log")
 			if n := strings.Count(hooks, "swap c1 z2"); n != 1 {
 				t.Fatalf("z2 swapped %d times, want 1:\n%s", n, hooks)
 			}
@@ -1175,7 +1175,7 @@ func TestBenchReuseAppRebuildsACopyThatIsNotClean(t *testing.T) {
 	l.addReusing("e1", "reuse_app: true\n")
 	l.until("both sequences done", func() bool { return l.exp("e1").Count(0).Done == 2 })
 	l.until("lane idle", idle(l))
-	log := l.read("fuzzops.log")
+	log := l.read("sdobench.log")
 	if n := countLines(log, "app up"); n != 2 {
 		t.Fatalf("%d app copies, want 2 (the dirty copy rebuilt):\n%s", n, log)
 	}
@@ -1189,7 +1189,7 @@ func TestBenchReuseAppRebuildsACopyWhoseStoresDiffer(t *testing.T) {
 	l.addReusing("e1", "reuse_app: true\n")
 	l.until("both sequences done", func() bool { return l.exp("e1").Count(0).Done == 2 })
 	l.until("lane idle", idle(l))
-	log := l.read("fuzzops.log")
+	log := l.read("sdobench.log")
 	if n := countLines(log, "app up"); n != 2 {
 		t.Fatalf("%d app copies, want 2 (the corrupted copy rebuilt):\n%s", n, log)
 	}
@@ -1201,8 +1201,8 @@ func TestBenchFreshAppFaultsAreNotReused(t *testing.T) {
 	l.addReusing("e1", "reuse_app: true\nfresh_app_faults: [a@x]\n")
 	l.until("both sequences done", func() bool { return l.exp("e1").Count(0).Done == 2 })
 	l.until("lane idle", idle(l))
-	if n := countLines(l.read("fuzzops.log"), "app up"); n != 2 {
-		t.Fatalf("%d app copies, want 2:\n%s", n, l.read("fuzzops.log"))
+	if n := countLines(l.read("sdobench.log"), "app up"); n != 2 {
+		t.Fatalf("%d app copies, want 2:\n%s", n, l.read("sdobench.log"))
 	}
 }
 
@@ -1225,8 +1225,8 @@ func TestBenchVclusterHostLane(t *testing.T) {
 	if !strings.HasPrefix(l.read("clusters.log"), "up c1") {
 		t.Fatalf("clusters:\n%s", l.read("clusters.log"))
 	}
-	if strings.Contains(l.read("fuzzops.log"), "app images") {
-		t.Fatalf("a vcluster lane has no nodes to load images into:\n%s", l.read("fuzzops.log"))
+	if strings.Contains(l.read("sdobench.log"), "app images") {
+		t.Fatalf("a vcluster lane has no nodes to load images into:\n%s", l.read("sdobench.log"))
 	}
 	l.noFault()
 }
@@ -1246,7 +1246,7 @@ func TestBenchPoolLedgerReplacesTheSwapCheckAndTheLongGate(t *testing.T) {
 		lf := l.lane()
 		return lf.State == LaneReady && lf.Experiment == "pool" && lf.Step == nil && lf.Prepared != nil && !lf.Prepared.Reset
 	})
-	log := l.read("fuzzops.log")
+	log := l.read("sdobench.log")
 	if n := countLines(log, "check-with-operator"); n != 1 {
 		t.Fatalf("%d journeys checks with the operator, want only the pool's build check:\n%s", n, log)
 	}
@@ -1263,7 +1263,7 @@ func TestBenchSmallLedgerKeepsTheFullCheckAndGate(t *testing.T) {
 	l.until("pool lane held", func() bool { lf := l.lane(); return lf.State == LaneReady && lf.Experiment == "pool" && lf.Step == nil })
 	l.addReusing("e2", "claim: pool\nreuse_app: true\n")
 	l.until("e2 done", func() bool { return l.exp("e2").Count(0).Done == 2 })
-	log := l.read("fuzzops.log")
+	log := l.read("sdobench.log")
 	if strings.Contains(log, "ledger-in") {
 		t.Fatalf("a ledger of 10 writes was used:\n%s", log)
 	}
@@ -1286,11 +1286,11 @@ func TestBenchBuildWithAPackThatDoesNotLoadStopsWithItsReason(t *testing.T) {
 	if lf.Recreate {
 		t.Error("a refused build marked the lane for recreation")
 	}
-	if n := countLines(l.read("fuzzops.log"), "pack "); n != DefaultMaxBuildFailures {
+	if n := countLines(l.read("sdobench.log"), "pack "); n != DefaultMaxBuildFailures {
 		t.Errorf("pack load ran %d times, want %d", n, DefaultMaxBuildFailures)
 	}
 	for _, v := range []string{"app up", "recover", "check"} {
-		if n := countLines(l.read("fuzzops.log"), v+" "); n != 0 {
+		if n := countLines(l.read("sdobench.log"), v+" "); n != 0 {
 			t.Errorf("%q ran %d times for a build refused before any work", v, n)
 		}
 	}
@@ -1590,7 +1590,7 @@ func TestBenchBuildFailuresBeforeALaneGoesDownAreTheHosts(t *testing.T) {
 			l.set("bad-pack", "1")
 			l.addReusing("e1", "")
 			l.until("the lane is down", func() bool { return l.lane().State == LaneDown })
-			if got := countLines(l.read("fuzzops.log"), "pack "); got != want {
+			if got := countLines(l.read("sdobench.log"), "pack "); got != want {
 				t.Fatalf("%d builds before the lane went down, want %d (lane %+v)", got, want, l.lane())
 			}
 			if r := l.lane().Reason; !strings.Contains(r, fmt.Sprintf("%d builds failed in a row", want)) {
@@ -1630,10 +1630,10 @@ func TestBenchRemoveKeepsTheLanesOfAKeepLanesExperiment(t *testing.T) {
 			}
 			if !teardown {
 				// The kept copy is reused by the next experiment: no new app copy, no new cluster.
-				ups := strings.Count(l.read("fuzzops.log"), "app up")
+				ups := strings.Count(l.read("sdobench.log"), "app up")
 				l.addReusing("e2", "reuse_app: true\n")
 				l.until("e2 done", func() bool { return l.exp("e2").Count(0).Done == 1 })
-				if n := strings.Count(l.read("fuzzops.log"), "app up"); n != ups || strings.Contains(l.read("clusters.log"), "down c1") {
+				if n := strings.Count(l.read("sdobench.log"), "app up"); n != ups || strings.Contains(l.read("clusters.log"), "down c1") {
 					t.Fatalf("the kept lane was rebuilt (app up %d -> %d)\n%s", ups, n, l.read("clusters.log"))
 				}
 			}
@@ -1733,10 +1733,10 @@ func TestBenchBadInventoryEditKeepsTheLastGoodOne(t *testing.T) {
 // lane before any gets a second; other experiments keep their spec's host order.
 func TestPoolBuildsOneLanePerHostFirst(t *testing.T) {
 	spec := func(name string, hold bool, claim string) *Experiment {
-		s := Spec{Name: name, App: "a", Fuzzops: "0b528ac", Hosts: []string{"h1", "h2", "h3"}, Hold: hold, Claim: claim, Lanes: 4}
+		s := Spec{Name: name, App: "a", SDOBench: "0b528ac", Hosts: []string{"h1", "h2", "h3"}, Hold: hold, Claim: claim, Lanes: 4}
 		return &Experiment{Name: name, Spec: &s, Lock: Lock{Spec: s}}
 	}
-	inv := Inventory{Hosts: map[string]Host{}, Checkouts: Checkouts{Fuzzops: map[string]map[string]string{"0b528ac": {"h1": "/f", "h2": "/f", "h3": "/f"}}}}
+	inv := Inventory{Hosts: map[string]Host{}, Checkouts: Checkouts{SDOBench: map[string]map[string]string{"0b528ac": {"h1": "/f", "h2": "/f", "h3": "/f"}}}}
 	for _, h := range []string{"h1", "h2", "h3"} {
 		inv.Hosts[h] = Host{MaxBuilds: 4, MaxLoad5: 100}
 	}

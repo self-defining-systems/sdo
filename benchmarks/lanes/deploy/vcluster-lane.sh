@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One lane as a virtual cluster (vcluster) on a shared host cluster; the provider `vcluster` of fuzzops-bench.
+# One lane as a virtual cluster (vcluster) on a shared host cluster; the provider `vcluster` of sdobench-bench.
 #
 #   deploy/vcluster-lane.sh up NAME KUBECONFIG [EVIDENCE_DIR]   # create (idempotent: an existing lane gets its kubeconfig rewritten)
 #   deploy/vcluster-lane.sh down NAME [KUBECONFIG]              # delete the virtual cluster and its host namespace
@@ -10,7 +10,7 @@
 #  - the host namespace NAME holds the virtual cluster's control plane (a StatefulSet pinned to a Ready node that is
 #    not under pressure) and every pod of the lane; its API server is a NodePort Service on the shared cluster, and
 #    KUBECONFIG is written from `vcluster connect --print --server https://ENTRY:PORT` with the context named
-#    kind-NAME (fuzzops derives the context from the lane name). ENTRY is $FUZZOPS_ENTRY_HOST.
+#    kind-NAME (sdobench derives the context from the lane name). ENTRY is $SDOBENCH_ENTRY_HOST.
 #  - a ResourceQuota of the lane with room for VCLUSTER_NODEPORTS (default 10) NodePorts and no limits.* keys, and a
 #    LimitRange with defaultRequest only: a default limit OOM-kills or throttles the app (and a quota on limits.*
 #    would reject pods without one).
@@ -24,7 +24,7 @@
 #    that needs no such pod.
 #  - no hostPath: the lane has no node mounts. An operator keeps its evidence on a volume of its own and the
 #    hooks copy it out with `evidence-pull` (BENCH_EVIDENCE_MODE=pull).
-# Settings: VCLUSTER_HOST_KUBECONFIG, FUZZOPS_ENTRY_HOST (required); VCLUSTER_HOST_GROUP (docker), VCLUSTER_NODE (pin the
+# Settings: VCLUSTER_HOST_KUBECONFIG, SDOBENCH_ENTRY_HOST (required); VCLUSTER_HOST_GROUP (docker), VCLUSTER_NODE (pin the
 # control plane), VCLUSTER_AVOID_NODES (space-separated), VCLUSTER_VERSION (0.37.7), VCLUSTER_NODEPORTS (10),
 # VCLUSTER_POD_SECURITY (privileged), VCLUSTER_QUOTA_CPU (14), VCLUSTER_QUOTA_MEMORY (30Gi), VCLUSTER_QUOTA_PODS (120), VCLUSTER_QUOTA_STORAGE (100Gi).
 set -euo pipefail
@@ -83,7 +83,7 @@ controlPlane:
     spec:
       type: NodePort
   proxy:
-    extraSANs: [$FUZZOPS_ENTRY_HOST]
+    extraSANs: [$SDOBENCH_ENTRY_HOST]
 sync:
   fromHost:
     storageClasses:
@@ -130,7 +130,7 @@ connect_server() {
   local port
   port=$(hk -n "$1" get svc "$1" -o jsonpath='{.spec.ports[?(@.name=="https")].nodePort}')
   [ -n "$port" ] || { echo "service $1 in namespace $1 has no https nodePort" >&2; return 1; }
-  echo "https://$FUZZOPS_ENTRY_HOST:$port"
+  echo "https://$SDOBENCH_ENTRY_HOST:$port"
 }
 
 write_kubeconfig() { # NAME OUT
@@ -168,7 +168,7 @@ YAML
 case "${1:-}" in
 up)
   name=${2:?name} kc=${3:?kubeconfig}
-  : "${FUZZOPS_ENTRY_HOST:?FUZZOPS_ENTRY_HOST (a node address of the shared cluster) is not set}"
+  : "${SDOBENCH_ENTRY_HOST:?SDOBENCH_ENTRY_HOST (a node address of the shared cluster) is not set}"
   vc_host_kubeconfig
   if [ -n "${4:-}" ]; then mkdir -p "$4" && chmod 0777 "$4"; fi
   t0=$(date +%s)
@@ -189,7 +189,7 @@ up)
     [ "$i" = 90 ] && { echo "lane $name: API server not ready after 7.5 minutes" >&2; exit 1; }
     sleep 5
   done
-  echo "lane cluster $name up on the shared cluster ($(( $(date +%s) - t0 )) s; entry $FUZZOPS_ENTRY_HOST)"
+  echo "lane cluster $name up on the shared cluster ($(( $(date +%s) - t0 )) s; entry $SDOBENCH_ENTRY_HOST)"
   ;;
 down)
   name=${2:?name}

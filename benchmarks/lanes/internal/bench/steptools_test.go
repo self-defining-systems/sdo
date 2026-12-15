@@ -93,11 +93,11 @@ func TestPlanAddNamesAMissingToolOfTheStepEnvironment(t *testing.T) {
     max_load5: 10
     clusters: [c1]
 checkouts:
-  fuzzops: {abcdef0: {h: /fz}}
+  sdobench: {abcdef0: {h: /fz}}
 `)
 	must(t, err)
 	run := func(ctx context.Context, host, script string) (string, error) { return "missing kind\n", nil }
-	got := inv.ToolProblems(context.Background(), Spec{Fuzzops: "abcdef0", Hosts: []string{"h"}}, run)
+	got := inv.ToolProblems(context.Background(), Spec{SDOBench: "abcdef0", Hosts: []string{"h"}}, run)
 	if len(got) != 1 || got[0] != "host h: kind not found on the step PATH" {
 		t.Fatalf("problems = %q", got)
 	}

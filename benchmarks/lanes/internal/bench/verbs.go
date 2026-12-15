@@ -136,7 +136,7 @@ func hookCheck(ctx context.Context, root Root, inv Inventory, s Spec, lock Lock,
 		return err
 	}
 	h := Hook{Dir: dir, Command: inv.HookCommand[s.Operator.Hooks], Env: append(inv.hostEnv(inv.LocalHost(), s),
-		"BENCH_EXPERIMENT="+s.Name, "FUZZOPS_NAMESPACE="+s.Namespace, "BENCH_OPERATOR="+opPath, "BENCH_OUT="+tmp)}
+		"BENCH_EXPERIMENT="+s.Name, "SDOBENCH_NAMESPACE="+s.Namespace, "BENCH_OPERATOR="+opPath, "BENCH_OUT="+tmp)}
 	if r := h.Run(ctx, "check", nil, log); !r.OK() {
 		return fmt.Errorf("hooks %s: %s", s.Operator.Hooks, r.Why("check"))
 	}
@@ -666,7 +666,7 @@ type Gate struct {
 	Alarm   bool      `json:"alarm"` // the operator raised an alarm (a reason starts "alarm:")
 }
 
-// Results grades an experiment's done runs with the pinned fuzzops (`fuzzops
+// Results grades an experiment's done runs with the pinned sdobench (`sdobench
 // report`, interference fence on, the noop runs of the `with` experiments as
 // baselines) into <exp>/results: runs.jsonl, report.md, grades.json and
 // runs.csv. Runs the host interfered with become invalid "host interference".
@@ -690,9 +690,9 @@ func Results(ctx context.Context, root Root, name string, with []string, log io.
 		}
 		xs = append(xs, bx)
 	}
-	fz := inv.FuzzopsPath(x.Lock.Spec.Fuzzops, inv.LocalHost())
+	fz := inv.SDOBenchPath(x.Lock.Spec.SDOBench, inv.LocalHost())
 	if fz == "" {
-		return fmt.Errorf("the local host has no fuzzops checkout for %s", x.Lock.Spec.Fuzzops)
+		return fmt.Errorf("the local host has no sdobench checkout for %s", x.Lock.Spec.SDOBench)
 	}
 	dir := root.path(name, "results")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -719,7 +719,7 @@ func Results(ctx context.Context, root Root, name string, with []string, log io.
 		return NewWorkload(x.Lock.Spec.Workload, fz).Grade(ctx, dir, inv.Hosts[inv.LocalHost()].EnvFor(x.Lock.Spec.Workload), log)
 	}
 	if err := report(nil); err != nil {
-		return fmt.Errorf("fuzzops report: %w", err)
+		return fmt.Errorf("sdobench report: %w", err)
 	}
 	// Runs of this experiment above the host's fence: invalid, then grade without them.
 	var hits []struct {
@@ -746,7 +746,7 @@ func Results(ctx context.Context, root Root, name string, with []string, log io.
 	}
 	if len(skip) > 0 {
 		if err := report(skip); err != nil {
-			return fmt.Errorf("fuzzops report: %w", err)
+			return fmt.Errorf("sdobench report: %w", err)
 		}
 	}
 	done := 0
@@ -755,7 +755,7 @@ func Results(ctx context.Context, root Root, name string, with []string, log io.
 			done++
 		}
 	}
-	if err := writeJSON(filepath.Join(dir, ResultsMetaFile), ResultsMeta{At: time.Now().UTC(), Fuzzops: x.Lock.Spec.Fuzzops,
+	if err := writeJSON(filepath.Join(dir, ResultsMetaFile), ResultsMeta{At: time.Now().UTC(), SDOBench: x.Lock.Spec.SDOBench,
 		With: append([]string{}, with...), DoneRuns: done}); err != nil {
 		return err
 	}
@@ -765,12 +765,12 @@ func Results(ctx context.Context, root Root, name string, with []string, log io.
 // ResultsMetaFile is <exp>/results/meta.json: how the results were graded.
 const ResultsMetaFile = "meta.json"
 
-// ResultsMeta says when `results` graded an experiment, with which fuzzops,
+// ResultsMeta says when `results` graded an experiment, with which sdobench,
 // against which baseline experiments (--with) and how many done runs it saw:
 // a reader tells stale grades (a run done since) and names the references.
 type ResultsMeta struct {
 	At       time.Time `json:"at"`
-	Fuzzops  string    `json:"fuzzops"`
+	SDOBench string    `json:"sdobench"`
 	With     []string  `json:"with"`
 	DoneRuns int       `json:"done_runs"`
 }
@@ -780,7 +780,7 @@ func sameTime(s string, t time.Time) bool {
 	return err == nil && p.Equal(t)
 }
 
-// recordFault is the fault name fuzzops records for a run.
+// recordFault is the fault name sdobench records for a run.
 func recordFault(rf RunFile) string {
 	if rf.Fault == Healthy {
 		return "none"
@@ -797,7 +797,7 @@ func sortedRuns(x *Experiment) []RunFile {
 	return out
 }
 
-// readRecord reads a run's fuzzops record with its lane set to host/cluster,
+// readRecord reads a run's sdobench record with its lane set to host/cluster,
 // which the interference fence groups by.
 func readRecord(root Root, exp string, rf RunFile) (map[string]any, error) {
 	var rec map[string]any
@@ -816,8 +816,8 @@ func Compatible(x, b *Experiment) error {
 	switch {
 	case string(ra) != string(rc):
 		return fmt.Errorf("baseline %s: its run block %s differs from %s", b.Name, rc, ra)
-	case !strings.HasPrefix(a.Fuzzops, c.Fuzzops) && !strings.HasPrefix(c.Fuzzops, a.Fuzzops):
-		return fmt.Errorf("baseline %s: fuzzops %s, not %s", b.Name, c.Fuzzops, a.Fuzzops)
+	case !strings.HasPrefix(a.SDOBench, c.SDOBench) && !strings.HasPrefix(c.SDOBench, a.SDOBench):
+		return fmt.Errorf("baseline %s: sdobench %s, not %s", b.Name, c.SDOBench, a.SDOBench)
 	case a.App != c.App:
 		return fmt.Errorf("baseline %s: app %s, not %s", b.Name, c.App, a.App)
 	}
@@ -825,7 +825,7 @@ func Compatible(x, b *Experiment) error {
 	for _, e := range []*Experiment{x, b} {
 		for _, rf := range e.Runs {
 			if rf.Status == StatusDone {
-				mv[rf.Fuzzops.MeasureVersion] = true
+				mv[rf.SDOBench.MeasureVersion] = true
 			}
 		}
 	}
@@ -835,7 +835,7 @@ func Compatible(x, b *Experiment) error {
 	return nil
 }
 
-// writeTables writes runs.csv and report.md's bench summary above fuzzops' report.
+// writeTables writes runs.csv and report.md's bench summary above sdobench's report.
 func writeTables(root Root, x *Experiment, dir string) error {
 	var cells []struct {
 		Fault, Operator, Grade string
@@ -915,7 +915,7 @@ func writeTables(root Root, x *Experiment, dir string) error {
 	if x.Lock.Spec.Operator.Hooks != "" {
 		fmt.Fprintf(&b, "Transcripts (from the operator's sink on the host, `operator/transcripts.json`): %d done runs with an incident lacking its transcript, %d without a transcripts report (columns incidents, rollouts, transcripts_missing in runs.csv).\n\n", runsMissing, noReport)
 	}
-	b.WriteString("Only done runs are graded below (fuzzops report; per-run table in runs.csv).\n\n")
+	b.WriteString("Only done runs are graded below (sdobench report; per-run table in runs.csv).\n\n")
 	rep, _ := os.ReadFile(filepath.Join(dir, "report.md"))
 	if i := strings.Index(string(rep), "\n"); strings.HasPrefix(string(rep), "# ") && i > 0 {
 		rep = rep[i+1:]
@@ -970,7 +970,7 @@ func claimWait(root Root, x *Experiment, lanes []LaneFile) string {
 	case !pool.Measured().Hold:
 		return fmt.Sprintf("waits for pool %s, which is not a hold experiment", name)
 	case !sameOperatorProfile(pool, x):
-		return fmt.Sprintf("waits for pool %s, whose operator profile differs (app, namespace, fuzzops, hooks, baseline or settings): it can never be claimed", name)
+		return fmt.Sprintf("waits for pool %s, whose operator profile differs (app, namespace, sdobench, hooks, baseline or settings): it can never be claimed", name)
 	case pool.Paused:
 		return fmt.Sprintf("waits for pool %s, which is paused", name)
 	}

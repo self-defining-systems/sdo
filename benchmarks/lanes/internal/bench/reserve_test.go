@@ -256,7 +256,7 @@ func TestReservedHostStepsRunInTheLaneCgroup(t *testing.T) {
 	m.lanes = map[string]*LaneFile{"c1": {Lane: "c1", Host: "h1", State: LaneFree}}
 	m.exps = map[string]*Experiment{}
 	for _, kind := range []string{StepBuild, StepRun, StepRelease, StepUnhold, StepRecover} {
-		if !m.start(context.Background(), m.lanes["c1"], Step{Kind: kind, Fuzzops: "/fz"}) {
+		if !m.start(context.Background(), m.lanes["c1"], Step{Kind: kind, SDOBench: "/fz"}) {
 			t.Fatal(kind)
 		}
 	}
@@ -374,7 +374,7 @@ for a in "$@"; do f="$a"; done; cp "$f" "$FAKE/script.sh"
 `), 0o755))
 	t.Setenv("FAKE", dir)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("FUZZOPS_BENCH_SSH", filepath.Join(dir, "ssh"))
+	t.Setenv("SDOBENCH_BENCH_SSH", filepath.Join(dir, "ssh"))
 	old := HelperSourceDir
 	HelperSourceDir = t.TempDir()
 	t.Cleanup(func() { HelperSourceDir = old })

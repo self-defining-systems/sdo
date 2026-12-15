@@ -30,9 +30,9 @@ from typing import IO, Any
 from benchmarks.commit_series.scenario import Bounds, SeriesOps, run_commit
 from benchmarks.common.replay.replay import ReplayError, ReplayRecord, replay, run_git
 from benchmarks.common.replay.series import Series
-from benchmarks.fuzzops import capture
-from benchmarks.fuzzops import workload as fuzzops_workload
-from benchmarks.fuzzops.hooks import SETTLE_WORK_ONLY_RECORD, verify_start
+from benchmarks.sdobench import capture
+from benchmarks.sdobench import workload as sdobench_workload
+from benchmarks.sdobench.hooks import SETTLE_WORK_ONLY_RECORD, verify_start
 from benchmarks.sregym.fastloop.toy_live import (
     STATE_CONFIGMAP,
     ClusterReadTimeout,
@@ -307,13 +307,13 @@ def retarget(builtin: list[str], file_flag: str, file: Path, id_flag: str, insta
 def inject_fault(builtin: list[str], entry: Entry, fault: str, env: dict[str, str]) -> dict[str, Any]:
     """Run the wrapped workload's ``run`` for ``fault`` (its own instances file); returns its record.
 
-    The wrapped workload is fuzzops' python workload (``benchmarks.fuzzops.workload``), which adds a lane provider's
-    environment to the bare fuzzops binary in ``builtin``; the fault goes through it like any other call."""
+    The wrapped workload is sdobench's python workload (``benchmarks.sdobench.workload``), which adds a lane provider's
+    environment to the bare sdobench binary in ``builtin``; the fault goes through it like any other call."""
     if entry.fault_instances is None:
         raise AdapterError(f"the series injects fault {fault!r} but the instances file has no fault_instances")
     command = retarget(builtin, "--instance-file", entry.fault_instances, "--instance", fault)
     done = subprocess.run(
-        [sys.executable, "-m", "benchmarks.fuzzops.workload", "run"],
+        [sys.executable, "-m", "benchmarks.sdobench.workload", "run"],
         env={**env, "WORKLOAD_BUILTIN": json.dumps(command)},
         capture_output=True,
         text=True,
@@ -455,12 +455,12 @@ def invalid(stdout: IO[str], entry: Entry, index: int, reason: str, *, harness_f
 
 
 def delegate(verb: str, env: dict[str, str]) -> int:
-    """The call is not a series run: the wrapped workload (fuzzops' python workload, then the fuzzops binary named by
+    """The call is not a series run: the wrapped workload (sdobench's python workload, then the sdobench binary named by
     ``WORKLOAD_BUILTIN``) answers it unchanged."""
     if not env.get("WORKLOAD_BUILTIN"):
         print(json.dumps({"unsupported": True}))
         return 64
-    return fuzzops_workload.main([verb], env)
+    return sdobench_workload.main([verb], env)
 
 
 def main(argv: list[str], env: dict[str, str] | None = None, stdout: IO[str] | None = None) -> int:
@@ -500,7 +500,7 @@ def fault_check(env: dict[str, str], entry: Entry, flags: dict[str, str], out: I
     if not env.get("WORKLOAD_BUILTIN"):
         return delegate("run", env)
     command = retarget(json.loads(env["WORKLOAD_BUILTIN"]), "--file", entry.fault_instances, "--id", fault)
-    return fuzzops_workload.main(["run"], {**env, "WORKLOAD_BUILTIN": json.dumps(command)})
+    return sdobench_workload.main(["run"], {**env, "WORKLOAD_BUILTIN": json.dumps(command)})
 
 
 def grade(env: dict[str, str], stdout: IO[str]) -> int:

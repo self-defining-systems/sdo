@@ -98,7 +98,7 @@ func TestSSHFetchLeavesNFSLeftoversAndKeepsLookAlikes(t *testing.T) {
 	dir := t.TempDir()
 	fakeSSH := filepath.Join(dir, "ssh")
 	must(t, os.WriteFile(fakeSSH, []byte("#!/bin/sh\nshift\nexec sh -c \"$*\"\n"), 0o755))
-	t.Setenv("FUZZOPS_BENCH_SSH", fakeSSH)
+	t.Setenv("SDOBENCH_BENCH_SSH", fakeSSH)
 	staging := filepath.Join(dir, "staging")
 	remote := filepath.Join(staging, "c1", "step1")
 	must(t, os.MkdirAll(filepath.Dir(remote), 0o755))

@@ -95,7 +95,7 @@ def test_the_series_has_one_commit_per_release_after_the_base_and_replays_in_ord
 
 
 def test_a_release_carries_the_migration_job_its_upgrade_needs_and_the_base_does_not() -> None:
-    """The fuzzops pack's baseline holds no Jobs (its up script ran the base's migrations), but a release's pods wait
+    """The sdobench pack's baseline holds no Jobs (its up script ran the base's migrations), but a release's pods wait
     in their init container for the new schema: without the (non-hook) migration Job the deploy never rolls out."""
     rendered = (
         "kind: Service\nmetadata:\n  name: a\n  namespace: fg1\n---\n"

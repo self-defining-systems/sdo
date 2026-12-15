@@ -1,4 +1,4 @@
-"""The dev-mounted source tree of a fuzzops lane: what is projected, and what a swap may change."""
+"""The dev-mounted source tree of an sdobench lane: what is projected, and what a swap may change."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def repo(tmp_path: Path) -> Path:
         "benchmarks/__init__.py",
         "benchmarks/sregym/__init__.py",
         "benchmarks/sregym/fastloop/f.py",
-        "benchmarks/fuzzops/hooks.py",
+        "benchmarks/sdobench/hooks.py",
         "tests/t.py",
     ):
         path = root / rel
@@ -53,7 +53,7 @@ def test_sync_projects_the_pod_sources_and_the_binary(repo: Path, tmp_path: Path
     assert (dest / "benchmarks/sregym/fastloop/f.py").is_file()
     assert (dest / ".fastloop/sdo-operator").read_text() == "bin"
     assert not (dest / "tests").exists()
-    assert not (dest / "benchmarks/fuzzops").exists()
+    assert not (dest / "benchmarks/sdobench").exists()
 
 
 def test_sync_removes_what_the_new_tree_dropped(repo: Path, tmp_path: Path) -> None:

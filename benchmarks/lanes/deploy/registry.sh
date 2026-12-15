@@ -8,17 +8,17 @@
 #
 # Nodes find an image under its usual name: their containerd asks the registry first for every
 # upstream (a `_default` mirror), with the image's path minus its registry host, then the upstream.
-# Settings: FUZZOPS_REGISTRY_NAME (default fuzzops-registry), FUZZOPS_REGISTRY_PORT (5001).
-# On a host whose lanes are virtual clusters on a shared cluster (FUZZOPS_LANE_PROVIDER=vcluster) the registry is
+# Settings: SDOBENCH_REGISTRY_NAME (default sdobench-registry), SDOBENCH_REGISTRY_PORT (5001).
+# On a host whose lanes are virtual clusters on a shared cluster (SDOBENCH_LANE_PROVIDER=vcluster) the registry is
 # the shared cluster's (shared-registry.sh): the same localhost:PORT name works on every node of it, but nothing
 # mirrors upstream names, so a lane's pod must name its image by `ref`.
 set -euo pipefail
-REG_NAME=${FUZZOPS_REGISTRY_NAME:-fuzzops-registry}
-REG_PORT=${FUZZOPS_REGISTRY_PORT:-5001}
+REG_NAME=${SDOBENCH_REGISTRY_NAME:-sdobench-registry}
+REG_PORT=${SDOBENCH_REGISTRY_PORT:-5001}
 SHARED=0
-if [ "${FUZZOPS_LANE_PROVIDER:-}" = vcluster ]; then
+if [ "${SDOBENCH_LANE_PROVIDER:-}" = vcluster ]; then
   SHARED=1
-  REG_PORT=${FUZZOPS_SHARED_REGISTRY_PORT:-30500}
+  REG_PORT=${SDOBENCH_SHARED_REGISTRY_PORT:-30500}
 fi
 
 up() {

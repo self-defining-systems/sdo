@@ -35,7 +35,7 @@
 #  - on any failure after the cluster was created the half-built cluster is deleted, so nothing bills.
 #  - one availability zone (EKS_AZ, default <region>a); local-path (node-local, WaitForFirstConsumer) as the
 #    default StorageClass, gp3 (EBS CSI) available; the node-port range open to EKS_NODEPORT_CIDR (default this machine's address); the address
-#    of a node in KUBECONFIG.entry (the app's NodePort entry; steps see it as FUZZOPS_ENTRY_HOST).
+#    of a node in KUBECONFIG.entry (the app's NodePort entry; steps see it as SDOBENCH_ENTRY_HOST).
 # Settings: EKS_REGION (required), EKS_INSTANCE_TYPE (m6i.xlarge), EKS_NODES (2), EKS_NODE_MAX (EKS_NODES+1), EKS_ACCOUNT
 # (checked against the credentials), EKS_SHARED_STACK (sdo-lanes-shared), EKS_STATE_DIR (where host-setup records the ids),
 # EKS_VERSION (1.34), EKS_NAME_PREFIX (sdo-lane-), EKS_TAG_PROJECT (sdo-lanes), EKS_MIRROR_PREFIX (sdo-mirror),

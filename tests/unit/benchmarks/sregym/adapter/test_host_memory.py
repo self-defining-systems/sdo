@@ -154,7 +154,7 @@ def test_running_lane_caps_sums_node_caps_of_our_prefix_only() -> None:
             "c5-evl-hotel10 /c5-evl-hotel10-worker 17179869184",
             "irdet-ob /irdet-ob-worker 0",
             "c5-evl-hotel40 /c5-evl-hotel40-worker 0",
-            " /fuzzops-registry 0",
+            " /sdobench-registry 0",
         ]
     )
     seen: list[list[str]] = []

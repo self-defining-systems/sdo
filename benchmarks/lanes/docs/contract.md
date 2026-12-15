@@ -14,8 +14,8 @@ Both roles: **environment in, last stdout line JSON out.**
 
 - The call is `sh -c "<command> <verb>"` in the pinned checkout of the adapter, on the lane's host.
 - Everything else is read from the environment. Every call gets the lane variables (`BENCH_LANE`, `BENCH_HOST`,
-  `BENCH_EXPERIMENT`, `KUBECONFIG`, `FUZZOPS_NAMESPACE`, `BENCH_PACK`, `BENCH_LANE_DIR`, `BENCH_OUT`, the evidence
-  variables and the host's own `env`; the `FUZZOPS_*` names are kept for compatibility). A workload call adds
+  `BENCH_EXPERIMENT`, `KUBECONFIG`, `SDOBENCH_NAMESPACE`, `BENCH_PACK`, `BENCH_LANE_DIR`, `BENCH_OUT`, the evidence
+  variables and the host's own `env`; the `SDOBENCH_*` names are kept for compatibility). A workload call adds
   `WORKLOAD_VERB`, `WORKLOAD_ACTION` and `WORKLOAD_ARGS` (a JSON array of the operation's options).
 - `BENCH_OPERATOR` names the operator file (the spec's operator block: `hooks`, `revision`, `baseline`, `seed`, `settings`)
   for the operator each call acts on, with \`BENCH_OPERATOR_BLOCK=1\` when the file is set. Lanes writes the incoming
@@ -46,7 +46,7 @@ paths, tuning knobs) go in the host's `workload_env` instead:
 ```yaml
 hosts:
   spokane1:
-    env: {FUZZOPS_REGISTRY_PORT: "5002"}          # every step on the host
+    env: {SDOBENCH_REGISTRY_PORT: "5002"}          # every step on the host
     workload_env:
       "benchmarks/sregym/lanes/run.sh workload": {SREGYM_LANES_PACKS: "sgl1=apps/a sgl2=apps/b"}   # only steps of this workload
 ```
@@ -70,8 +70,8 @@ later reuse of the app copy rebuilds it) and `app-reset recover` (nothing to und
 
 ## Subject verbs
 
-Run by `<hook_command> <verb>` of `hosts.yaml` for the spec's `operator.hooks`. The first ten are the fuzzops hook
-contract, unchanged (semantics in fuzzops `docs/bench.md`, "Hook contract").
+Run by `<hook_command> <verb>` of `hosts.yaml` for the spec's `operator.hooks`. The first ten are the SDOBench hook
+contract, unchanged (semantics in SDOBench `docs/bench.md`, "Hook contract").
 
 | verb | status |
 |---|---|
@@ -129,25 +129,25 @@ the interval. Its last stdout line is `{"complete": bool, "gaps": ["..."], "summ
   `run <id>: checks incomplete` to `bench.log`. A check never changes the run's status or grade.
 - `hold: true` also holds the lane as incomplete evidence does (`held` until the manifest problems clear), so what is
   missing can still be read from the cluster; without it the lane goes on.
-- The command is the spec's own, so a check can come from a newer checkout than the subject's pinned one (the FuzzOps
-  timing check: `cd <checkout> && uv run -q python -m benchmarks.fuzzops.timing_check --lanes`).
+- The command is the spec's own, so a check can come from a newer checkout than the subject's pinned one (the SDOBench
+  timing check: `cd <checkout> && uv run -q python -m benchmarks.sdobench.timing_check --lanes`).
 
 ## Workload verbs
 
-| verb | operations (`WORKLOAD_ACTION`) | built-in `fuzzops` workload runs |
+| verb | operations (`WORKLOAD_ACTION`) | built-in `sdobench` workload runs |
 |---|---|---|
-| `identity` | none | `bin/fuzzops version` (JSON: `workload` id when it says one, `revision`, `modified`); the pin check at `add` / `plan add` (on each usable host, through the workload's own identity command) and every step fail if it is not the pinned revision or was built from a modified checkout. The revision is stored in lane and step files as `workload_rev` (files written before read `fuzzops_rev`, and the old key is still written for a rollback) |
+| `identity` | none | `bin/sdobench version` (JSON: `workload` id when it says one, `revision`, `modified`); the pin check at `add` / `plan add` (on each usable host, through the workload's own identity command) and every step fail if it is not the pinned revision or was built from a modified checkout. The revision is stored in lane and step files as `workload_rev` (files written before read `fuzzops_rev`, and the old key is still written for a rollback) |
 | `app-up` | `check-pack`, `up`, `down`, `images` | `pack load`, `app up`, `app down`, `app images` |
 | `app-snapshot` | `write`, `verify` | `app fingerprint --out F`, `app fingerprint --against F` |
 | `app-reset` | `recover`, `owned` | `recover` (undo a fault a dead run left; exit 2 busy, 3 invalid input); `owned` is unsupported. `owned` answers `{"objects":["kind/name",...]}` (names as `kubectl get -o name` prints them): the cluster-scoped objects the workload's own row start removes and its row recreates, for example an operator it installs at every row. A run step's residue check (cluster-scoped objects beyond the build's baseline: a fault's webhook or ClusterRole makes the cluster be made anew) excuses exactly those and nothing else; it asks only when it found something, so a lane with no residue pays no call. Unsupported: nothing is excused. An answer that cannot be read leaves the residue `unchecked`, which counts as residue |
 | `gate` | `check` | `check` (journeys clean for a span) |
 | `run` | `run`, `active`, `undo` (answer `{"active": bool}`: whether the fault is still active) | `run` (record JSON on stdout), `active-instance`, `undo-instance` (their `active=<bool>` text is turned into the answer) |
 | `grade` | `report` | `report DIR` (`DIR/runs.jsonl` in, `report.md`, `grades.json` out) |
-| `footprint` | none | the lane size the workload wants for its app (`BENCH_PACK` is the app), answered `{"cpus":8,"memory":"30Gi"}`. Lanes asks at `add` / `plan add` for a spec that sets no `lane`, on the manager's host, and records the answer in the experiment's lock (`lane`). Unsupported: the platform default (5 cores, 12Gi). The built-in fuzzops workload carries its own sizes (a GitLab pack gets 8 cores and 30Gi); lanes reads no app name. A lock written before keeps its size: a spec with no recorded `lane` still resolves to the same value |
+| `footprint` | none | the lane size the workload wants for its app (`BENCH_PACK` is the app), answered `{"cpus":8,"memory":"30Gi"}`. Lanes asks at `add` / `plan add` for a spec that sets no `lane`, on the manager's host, and records the answer in the experiment's lock (`lane`). Unsupported: the platform default (5 cores, 12Gi). The built-in SDOBench workload carries its own sizes (a GitLab pack gets 8 cores and 30Gi); lanes reads no app name. A lock written before keeps its size: a spec with no recorded `lane` still resolves to the same value |
 
-The built-in workload is the default (`workload` unset or `fuzzops` in the spec): it runs `bin/fuzzops` with the
+The built-in workload is the default (`workload` unset or `sdobench` in the spec): it runs `bin/sdobench` with the
 same command lines, environment, process-group and SIGTERM handling as before the contract existed, so existing
-specs behave identically (`TestFuzzopsWorkloadKeepsEveryCommandLine` and the fake-fuzzops end-to-end tests). Any
+specs behave identically (`TestSDOBenchWorkloadKeepsEveryCommandLine` and the fake-sdobench end-to-end tests). Any
 other `workload` value is a command run as an adapter executable; `grade` receives `WORKLOAD_RESULTS=DIR`. A
 workload's `run` result is its last stdout line.
 
@@ -170,7 +170,7 @@ identity change with the plan engine.
 ## Status
 
 Implemented here: the calling convention, unsupported handling, the whole workload seam (every former
-`bin/fuzzops` call is a verb call), subject `preflight` with fallback, time limits for all subject verbs.
+`bin/sdobench` call is a verb call), subject `preflight` with fallback, time limits for all subject verbs.
 Stubbed (unsupported everywhere, not called): `footprint`, `export-artifact`, `verify-artifact`, `reseed`,
 `verify-start`.
 
@@ -218,7 +218,7 @@ clusters exist behave as before.
   ledger, isolation and starvation.
 - It owns dispatch: plans to steps, placement, retries and parking, artifact edges as opaque data, alarms and
   result-row collection.
-- It does not know what a run does or how it is graded (the workload adapter: fuzzops, SREGym), or what the subject is
+- It does not know what a run does or how it is graded (the workload adapter: SDOBench, SREGym), or what the subject is
   (the subject adapter: SDO). Whatever it needs to know about either, it asks through a verb; a spec's
   `operator.settings` is opaque to it.
 

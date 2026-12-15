@@ -43,8 +43,8 @@ func TestVclusterHostDefaultsItsClusterCommandsAndEnv(t *testing.T) {
 		t.Fatalf("cluster commands %q %q", h.ClusterUp, h.ClusterDown)
 	}
 	env := strings.Join(h.EnvList(), " ")
-	for _, want := range []string{"FUZZOPS_LANE_PROVIDER=vcluster", "BENCH_LANE_PROVIDER=vcluster", "BENCH_EVIDENCE_MODE=pull",
-		"FUZZOPS_ENTRY_HOST=192.168.1.108", "VCLUSTER_HOST_KUBECONFIG=/etc/shared/kubeconfig.yaml"} {
+	for _, want := range []string{"SDOBENCH_LANE_PROVIDER=vcluster", "BENCH_LANE_PROVIDER=vcluster", "BENCH_EVIDENCE_MODE=pull",
+		"SDOBENCH_ENTRY_HOST=192.168.1.108", "VCLUSTER_HOST_KUBECONFIG=/etc/shared/kubeconfig.yaml"} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env %q lacks %s", env, want)
 		}

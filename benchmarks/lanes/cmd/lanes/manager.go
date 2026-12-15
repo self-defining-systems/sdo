@@ -38,7 +38,7 @@ func passedEnv(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
-		if k == "PATH" || k == "SSH_AUTH_SOCK" || k == "KUBECONFIG" || strings.HasPrefix(k, "FUZZOPS_") || strings.HasPrefix(k, "LANES_") {
+		if k == "PATH" || k == "SSH_AUTH_SOCK" || k == "KUBECONFIG" || strings.HasPrefix(k, "SDOBENCH_") || strings.HasPrefix(k, "LANES_") {
 			out = append(out, "--setenv="+kv)
 		}
 	}
@@ -58,7 +58,7 @@ func managerCommand(args []string, environ []string, exe string, out, errw io.Wr
 	}
 	fs := flag.NewFlagSet("manager", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	root := fs.String("root", getenv("FUZZOPS_BENCH_ROOT"), "")
+	root := fs.String("root", getenv("SDOBENCH_BENCH_ROOT"), "")
 	noFollow := fs.Bool("no-follow", false, "")
 	lines := fs.Int("n", 50, "")
 	pos, err := parseInterleaved(fs, args)
@@ -70,7 +70,7 @@ func managerCommand(args []string, environ []string, exe string, out, errw io.Wr
 		return 2
 	}
 	if *root == "" {
-		fmt.Fprintln(errw, "--root (or $FUZZOPS_BENCH_ROOT) is required")
+		fmt.Fprintln(errw, "--root (or $SDOBENCH_BENCH_ROOT) is required")
 		return 2
 	}
 	abs, err := filepath.Abs(*root)

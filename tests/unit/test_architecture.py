@@ -225,7 +225,7 @@ def test_lanes_platform_knows_nothing_of_the_commit_replayer() -> None:
 
 
 def test_commit_replayer_is_standalone() -> None:
-    """benchmarks/common/replay imports the standard library and itself only: no lanes, SREGym, fuzzops or SDO."""
+    """benchmarks/common/replay imports the standard library and itself only: no lanes, SREGym, sdobench or SDO."""
     root = _REPO_ROOT / "benchmarks" / "common" / "replay"
     assert (root / "replay.py").is_file(), "the replayer lives in benchmarks/common/replay, not under a benchmark"
     stdlib = sys.stdlib_module_names

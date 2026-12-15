@@ -42,7 +42,7 @@ for img in "$@"; do
   [ -z "$need" ] && continue
   docker image inspect "$img" >/dev/null 2>&1 || docker pull -q "$img" >/dev/null
   id=$(docker image inspect -f '{{.Id}}' "$img")
-  local_tag="fuzzops-preload/${id#sha256:}"
+  local_tag="sdobench-preload/${id#sha256:}"
   local_tag="${local_tag:0:60}:img"
   docker tag "$id" "$local_tag"
   for n in $need; do

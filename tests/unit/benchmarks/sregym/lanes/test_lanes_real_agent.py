@@ -147,7 +147,7 @@ def run_with(tmp_path: Path, settings: dict | None = None, **extra_env: str):
     fast, seen = fast_run(tmp_path, env_dir, repo)
     env = lane_env(
         tmp_path,
-        FUZZOPS_EXEC_OUT=str(tmp_path / "exec"),
+        SDOBENCH_EXEC_OUT=str(tmp_path / "exec"),
         BENCH_OPERATOR=str(operator_file(tmp_path, settings)),
         **extra_env,
     )
@@ -634,7 +634,7 @@ def test_a_run_records_the_page_instant_and_exports_the_memory_after_the_closing
     exec_out = tmp_path / "exec"
     env = lane_env(
         tmp_path,
-        FUZZOPS_EXEC_OUT=str(exec_out),
+        SDOBENCH_EXEC_OUT=str(exec_out),
         BENCH_OPERATOR=str(operator_file(tmp_path, real_settings(tmp_path))),
     )
     code, record = call(

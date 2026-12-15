@@ -9,12 +9,12 @@
 # pod that names its image `localhost:30500/<path>` pulls it on any node, and `docker push localhost:30500/<path>`
 # works from a host of the cluster. There is no transparent mirror (that needs /etc/rancher/k3s/registries.yaml on
 # every node, i.e. root): images of lanes are named with deploy/registry.sh ref.
-# Settings: VCLUSTER_HOST_KUBECONFIG (required), FUZZOPS_SHARED_REGISTRY_PORT (30500), FUZZOPS_SHARED_REGISTRY_SIZE (60Gi).
+# Settings: VCLUSTER_HOST_KUBECONFIG (required), SDOBENCH_SHARED_REGISTRY_PORT (30500), SDOBENCH_SHARED_REGISTRY_SIZE (60Gi).
 set -euo pipefail
 cd "$(dirname "$0")"
 . ./vcluster-lib.sh
-PORT=${FUZZOPS_SHARED_REGISTRY_PORT:-30500}
-SIZE=${FUZZOPS_SHARED_REGISTRY_SIZE:-60Gi}
+PORT=${SDOBENCH_SHARED_REGISTRY_PORT:-30500}
+SIZE=${SDOBENCH_SHARED_REGISTRY_SIZE:-60Gi}
 NS=sdo-shared-infra
 
 case "${1:-}" in

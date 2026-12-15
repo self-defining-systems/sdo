@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func TestRunPhaseReadsFuzzopsRunOutput(t *testing.T) {
+func TestRunPhaseReadsSDOBenchRunOutput(t *testing.T) {
 	for line, want := range map[string]string{
 		"19:54:17 [fg1] ready gate: journeys clean for 2m0s (at most 20m0s)": PhaseGate,
 		"19:55:37 [fg1] ready gate: journeys: 1 bad seconds":                 PhaseGate,
@@ -19,7 +19,7 @@ func TestRunPhaseReadsFuzzopsRunOutput(t *testing.T) {
 		"20:06:16 [fg1] undo gitaly-repository-lost@dependency:sts/x:8075":   PhaseUndo,
 		"20:00:44 [fg1] operator noop until 20:06:13 at the latest":          "",
 		"20:11:06 [fg1] done: window 330s bad=110s(+0)":                      "",
-		"04:11:09 fuzzops recover --namespace fg1":                           "",
+		"04:11:09 sdobench recover --namespace fg1":                          "",
 	} {
 		if got := runPhase(line); got != want {
 			t.Errorf("%q: %q, want %q", line, got, want)

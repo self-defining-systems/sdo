@@ -1,4 +1,4 @@
-"""The narrow interface a lane provider offers its workload adapters (SREGym fastloop, fuzzops-bench).
+"""The narrow interface a lane provider offers its workload adapters (SREGym fastloop, sdobench-bench).
 
 A provider owns the cluster side of a lane: attach to (or create) the cluster, give out the kubeconfig, fence a
 kubeconfig to that cluster, make images pullable by nodes, write node files, and release the lane. Everything a

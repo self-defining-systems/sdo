@@ -7,7 +7,7 @@
 #
 # EVIDENCE_DIR (a host directory) is mounted on every node at /bench-evidence, where an operator's
 # evidence sink writes, so its evidence is on the host while it runs and outlives the cluster.
-# For fuzzops-bench hosts.yaml:  cluster_up: "deploy/kind-lane.sh up {cluster} {kubeconfig} {evidence}"
+# For sdobench-bench hosts.yaml:  cluster_up: "deploy/kind-lane.sh up {cluster} {kubeconfig} {evidence}"
 #                                cluster_down: "deploy/kind-lane.sh down {cluster}"
 # Settings: KIND_WORKERS (default 2), KIND_NODE_IMAGE (default: kind's own), and those of registry.sh.
 # Before it does anything else for a new cluster it checks, with a throwaway container of the node image (KIND_NODE_IMAGE, else kind's
@@ -20,15 +20,15 @@
 # that node-preload.sh builds once per host, base image and image list. KIND_NODE_PRELOAD_BUILD=off: use only a
 # template that exists. No template, or a failed build or clone: today's path, the workers pull. What was used is
 # recorded in KUBECONFIG.node-image (JSON). `down` removes the lane's directories.
-# FUZZOPS_LANE_CPUSET / FUZZOPS_LANE_MEMORY / FUZZOPS_LANE_SLICE (the bench sets them from hosts.yaml `lanes:` and the
+# SDOBENCH_LANE_CPUSET / SDOBENCH_LANE_MEMORY / SDOBENCH_LANE_SLICE (the bench sets them from hosts.yaml `lanes:` and the
 # spec's `lane:`): the nodes are created under that parent cgroup, on those cores, within that memory
 # (lane-docker-shim/docker, lane-limits.sh), and an existing cluster gets the same limits by docker update.
 set -euo pipefail
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
-# a relative KIND_NODE_PRELOAD is a pack directory under the fuzzops root, whatever the caller's cwd (this script runs from deploy/)
+# a relative KIND_NODE_PRELOAD is a pack directory under the sdobench root, whatever the caller's cwd (this script runs from deploy/)
 case "${KIND_NODE_PRELOAD:-}" in ""|/*) ;; *) KIND_NODE_PRELOAD="$ROOT_DIR/$KIND_NODE_PRELOAD" ;; esac
 cd "$(dirname "$0")"
-REG_NAME=${FUZZOPS_REGISTRY_NAME:-fuzzops-registry}
+REG_NAME=${SDOBENCH_REGISTRY_NAME:-sdobench-registry}
 # preload_dirs: print "KEY DIR..." (one containerd directory per worker) of KIND_NODE_PRELOAD for lane $1, building
 # the template when allowed; fail (so that the lane is made without) on anything missing; status 2 (an unusable root) stops the lane up.
 preload_dirs() {
@@ -40,7 +40,7 @@ preload_dirs() {
   ./node-preload.sh check "$base" >&2 || return 2
   # shellcheck disable=SC2086
   key=$(./node-preload.sh key "$base" $imgs) || { echo "preload: no key: no preload" >&2; return 1; }
-  if ! [ -d "${FUZZOPS_PRELOAD_ROOT:-${FUZZOPS_CACHE:-$HOME/.cache/fuzzops}/node-preload}/templates/$key/containerd" ]; then
+  if ! [ -d "${SDOBENCH_PRELOAD_ROOT:-${SDOBENCH_CACHE:-$HOME/.cache/sdobench}/node-preload}/templates/$key/containerd" ]; then
     [ "${KIND_NODE_PRELOAD_BUILD:-on}" = off ] && { echo "preload: template $key absent, build off: no preload" >&2; return 1; }
     echo "preload: building template $key" >&2
     # shellcheck disable=SC2086
@@ -158,22 +158,22 @@ up)
       done
     } > "$cfg"
     mkdir -p "$(dirname "$kc")"
-    if [ -n "${FUZZOPS_LANE_CPUSET:-}${FUZZOPS_LANE_MEMORY:-}" ]; then
-      export FUZZOPS_LANE_WORKERS=$workers FUZZOPS_LANE_CONTROL_PLANES=1
+    if [ -n "${SDOBENCH_LANE_CPUSET:-}${SDOBENCH_LANE_MEMORY:-}" ]; then
+      export SDOBENCH_LANE_WORKERS=$workers SDOBENCH_LANE_CONTROL_PLANES=1
       # the shim is first in PATH for this command only, and finds the real docker now
-      FUZZOPS_REAL_DOCKER=$(command -v docker) PATH="$PWD/lane-docker-shim:$PATH" \
+      SDOBENCH_REAL_DOCKER=$(command -v docker) PATH="$PWD/lane-docker-shim:$PATH" \
         kind create cluster --name "$name" ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config "$cfg" --kubeconfig "$kc.tmp.$$" --wait 5m
     else
       kind create cluster --name "$name" ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config "$cfg" --kubeconfig "$kc.tmp.$$" --wait 5m
     fi
     rm -f "$cfg"
-    if [ -n "${FUZZOPS_LANE_SLICE:-}" ]; then
+    if [ -n "${SDOBENCH_LANE_SLICE:-}" ]; then
       # kind passes the node's `docker run` through the shim; if a kind version words its arguments differently the shim
       # passes them untouched and the lane would run outside the slice (and outside the host reservation): fail, loudly
       for n in $(kind get nodes --name "$name"); do
         parent=$(docker inspect -f '{{.HostConfig.CgroupParent}}' "$n")
-        [ "$parent" = "$FUZZOPS_LANE_SLICE" ] || {
-          echo "kind-lane: node $n is under cgroup parent '$parent', not '$FUZZOPS_LANE_SLICE': this kind ($(kind version 2>/dev/null)) was not passed through lane-docker-shim (tested with kind v0.31); deleting the lane" >&2
+        [ "$parent" = "$SDOBENCH_LANE_SLICE" ] || {
+          echo "kind-lane: node $n is under cgroup parent '$parent', not '$SDOBENCH_LANE_SLICE': this kind ($(kind version 2>/dev/null)) was not passed through lane-docker-shim (tested with kind v0.31); deleting the lane" >&2
           kind delete cluster --name "$name" >&2 || true
           exit 1
         }
@@ -190,14 +190,14 @@ up)
     [ -e "$kc.node-image" ] || record_images "$name" "$kc.node-image" ""
   fi
   adopt_evidence "$name" "$ev"
-  ./lane-limits.sh apply "$name"   # no-op without FUZZOPS_LANE_*; sets an adopted cluster's nodes to the lane's share
-  if [ -n "${FUZZOPS_LANE_MEMORY:-}" ]; then
+  ./lane-limits.sh apply "$name"   # no-op without SDOBENCH_LANE_*; sets an adopted cluster's nodes to the lane's share
+  if [ -n "${SDOBENCH_LANE_MEMORY:-}" ]; then
     # the limit is read back from docker, never assumed: a node with no memory limit can take the whole host
     for n in $(kind get nodes --name "$name"); do
       case $n in *external-load-balancer*) continue ;; esac
       mem=$(docker inspect -f '{{.HostConfig.Memory}}' "$n" 2>/dev/null || true)
       [ "${mem:-0}" -gt 0 ] 2>/dev/null || {
-        echo "kind-lane: node $n has no memory limit (HostConfig.Memory '${mem:-}'), the lane's memory is $FUZZOPS_LANE_MEMORY: deleting the lane" >&2
+        echo "kind-lane: node $n has no memory limit (HostConfig.Memory '${mem:-}'), the lane's memory is $SDOBENCH_LANE_MEMORY: deleting the lane" >&2
         kind delete cluster --name "$name" >&2 || true
         exit 1
       }
@@ -216,7 +216,7 @@ kind: ConfigMap
 metadata: {name: local-registry-hosting, namespace: kube-public}
 data:
   localRegistryHosting.v1: |
-    host: "localhost:${FUZZOPS_REGISTRY_PORT:-5001}"
+    host: "localhost:${SDOBENCH_REGISTRY_PORT:-5001}"
 YAML
   echo "lane cluster $name up (images through $REG_NAME)"
   ;;

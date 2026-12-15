@@ -25,8 +25,8 @@ type Host struct {
 	Local   bool   `json:"local,omitempty"`
 	SSH     string `json:"ssh,omitempty"`
 	SSHJump string `json:"ssh_jump,omitempty"` // ssh -J: the host is reached through this jump host
-	// Env is added to the environment of every step on the host: its cluster commands, fuzzops calls and hooks
-	// (e.g. FUZZOPS_REGISTRY_PORT when the default registry port is taken).
+	// Env is added to the environment of every step on the host: its cluster commands, sdobench calls and hooks
+	// (e.g. SDOBENCH_REGISTRY_PORT when the default registry port is taken).
 	Env map[string]string `json:"env,omitempty"`
 	// WorkloadEnv is added, over Env, to the steps of one workload only (the key is the spec's workload name, or
 	// DefaultWorkloadID ("default") for a spec that names none): a workload's own settings do not belong in the host's env, which every workload
@@ -60,7 +60,7 @@ type Host struct {
 	// "vcluster" (one virtual cluster per lane on a shared host cluster; see docs/bench.md "Lane providers").
 	Provider string `json:"provider,omitempty"`
 	// EntryHost (provider vcluster) is the address of a node of the shared cluster: the app's NodePorts are
-	// reached there (FUZZOPS_ENTRY_HOST).
+	// reached there (SDOBENCH_ENTRY_HOST).
 	EntryHost string `json:"entry_host,omitempty"`
 	// HostKubeconfig (provider vcluster) is the shared cluster's admin kubeconfig, an absolute path on the host
 	// (VCLUSTER_HOST_KUBECONFIG). A file only a group can read is read through `sg <group>`
@@ -149,10 +149,10 @@ func (h Host) EnvList() []string {
 		}
 	}
 	if h.IsVcluster() {
-		all["FUZZOPS_LANE_PROVIDER"] = ProviderVcluster
+		all["SDOBENCH_LANE_PROVIDER"] = ProviderVcluster
 		all["BENCH_LANE_PROVIDER"] = ProviderVcluster
 		all["BENCH_EVIDENCE_MODE"] = "pull"
-		all["FUZZOPS_ENTRY_HOST"] = h.EntryHost
+		all["SDOBENCH_ENTRY_HOST"] = h.EntryHost
 		all["VCLUSTER_HOST_KUBECONFIG"] = h.HostKubeconfig
 	}
 	for k, v := range h.Env {
@@ -228,8 +228,8 @@ func (h Host) ClusterCommand(tmpl, cluster string) string {
 
 // Checkouts maps a pinned revision to its path on each host.
 type Checkouts struct {
-	Fuzzops map[string]map[string]string            `json:"fuzzops"`
-	Hooks   map[string]map[string]map[string]string `json:"hooks"`
+	SDOBench map[string]map[string]string            `json:"sdobench"`
+	Hooks    map[string]map[string]map[string]string `json:"hooks"`
 }
 
 // Lane is one cluster on one host.
@@ -425,9 +425,9 @@ func (inv Inventory) Lanes() []Lane {
 	return out
 }
 
-// FuzzopsPath is the pinned fuzzops checkout for rev on host ("" when the host has none).
-func (inv Inventory) FuzzopsPath(rev, host string) string {
-	return lookupRev(inv.Checkouts.Fuzzops, rev)[host]
+// SDOBenchPath is the pinned sdobench checkout for rev on host ("" when the host has none).
+func (inv Inventory) SDOBenchPath(rev, host string) string {
+	return lookupRev(inv.Checkouts.SDOBench, rev)[host]
 }
 
 // HooksPath is the pinned checkout of hooks name at rev on host ("" when none).
@@ -450,14 +450,14 @@ func lookupRev(m map[string]map[string]string, rev string) map[string]string {
 // it is only not usable for this pin, so it is never a host alarm.
 func (inv Inventory) UnusableReasons(s Spec) []string {
 	var out []string
-	pin := s.WorkloadName() + "@" + s.Fuzzops
+	pin := s.WorkloadName() + "@" + s.SDOBench
 	for _, h := range s.Hosts {
 		if _, known := inv.Hosts[h]; !known {
 			out = append(out, h+": not in hosts.yaml")
 			continue
 		}
 		switch {
-		case inv.FuzzopsPath(s.Fuzzops, h) == "":
+		case inv.SDOBenchPath(s.SDOBench, h) == "":
 			out = append(out, h+": not usable for "+pin+": no checkout")
 		case s.Operator.Hooks != "" && inv.HooksPath(s.Operator.Hooks, s.Operator.Revision, h) == "":
 			out = append(out, h+": not usable for hooks "+s.Operator.Hooks+"@"+s.Operator.Revision+": no checkout")
@@ -470,7 +470,7 @@ func (inv Inventory) UnusableReasons(s Spec) []string {
 func (inv Inventory) UsableHosts(s Spec) []string {
 	var out []string
 	for _, h := range s.Hosts {
-		if _, ok := inv.Hosts[h]; !ok || inv.FuzzopsPath(s.Fuzzops, h) == "" {
+		if _, ok := inv.Hosts[h]; !ok || inv.SDOBenchPath(s.SDOBench, h) == "" {
 			continue
 		}
 		if s.Operator.Hooks != "" && inv.HooksPath(s.Operator.Hooks, s.Operator.Revision, h) == "" {

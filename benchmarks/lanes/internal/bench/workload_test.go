@@ -14,9 +14,9 @@ import (
 	"testing"
 )
 
-// The built-in fuzzops workload runs the command lines the bench has always run: every call site's old bin/fuzzops
+// The built-in sdobench workload runs the command lines the bench has always run: every call site's old bin/sdobench
 // argv is what the verb, action and options map to.
-func TestFuzzopsWorkloadKeepsEveryCommandLine(t *testing.T) {
+func TestSDOBenchWorkloadKeepsEveryCommandLine(t *testing.T) {
 	for _, tc := range []struct {
 		call WorkloadCall
 		want []string
@@ -35,13 +35,13 @@ func TestFuzzopsWorkloadKeepsEveryCommandLine(t *testing.T) {
 		{WorkloadCall{Verb: VerbRun, Action: "undo", Args: []string{"--id", "x"}}, []string{"undo-instance", "--id", "x"}},
 		{WorkloadCall{Verb: VerbGrade, Action: "report", Args: []string{"d"}}, []string{"report", "d"}},
 	} {
-		got, err := fuzzopsArgv(tc.call)
+		got, err := sdobenchArgv(tc.call)
 		if err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s/%s: %v %v, want %v", tc.call.Verb, tc.call.Action, got, err, tc.want)
 		}
 	}
 	for _, c := range []WorkloadCall{{Verb: VerbFootprint}, {Verb: "no-such-verb"}} {
-		if _, err := fuzzopsArgv(c); !errors.Is(err, ErrUnsupported) {
+		if _, err := sdobenchArgv(c); !errors.Is(err, ErrUnsupported) {
 			t.Errorf("%s: %v, want unsupported", c.Verb, err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestExecWorkloadIsToldTheBuiltinCommandLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct{ Builtin []string }
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got.Builtin) != 4 || !strings.HasSuffix(got.Builtin[0], "/bin/fuzzops") || strings.Join(got.Builtin[1:], " ") != "run --seed 3" {
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got.Builtin) != 4 || !strings.HasSuffix(got.Builtin[0], "/bin/sdobench") || strings.Join(got.Builtin[1:], " ") != "run --seed 3" {
 		t.Fatalf("builtin %v (%v)", got.Builtin, err)
 	}
 	out.Reset()

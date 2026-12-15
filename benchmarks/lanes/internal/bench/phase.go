@@ -52,7 +52,7 @@ func (r *stepRunner) phase(name, detail string) {
 	_ = writeJSON(filepath.Join(r.dir, phaseFile), Phase{Name: name, Since: time.Now().UTC(), Detail: detail})
 }
 
-// runPhase classifies one line of `fuzzops run` output ("[ns] inject ...");
+// runPhase classifies one line of `sdobench run` output ("[ns] inject ...");
 // "" for a line that starts no phase.
 func runPhase(line string) string {
 	_, rest, ok := strings.Cut(line, "] ")
@@ -70,7 +70,7 @@ func runPhase(line string) string {
 	return ""
 }
 
-// phaseWriter watches `fuzzops run` output for the lines that start a phase.
+// phaseWriter watches `sdobench run` output for the lines that start a phase.
 type phaseWriter struct {
 	r    *stepRunner
 	part []byte

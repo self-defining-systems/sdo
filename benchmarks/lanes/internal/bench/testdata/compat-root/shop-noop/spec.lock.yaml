@@ -2,7 +2,7 @@
   "spec": {
     "name": "shop-noop",
     "app": "examples/shop",
-    "fuzzops": "0b528ac",
+    "sdobench": "0b528ac",
     "operator": {"builtin": "noop"},
     "namespace": "shop",
     "faults": {"instances": "instances.json", "ids": ["a@x", "b@y"]},

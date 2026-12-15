@@ -26,10 +26,10 @@ func capture(t *testing.T, f func()) (out, errs string) {
 	return string(bo), string(be)
 }
 
-// Every verb takes --root, before or after its other arguments, like the fuzzops-bench verbs did; the host verb used
+// Every verb takes --root, before or after its other arguments, like the sdobench-bench verbs did; the host verb used
 // to read the root before parsing its flags, so `lanes host status --root R` failed with "open hosts.yaml".
 func TestHostVerbTakesRootFlag(t *testing.T) {
-	t.Setenv("FUZZOPS_BENCH_ROOT", "")
+	t.Setenv("SDOBENCH_BENCH_ROOT", "")
 	root := t.TempDir()
 	hosts := "hosts:\n  h1:\n    local: true\n    staging: /tmp/lanes-test-staging\n    kubeconfigs: /tmp/lanes-test-kube\n    max_builds: 1\n    max_load5: 10\n    clusters: []\n"
 	if err := os.WriteFile(filepath.Join(root, "hosts.yaml"), []byte(hosts), 0o644); err != nil {
@@ -50,7 +50,7 @@ func TestHostVerbTakesRootFlag(t *testing.T) {
 // `--dry-run` belongs to `plan add`; every flag belongs to some verbs only; `lanes add FILE --dry-run` used to ignore the flag and store the experiment (three
 // pool experiments of 18 lanes were added that way and billed a vcluster host for 35 minutes).
 func TestAVerbRefusesAFlagOfAnotherVerbInsteadOfIgnoringIt(t *testing.T) {
-	t.Setenv("FUZZOPS_BENCH_ROOT", "")
+	t.Setenv("SDOBENCH_BENCH_ROOT", "")
 	root := t.TempDir()
 	spec := filepath.Join(root, "spec.json")
 	if err := os.WriteFile(spec, []byte("{}"), 0o644); err != nil {

@@ -178,9 +178,9 @@ func TestFootprintVerbSizesTheLanesOfAnAdapterWorkload(t *testing.T) {
 	f := newFixture(t)
 	inv, err := LoadInventory(string(f.root))
 	must(t, err)
-	adapter := filepath.Join(f.fuzzops, "adapter.sh")
+	adapter := filepath.Join(f.sdobench, "adapter.sh")
 	must(t, os.WriteFile(adapter, []byte("#!/bin/sh\ncase $WORKLOAD_VERB in footprint) echo '{\"cpus\":3,\"memory\":\"7Gi\"}' ;; *) exit 64 ;; esac\n"), 0o755))
-	s := Spec{Name: "e", App: "examples/shop", Fuzzops: "0b528ac", Hosts: []string{"h1"}, Workload: "./adapter.sh"}
+	s := Spec{Name: "e", App: "examples/shop", SDOBench: "0b528ac", Hosts: []string{"h1"}, Workload: "./adapter.sh"}
 	got, err := NewRenderedChecks(nil).footprint(context.Background(), inv, s)
 	must(t, err)
 	if got == nil || got.CPUs != 3 || got.Memory != "7Gi" {

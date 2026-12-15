@@ -59,7 +59,7 @@ func TestCrashLoopingLaneGetsNoNewSteps(t *testing.T) {
 	reads := 0
 	root := Root(t.TempDir())
 	inv := "hosts:\n  h1: {local: true, staging: /tmp/s, max_builds: 1, max_load5: 100, kubeconfigs: /tmp/k, evidence: /tmp/e, clusters: [c1]}\n" +
-		"checkouts:\n  fuzzops: {abc: {h1: /tmp/fz}}\n"
+		"checkouts:\n  sdobench: {abc: {h1: /tmp/fz}}\n"
 	if err := os.WriteFile(filepath.Join(string(root), "hosts.yaml"), []byte(inv), 0o644); err != nil {
 		t.Fatal(err)
 	}

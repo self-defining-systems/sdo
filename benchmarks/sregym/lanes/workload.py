@@ -25,7 +25,7 @@ Verbs:
                   which must descend from its baseline), else its baseline, else the lane's onboarding commit.
                   The record (last line) has
                   ``operator``, ``valid``, ``lifecycle.inject_at`` and the SREGym summary; the accepted memory after the
-                  run is exported to ``$FUZZOPS_EXEC_OUT/memory`` (``memory.bundle`` and ``memory.json``).
+                  run is exported to ``$SDOBENCH_EXEC_OUT/memory`` (``memory.bundle`` and ``memory.json``).
                   ``active``/``undo``: the last run's verdict: clear only when it never injected, or with no
                   recovery error fastloop verified the full cleanup or the oracle saw the fault mitigated; in flight,
                   killed or unknown is active.
@@ -505,7 +505,7 @@ def _fingerprint(ctx: Context, namespace: str) -> list[str]:
 def app_snapshot(ctx: Context) -> tuple[int, dict[str, Any]]:
     if ctx.action not in ("write", "verify"):
         return UNSUPPORTED, {"unsupported": True}
-    namespace = ctx.args.get("namespace") or ctx.need("FUZZOPS_NAMESPACE")
+    namespace = ctx.args.get("namespace") or ctx.need("SDOBENCH_NAMESPACE")
     rows = _fingerprint(ctx, namespace)
     if ctx.action == "write":
         out = Path(ctx.args["out"])
@@ -536,7 +536,7 @@ def operator_owned_objects(ctx: Context, namespace: str) -> list[str]:
 
 def app_reset(ctx: Context) -> tuple[int, dict[str, Any]]:
     if ctx.action == "owned":
-        namespace = ctx.args.get("namespace") or ctx.need("FUZZOPS_NAMESPACE")
+        namespace = ctx.args.get("namespace") or ctx.need("SDOBENCH_NAMESPACE")
         return 0, {"objects": operator_owned_objects(ctx, namespace)}
     if ctx.action != "recover":
         return UNSUPPORTED, {"unsupported": True}
@@ -547,7 +547,7 @@ def app_reset(ctx: Context) -> tuple[int, dict[str, Any]]:
 def gate(ctx: Context) -> tuple[int, dict[str, Any]]:
     if ctx.action != "check":
         return UNSUPPORTED, {"unsupported": True}
-    namespace = ctx.args.get("namespace") or ctx.need("FUZZOPS_NAMESPACE")
+    namespace = ctx.args.get("namespace") or ctx.need("SDOBENCH_NAMESPACE")
     pods = json.loads(ctx.kubectl("-n", namespace, "get", "pods", "-o", "json")).get("items", [])
     not_ready = []
     for pod in pods:
@@ -1003,7 +1003,7 @@ def run(ctx: Context) -> tuple[int, dict[str, Any]]:
         if baseline_dir is not None and not _is_ancestor(ctx, workspace, planned, seed.commit):
             raise AdapterError(f"memory seed {seed.commit} was not learned on the baseline {planned}")
         planned = seed.commit
-    exec_out = Path(ctx.env.get("FUZZOPS_EXEC_OUT") or env_dir / "exec")
+    exec_out = Path(ctx.env.get("SDOBENCH_EXEC_OUT") or env_dir / "exec")
     exec_out.mkdir(parents=True, exist_ok=True)
     run_id = re.sub(
         r"[^A-Za-z0-9_.-]",

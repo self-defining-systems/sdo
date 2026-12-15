@@ -13,7 +13,7 @@ import (
 func appManager(t *testing.T) (*Manager, Spec) {
 	t.Helper()
 	m := eksManager(t)
-	s := Spec{Name: "x", Fuzzops: "abc", Hosts: []string{"e"}, App: "apps/hotel", Namespace: "hotel"}
+	s := Spec{Name: "x", SDOBench: "abc", Hosts: []string{"e"}, App: "apps/hotel", Namespace: "hotel"}
 	s.Faults.IDs = []string{"a@x"}
 	s.Sequences = [][]int{{1}}
 	held := func(app, ns string) *Prepared {

@@ -56,7 +56,7 @@ class Lane:
         self.rows += 1
         env = lane_env(
             self.tmp_path,
-            FUZZOPS_EXEC_OUT=str(self.tmp_path / f"exec{self.rows}"),
+            SDOBENCH_EXEC_OUT=str(self.tmp_path / f"exec{self.rows}"),
             BENCH_RUN=f"r{self.rows}",
             **env_extra,
         )

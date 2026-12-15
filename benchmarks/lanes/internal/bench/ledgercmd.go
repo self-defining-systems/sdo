@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// LedgerCommand is `fuzzops-bench ledger [--state DIR] show | prune | adopt LANE CPUS MEMORY`, run on the host: what the
+// LedgerCommand is `sdobench-bench ledger [--state DIR] show | prune | adopt LANE CPUS MEMORY`, run on the host: what the
 // lane ledger holds, dropping the lanes whose cluster is gone (the allocator does that itself when it is asked for
 // cores; this is for looking and for forcing it), and registering a lane that exists without having been allocated
 // (built before lane limits) so that new lanes do not take its cores.
@@ -94,7 +94,7 @@ func LedgerCommand(args []string, out, errw io.Writer) int {
 		}
 		fmt.Fprintf(out, "lane %s holds cpus %s, memory %s\n", pos[1], FormatCPUList(cpus), pos[3])
 	default:
-		fmt.Fprintln(errw, "usage: fuzzops-bench ledger [--state DIR] show | prune | reconcile LANE... | adopt LANE CPUS MEMORY")
+		fmt.Fprintln(errw, "usage: sdobench-bench ledger [--state DIR] show | prune | reconcile LANE... | adopt LANE CPUS MEMORY")
 		return 2
 	}
 	return 0

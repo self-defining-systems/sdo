@@ -7,7 +7,7 @@ import (
 
 const retryPlan = `
 plan: tp
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}
 arms: [{name: p1, spec: tpl-plain.yaml}, {name: cold, spec: tpl-plain.yaml}]
 items: [a, b]
 parallel: 8

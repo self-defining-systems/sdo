@@ -153,7 +153,7 @@ func TestNodePressureRaisesOneAlarmPerOnset(t *testing.T) {
 func eksManager(t *testing.T) *Manager {
 	t.Helper()
 	root := Root(t.TempDir())
-	must(t, os.WriteFile(root.path("hosts.yaml"), []byte(eksHost+"checkouts:\n  fuzzops: {abc: {e: /fz}}\n"), 0o644))
+	must(t, os.WriteFile(root.path("hosts.yaml"), []byte(eksHost+"checkouts:\n  sdobench: {abc: {e: /fz}}\n"), 0o644))
 	now := time.Date(2026, 11, 20, 8, 0, 0, 0, time.UTC)
 	m := &Manager{Root: root, Now: func() time.Time { return now }}
 	must(t, m.loadInventory())

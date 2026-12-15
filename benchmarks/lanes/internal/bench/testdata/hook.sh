@@ -10,7 +10,7 @@ case $verb in
   check-input) env | grep -E "^(BENCH_INPUT_|HOST_MARK=)" > "$st/check-input.env" 2>/dev/null; [ -f "$st/check-input" ] && cat "$st/check-input" || exit 64 ;;
   preflight) [ -f "$st/preflight" ] && cat "$st/preflight" || exit 64 ;;
   check) grep -q '"baseline"' "$BENCH_OPERATOR" || { echo "no baseline"; exit 1; } ;;
-  prepare) [ -d "$st" ] && echo "$BENCH_REGISTRY" > "$st/registry"; [ -d "$st" ] && touch "$st/prepared"; [ -d "$st" ] && echo "$FUZZOPS_REGISTRY_PORT" > "$st/regport"; [ -d "$st" ] && echo "$BENCH_LANE_PROVIDER $FUZZOPS_LANE_PROVIDER $BENCH_EVIDENCE_MODE $FUZZOPS_ENTRY_HOST $VCLUSTER_HOST_KUBECONFIG" > "$st/provider"; echo "preparing"; echo "{\"pack\": \"$BENCH_PACK\", \"operator_version\": \"test\", \"memory\": \"m1\"}" ;;
+  prepare) [ -d "$st" ] && echo "$BENCH_REGISTRY" > "$st/registry"; [ -d "$st" ] && touch "$st/prepared"; [ -d "$st" ] && echo "$SDOBENCH_REGISTRY_PORT" > "$st/regport"; [ -d "$st" ] && echo "$BENCH_LANE_PROVIDER $SDOBENCH_LANE_PROVIDER $BENCH_EVIDENCE_MODE $SDOBENCH_ENTRY_HOST $VCLUSTER_HOST_KUBECONFIG" > "$st/provider"; echo "preparing"; echo "{\"pack\": \"$BENCH_PACK\", \"operator_version\": \"test\", \"memory\": \"m1\"}" ;;
   swap) [ -f "$st/prepared" ] || { echo "no prepared operator"; exit 1; }; echo "{\"pack\": \"$BENCH_PACK\", \"operator_version\": \"swapped\", \"memory\": \"m1\"}" ;;
   snapshot) [ -f "$st/prepared" ] || { echo "no prepared operator"; exit 1; }
     # snapshot-kept: the copy is whole and kept, only the operator was not idle afterwards (the hook says so and fails);

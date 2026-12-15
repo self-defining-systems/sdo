@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from benchmarks.fuzzops.cellevidence import trial_problems
+from benchmarks.sdobench.cellevidence import trial_problems
 from benchmarks.sregym.adapter import WaitKind, wait_for
 from benchmarks.sregym.fastloop.claudecode_accounting import CellAccounting, account_cell
 from benchmarks.sregym.fastloop.loop import AgentOutcome, InjectionWindow

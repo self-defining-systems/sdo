@@ -11,7 +11,7 @@ import (
 )
 
 func TestWithDefaultsKindClusterFromEnvironment(t *testing.T) {
-	t.Setenv("FUZZOPS_KIND_CLUSTER", "other")
+	t.Setenv("SDOBENCH_KIND_CLUSTER", "other")
 	e := Env{}.WithDefaults()
 	if e.KindCluster != "other" || e.KubeContext != "kind-other" {
 		t.Fatalf("got cluster %q context %q", e.KindCluster, e.KubeContext)
@@ -35,7 +35,7 @@ func fake(out string, err error, calls *[]call) Runner {
 
 func TestDefaultsAndBaseURL(t *testing.T) {
 	e := Default()
-	if e.KindCluster != "fuzzops" || e.KubeContext != "kind-fuzzops" || e.Namespace != "shop" || e.NodePort != 30080 {
+	if e.KindCluster != "sdobench" || e.KubeContext != "kind-sdobench" || e.Namespace != "shop" || e.NodePort != 30080 {
 		t.Fatalf("bad defaults: %+v", e)
 	}
 	if got := e.BaseURL(); got != "http://127.0.0.1:30080" {
@@ -70,8 +70,8 @@ func TestKubectlStdinAndError(t *testing.T) {
 func TestNodeExec(t *testing.T) {
 	var calls []call
 	e := Default().WithRunner(fake("", nil, &calls))
-	_, _ = e.NodeExec(context.Background(), "fuzzops-worker", "ls", "/")
-	want := []string{"docker", "exec", "fuzzops-worker", "ls", "/"}
+	_, _ = e.NodeExec(context.Background(), "sdobench-worker", "ls", "/")
+	want := []string{"docker", "exec", "sdobench-worker", "ls", "/"}
 	if !reflect.DeepEqual(calls[0].cmd, want) {
 		t.Fatalf("got %v", calls[0].cmd)
 	}

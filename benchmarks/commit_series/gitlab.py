@@ -3,12 +3,12 @@
 Where it comes from: a release list (``apps/gitlab/releases*.json``) of real releases of the upstream chart
 (https://gitlab.com/gitlab-org/charts/gitlab), each with its archive digest and what it changes in the rendered output
 (images, values keys, workloads). Two lists exist: ``releases-10.5.4.json`` (the base is chart 10.5.4, the release the
-fuzzops GitLab pack and its SDO baselines were made at; then 10.5.5, 10.5.7, 10.6.0, 10.6.1: two patches, a minor
+sdobench GitLab pack and its SDO baselines were made at; then 10.5.5, 10.5.7, 10.6.0, 10.6.1: two patches, a minor
 release and a patch) and ``releases.json`` (base 10.4.2, for a baseline made there).
 
 Why it is realistic: this is what an operator of a GitLab deployment actually has to absorb over time: patch releases
 that move the CNG images, a minor release that moves every image and adds values. Nothing is invented. Each commit's
-tree is the fuzzops GitLab pack's release rendered as the pack's SDO repository holds it (``helm template`` of its
+tree is the sdobench GitLab pack's release rendered as the pack's SDO repository holds it (``helm template`` of its
 umbrella chart with that upstream release and the pack's values, then the same plain-manifest conversion the hooks make
 of the live release: no hooks or namespaces, and the Jobs that are not hooks), written as ``k8s/render.yaml``. A commit
 therefore replays as the diff that one chart bump makes to that file.
@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from apps.gitlab import assemble
-from benchmarks.fuzzops.hooks import plain_docs
+from benchmarks.sdobench.hooks import plain_docs
 from benchmarks.sregym.fastloop.gitlab_releases import RELEASES_PATH, Release, load_releases
 
 if TYPE_CHECKING:
@@ -67,7 +67,10 @@ def plain_render(helm_output: str, *, migrations: bool = False) -> str:
 
 
 def render_release(release: Release, archive: Path, pack: Path, *, migrations: bool = False) -> dict[str, str]:
-    """The release rendered through the fuzzops GitLab pack at ``pack`` (its ``chart/`` and ``values-fuzzops.yaml``)."""
+    """The release rendered through the sdobench GitLab pack at ``pack``.
+
+    It uses the pack's ``chart/`` and ``values-sdobench.yaml``.
+    """
     with tempfile.TemporaryDirectory(prefix="gitlab-series-") as scratch:
         build = Path(scratch) / "chart"
         shutil.copytree(pack / "chart", build)
@@ -78,7 +81,7 @@ def render_release(release: Release, archive: Path, pack: Path, *, migrations: b
             re.sub(r"(- name: gitlab\n\s+version: )\S+", rf"\g<1>{release.version}", chart.read_text(), count=1)
         )
         done = subprocess.run(
-            ["helm", "template", "gitlab", str(build), "-n", NAMESPACE, "-f", str(pack / "values-fuzzops.yaml")],
+            ["helm", "template", "gitlab", str(build), "-n", NAMESPACE, "-f", str(pack / "values-sdobench.yaml")],
             capture_output=True,
             text=True,
             check=True,
@@ -333,7 +336,7 @@ def derive_list(index: Path, versions: list[str], base_version: str, pack: Path,
         }
         if position == 0:
             record["baseline"] = True
-            record["note"] = f"Series baseline: {len(docs)} rendered objects through the fuzzops GitLab pack."
+            record["note"] = f"Series baseline: {len(docs)} rendered objects through the sdobench GitLab pack."
         else:
             assert previous is not None
             changes = derive_changes(previous[0], docs, previous[1], keys, schema)
@@ -351,8 +354,9 @@ def derive_list(index: Path, versions: list[str], base_version: str, pack: Path,
         "line": f"{base_version.rpartition('.')[0]}+",
         "repository": "https://charts.gitlab.io",
         "derivation": (
-            "Each release was rendered with helm template through the fuzzops GitLab pack (its umbrella chart and "
-            "values-fuzzops.yaml) and compared with the release before it: distinct image references of the workloads, "
+            "Each release was rendered with helm template through the sdobench GitLab pack (its umbrella chart and "
+            "values-sdobench.yaml) and compared with the release before it: distinct image references of the "
+            "workloads, "
             "workload names, object count, keys of the upstream chart's values.yaml, presence of values.schema.json. "
             "Digests and dates are the chart repository index's."
         ),

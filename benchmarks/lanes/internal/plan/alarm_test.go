@@ -9,7 +9,7 @@ import (
 
 const alarmPlan = `
 plan: tp
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}
 arms: [{name: p1, spec: tpl-plain.yaml}, {name: cold, spec: tpl-plain.yaml}]
 items: [a, b]
 parallel: 2
@@ -93,7 +93,7 @@ func TestFreeLaneWithNothingWaitingIsNotAnAlarm(t *testing.T) {
 	l := newLab(t)
 	e := l.add(`
 plan: tp
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}
 arms: [{name: p1, spec: tpl-plain.yaml}]
 items: [a]
 `)

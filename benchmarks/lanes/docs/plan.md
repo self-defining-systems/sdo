@@ -8,7 +8,7 @@ its inputs are verified. All state is on disk, so a restart continues where the 
 
 ```yaml
 plan: tp-gitlab-1                      # at most 24 characters; free again after `plan remove`
-pins: {workload: fuzzops@4652656, subject: sdo@9b2cadb7f}    # written into every spec (fuzzops, operator.revision)
+pins: {workload: sdobench@4652656, subject: sdo@9b2cadb7f}    # written into every spec (sdobench, operator.revision)
 arms:                                  # declaration order is the order inside an item
   - {name: p1,   spec: specs/p1.json}  # spec template: ${plan} ${arm} ${item} ${item.<var>} ${rep} ${name} ${artifact.<kind>}
   - {name: cold, spec: specs/cold.json}
@@ -38,16 +38,16 @@ alarms: {factor: 2, idle_lane: 10m, arm_stall: 90m, hook: "notify-send lanes \"$
   strings) replaces, `null` removes the key. Values keep their type; strings inside get the `${...}` variables (group vars
   are `${item.<var>}`, item vars win). The merged result is validated as a spec at `plan add` for every item (unknown
   fields and wrong types are refused, naming the arm and item), and an override may not set the engine-owned fields
-  (`name`, `fuzzops`, `operator.revision`, `retries`, `isolation`). `items.from` entries take `group` and `spec` too.
+  (`name`, `sdobench`, `operator.revision`, `retries`, `isolation`). `items.from` entries take `group` and `spec` too.
 - **Builtin operators.** `pins.subject` is optional. An operator with no hooks checkout (`operator.builtin`) has no
   revision: pin only the workload, and the engine writes no `operator.revision` (the spec check refuses a hooks operator
   without a revision, and a builtin one with it). Results then carry `subject_pinned: none`.
-- **Pins by ref.** A pin may name a ref instead of a revision: `pins: {workload: fuzzops@HEAD, subject: sdo@origin/main}`,
+- **Pins by ref.** A pin may name a ref instead of a revision: `pins: {workload: sdobench@HEAD, subject: sdo@origin/main}`,
   or with the checkout to ask, `sdo@HEAD:/abs/path/to/checkout`. `plan add` resolves it once with
   `git rev-parse` (in that checkout, or in the plan file's own directory) and stores the full revision in the plan, the lock and
   every spec, so a plan kept inside the pinned checkout does not lag one commit. Revisions (7-40 hex) work as before.
 - **Checks at add time, and a submit that keeps failing.** `plan add` and `--dry-run` run the checks a submit makes, on
-  every rendered spec: the spec itself, the inventory, the fuzzops binary on each host reports the pinned revision (#1612), `faults.instances` exists and holds every fault ID (`healthy`
+  every rendered spec: the spec itself, the inventory, the SDOBench binary on each host reports the pinned revision (#1612), `faults.instances` exists and holds every fault ID (`healthy`
   aside), `operator.baseline` is a directory (`operator.seed` that is an earlier arm's artifact is checked when that arm
   ends). A seed or baseline directory that exists gets SDO's memory check at the spec's pinned SDO revision (`sdo-operator memory migrate`, the controller's startup check); an invalid one is refused at add, naming it and the failed check. With no hooks checkout of the pin on the manager's host the check is reported as a note. A check that can still fail at release never loops silently: the backend's refusal is retried for
   `SubmitPasses` (3) passes in a row, then it raises a `submit` alarm and fails the attempt with reason `submit`; the
@@ -68,7 +68,7 @@ alarms: {factor: 2, idle_lane: 10m, arm_stall: 90m, hook: "notify-send lanes \"$
 - **Steps.** A lane-free step runs detached, off any lane, once every node of its `after` arms (that rep's, with
   `per: rep`) has ended; it runs over the done ones (`LANES_INPUTS` JSON, `STEP_DIR`, `PLAN_DIR`). Its exit file, not a
   process table, says how it ended. Exit 0 is success.
-- **Engine-owned spec fields.** `name`, `fuzzops`, `operator.revision`, `retries: 0` (only the runner retries) and
+- **Engine-owned spec fields.** `name`, `sdobench`, `operator.revision`, `retries: 0` (only the runner retries) and
   `isolation`. Relative `faults.instances`, `operator.baseline` and `operator.seed` are made absolute against the plan
   file's directory.
 - **Lock.** `lock.json` records the pins, the items and the hashes of the stored plan and templates; a changed copy
@@ -140,10 +140,10 @@ alarms: {factor: 2, idle_lane: 10m, arm_stall: 90m, hook: "notify-send lanes \"$
   per stage and per named grade field; `--final` keeps each node's last attempt, `--done` only done rows).
   `lanes status` prints one line per plan and the recent alarms.
 
-  `faults.instances` can also name the output of `fuzzops composites expand`, or a JSON object combining its
-  `composites` and `composite_ids` with the `instances` and `ids` from `fuzzops instances`. Use the exact
+  `faults.instances` can also name the output of `sdobench composites expand`, or a JSON object combining its
+  `composites` and `composite_ids` with the `instances` and `ids` from `sdobench instances`. Use the exact
   generated IDs in `faults.ids` and quote composite IDs in YAML. The staged file is used for both the run and
-  post-run safety checks, so the pinned fuzzops binary must support composite IDs in `active-instance` and
+  post-run safety checks, so the pinned SDOBench binary must support composite IDs in `active-instance` and
   `undo-instance`.
 
 Replaces the hand-rolled twopass drivers: `driver.py` (chaining pass 2 after a verified pass-1 archive, the `-x<n>` rerun

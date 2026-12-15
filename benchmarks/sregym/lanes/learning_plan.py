@@ -198,7 +198,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                 "hold": True,
                 "lanes": lanes,
                 "sequences": [[1]] * lanes,
-                "fuzzops": args.pin,
+                "sdobench": args.pin,
                 "faults": {**first["faults"], "ids": [mine[0]["vars"]["problem"]]},
                 "operator": {**first["operator"], "baseline": app.baseline, "revision": args.pin},
             }

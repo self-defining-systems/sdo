@@ -110,7 +110,7 @@ func TestPlatformTarCarriesScriptsAndBinary(t *testing.T) {
 
 // Guard: platform code never comes from the workload checkout. No production file of this package may join a checkout
 // path with deploy/ or the step binary, or run a command with the checkout as its directory; platform paths resolve
-// through the lanes install (stepRunner.platform, sshHost.InstallPlatform). The workload's own files (bin/fuzzops of
+// through the lanes install (stepRunner.platform, sshHost.InstallPlatform). The workload's own files (bin/sdobench of
 // the built-in workload, an adapter's directory) are the only checkout paths.
 func TestPlatformCodeNeverComesFromTheWorkloadCheckout(t *testing.T) {
 	files, _ := filepath.Glob("*.go")
@@ -149,7 +149,7 @@ func TestPlatformCodeNeverComesFromTheWorkloadCheckout(t *testing.T) {
 					if !ok || lit.Kind != token.STRING {
 						continue
 					}
-					if v, _ := strconv.Unquote(lit.Value); v == "deploy" || v == "fuzzops-bench" {
+					if v, _ := strconv.Unquote(lit.Value); v == "deploy" || v == "sdobench-bench" {
 						t.Errorf("%s: path join with %s: platform paths come from the lanes install, not a checkout", fset.Position(x.Pos()), lit.Value)
 					}
 				}
@@ -159,8 +159,8 @@ func TestPlatformCodeNeverComesFromTheWorkloadCheckout(t *testing.T) {
 					if !ok || sel.Sel.Name != "Dir" || i >= len(x.Rhs) {
 						continue
 					}
-					if rs, ok := x.Rhs[i].(*ast.SelectorExpr); ok && rs.Sel.Name == "Fuzzops" && !allowed(x.Pos()) {
-						t.Errorf("%s: a command runs in the workload checkout (%s.Dir = ...Fuzzops): platform commands run in the lanes install", fset.Position(x.Pos()), "cmd")
+					if rs, ok := x.Rhs[i].(*ast.SelectorExpr); ok && rs.Sel.Name == "SDOBench" && !allowed(x.Pos()) {
+						t.Errorf("%s: a command runs in the workload checkout (%s.Dir = ...SDOBench): platform commands run in the lanes install", fset.Position(x.Pos()), "cmd")
 					}
 				}
 			}

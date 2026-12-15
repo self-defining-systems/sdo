@@ -14,9 +14,9 @@ import (
 	"github.com/self-defining-systems/sdo/benchmarks/lanes/internal/lanelock"
 )
 
-// fakeFuzzops puts a bin/fuzzops in a fresh directory: sh runs for a `recover` (and any other verb but version,
+// fakeSDOBench puts a bin/sdobench in a fresh directory: sh runs for a `recover` (and any other verb but version,
 // which says it is the pinned revision). Every call is appended to calls.
-func fakeFuzzops(t *testing.T, recoverBody string) (dir, calls string) {
+func fakeSDOBench(t *testing.T, recoverBody string) (dir, calls string) {
 	t.Helper()
 	dir = t.TempDir()
 	calls = filepath.Join(dir, "calls")
@@ -30,7 +30,7 @@ esac
 	if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "bin", "fuzzops"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "bin", "sdobench"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return dir, calls
@@ -49,12 +49,12 @@ func callCount(t *testing.T, calls, verb string) int {
 }
 
 // A recover that exits with the permanent-error code (the pack does not load) cannot succeed on a retry: the step
-// fails at once with fuzzops' reason, and the lane is not taken down for a fault that was never looked at.
+// fails at once with sdobench's reason, and the lane is not taken down for a fault that was never looked at.
 func TestRecoverFailsAtOnceOnAPermanentError(t *testing.T) {
 	r := newRunner(t, presentCluster)
 	r.poll = time.Hour // a retry would sleep this long
 	var calls string
-	r.s.Fuzzops, calls = fakeFuzzops(t, fmt.Sprintf(`echo "pack /x/y: no app.yaml or app.json" >&2; exit %d`, lanelock.ExitInvalid))
+	r.s.SDOBench, calls = fakeSDOBench(t, fmt.Sprintf(`echo "pack /x/y: no app.yaml or app.json" >&2; exit %d`, lanelock.ExitInvalid))
 	p := &Prepared{Namespace: "ns", AppPack: "/x/y"}
 	start := time.Now()
 	ok := r.recoverLane(context.Background(), p)
@@ -65,23 +65,23 @@ func TestRecoverFailsAtOnceOnAPermanentError(t *testing.T) {
 		t.Errorf("recover ran %d times, want 1", n)
 	}
 	if !strings.Contains(r.res.Reason, "no app.yaml or app.json") || !strings.Contains(r.res.Reason, "/x/y") {
-		t.Errorf("reason does not carry fuzzops' error: %q", r.res.Reason)
+		t.Errorf("reason does not carry sdobench's error: %q", r.res.Reason)
 	}
 	if r.res.LaneDown != "" || r.res.Config == "" {
 		t.Errorf("a pack that does not load is a spec problem, not a lane one: down=%q config=%q", r.res.LaneDown, r.res.Config)
 	}
 }
 
-// A lane another fuzzops holds is transient: the step keeps waiting and retrying, and succeeds when it frees.
+// A lane another sdobench holds is transient: the step keeps waiting and retrying, and succeeds when it frees.
 func TestRecoverKeepsRetryingABusyLane(t *testing.T) {
 	r := newRunner(t, presentCluster)
-	dir, calls := fakeFuzzops(t, fmt.Sprintf(`n=$(grep -c '^recover' %q); if [ "$n" -lt 3 ]; then echo "lane busy" >&2; exit %d; fi`, "CALLS", lanelock.ExitBusy))
+	dir, calls := fakeSDOBench(t, fmt.Sprintf(`n=$(grep -c '^recover' %q); if [ "$n" -lt 3 ]; then echo "lane busy" >&2; exit %d; fi`, "CALLS", lanelock.ExitBusy))
 	// the script reads its own call log
-	b, _ := os.ReadFile(filepath.Join(dir, "bin", "fuzzops"))
-	if err := os.WriteFile(filepath.Join(dir, "bin", "fuzzops"), []byte(strings.ReplaceAll(string(b), "CALLS", calls)), 0o755); err != nil {
+	b, _ := os.ReadFile(filepath.Join(dir, "bin", "sdobench"))
+	if err := os.WriteFile(filepath.Join(dir, "bin", "sdobench"), []byte(strings.ReplaceAll(string(b), "CALLS", calls)), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r.s.Fuzzops = dir
+	r.s.SDOBench = dir
 	if ok := r.recoverLane(context.Background(), &Prepared{Namespace: "ns", AppPack: "/x/y"}); !ok {
 		t.Fatalf("busy lane that frees: not ok, %q", r.res.Reason)
 	}
@@ -94,7 +94,7 @@ func TestRecoverKeepsRetryingABusyLane(t *testing.T) {
 // down at once, as before.
 func TestRecoverThatCouldNotUndoTakesTheLaneDown(t *testing.T) {
 	r := newRunner(t, presentCluster)
-	r.s.Fuzzops, _ = fakeFuzzops(t, `echo "undo failed" >&2; exit 1`)
+	r.s.SDOBench, _ = fakeSDOBench(t, `echo "undo failed" >&2; exit 1`)
 	if ok := r.recoverLane(context.Background(), &Prepared{Namespace: "ns", AppPack: "/x/y"}); ok || r.res.LaneDown == "" {
 		t.Errorf("ok=%v down=%q", ok, r.res.LaneDown)
 	}
@@ -105,7 +105,7 @@ func TestRecoverThatCouldNotUndoTakesTheLaneDown(t *testing.T) {
 func TestBuildWithAMissingPackFailsBeforeMakingACluster(t *testing.T) {
 	r := newRunner(t, missingCluster)
 	var calls string
-	r.s.Fuzzops, calls = fakeFuzzops(t, "exit 0")
+	r.s.SDOBench, calls = fakeSDOBench(t, "exit 0")
 	// `pack load` is answered like the real command does for a missing pack.
 	script := fmt.Sprintf(`#!/bin/sh
 echo "$*" >> %q
@@ -114,7 +114,7 @@ version) echo '{"revision":"abc","modified":false,"measure_version":1}' ;;
 pack) echo "pack $4: no app.yaml or app.json" >&2; exit %d ;;
 esac
 `, calls, lanelock.ExitInvalid)
-	if err := os.WriteFile(filepath.Join(r.s.Fuzzops, "bin", "fuzzops"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(r.s.SDOBench, "bin", "sdobench"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(t.TempDir(), "cluster-made")
@@ -137,13 +137,13 @@ esac
 	}
 }
 
-// A pinned fuzzops that predates `pack load` (it prints usage, exit 2) cannot tell: the build goes on as before.
-func TestBuildPreflightSkipsAFuzzopsWithoutPackLoad(t *testing.T) {
+// A pinned sdobench that predates `pack load` (it prints usage, exit 2) cannot tell: the build goes on as before.
+func TestBuildPreflightSkipsASDOBenchWithoutPackLoad(t *testing.T) {
 	r := newRunner(t, missingCluster)
 	var calls string
-	r.s.Fuzzops, calls = fakeFuzzops(t, "exit 0")
+	r.s.SDOBench, calls = fakeSDOBench(t, "exit 0")
 	script := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> %q\n[ \"$1\" = pack ] && { echo usage >&2; exit 2; }\nexit 0\n", calls)
-	if err := os.WriteFile(filepath.Join(r.s.Fuzzops, "bin", "fuzzops"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(r.s.SDOBench, "bin", "sdobench"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	r.s.ClusterUp = "exit 1" // the cluster creation is reached and ends the test
@@ -159,7 +159,7 @@ func TestBuildPreflightSkipsAFuzzopsWithoutPackLoad(t *testing.T) {
 // fault to undo: the lane is not taken down for a fault that cannot be in place.
 func TestRecoverOfAMissingClusterDoesNotTakeTheLaneDown(t *testing.T) {
 	r := newRunner(t, missingCluster)
-	r.s.Fuzzops, _ = fakeFuzzops(t, `echo "namespace not found" >&2; exit 1`)
+	r.s.SDOBench, _ = fakeSDOBench(t, `echo "namespace not found" >&2; exit 1`)
 	if ok := r.recoverLane(context.Background(), &Prepared{Namespace: "ns", AppPack: "/x/y"}); !ok || r.res.LaneDown != "" {
 		t.Errorf("ok=%v down=%q, want a lane that stays up (no cluster, no fault)", ok, r.res.LaneDown)
 	}

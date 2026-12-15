@@ -86,7 +86,7 @@ type HookOperator struct {
 type Hook struct {
 	Dir     string   // the pinned hooks checkout (working directory)
 	Command string   // run as `sh -c "<Command> <verb>"`
-	Env     []string // BENCH_* and FUZZOPS_* for the lane
+	Env     []string // BENCH_* and SDOBENCH_* for the lane
 }
 
 // HookResult is how a hook call ended.

@@ -284,7 +284,7 @@ def test_default_response_budget_reaches_fastloop_runtime(tmp_path: Path, monkey
 
 
 def test_fastloop_config_files_follow_the_benchmark_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from benchmarks.fuzzops.config import BENCH_PROFILE
+    from benchmarks.sdobench.config import BENCH_PROFILE
     from benchmarks.sregym.adapter import native_install_config
     from benchmarks.sregym.fastloop import cli
 

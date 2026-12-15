@@ -147,21 +147,21 @@ func TestLaneResetClearsPrepared(t *testing.T) {
 // script is found, and it learns where the lanes install and the checkout are.
 func TestHostClusterUpRunsInTheWorkloadCheckout(t *testing.T) {
 	r := newRunner(t, presentCluster)
-	r.s.Fuzzops = t.TempDir()
+	r.s.SDOBench = t.TempDir()
 	r.s.Platform = t.TempDir()
-	if err := os.MkdirAll(filepath.Join(r.s.Fuzzops, "wl", "lanes"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(r.s.SDOBench, "wl", "lanes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "env")
 	script := "#!/bin/sh\nprintf '%s|%s|%s' \"$1\" \"$LANES_INSTALL\" \"$BENCH_WORKLOAD_DIR\" > " + out + "\n"
-	if err := os.WriteFile(filepath.Join(r.s.Fuzzops, "wl", "lanes", "cluster.sh"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(r.s.SDOBench, "wl", "lanes", "cluster.sh"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if !r.shell(context.Background(), "cluster-up", "wl/lanes/cluster.sh up", nil) {
 		t.Fatal("a checkout-relative host command did not run")
 	}
 	b, _ := os.ReadFile(out)
-	if want := "up|" + r.s.Platform + "|" + r.s.Fuzzops; string(b) != want {
+	if want := "up|" + r.s.Platform + "|" + r.s.SDOBench; string(b) != want {
 		t.Fatalf("got %q, want %q", b, want)
 	}
 }
@@ -189,7 +189,7 @@ func TestShellDoesNotWaitForADescendantThatHoldsTheOutput(t *testing.T) {
 	shellWaitDelay = 200 * time.Millisecond
 	defer func() { shellWaitDelay = old }()
 	r := newRunner(t, presentCluster)
-	r.s.Fuzzops = t.TempDir()
+	r.s.SDOBench = t.TempDir()
 	r.s.Platform = t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()

@@ -94,7 +94,7 @@ func runManager(t *testing.T, f *fakeSystemd, root string, args ...string) (code
 		f.unit = managerUnit(root)
 	}
 	var o, e bytes.Buffer
-	code = managerCommand(append(args, "--root", root), []string{"PATH=/bin", "FUZZOPS_X=1", "SECRET=no"}, "/opt/lanes", &o, &e, f.run)
+	code = managerCommand(append(args, "--root", root), []string{"PATH=/bin", "SDOBENCH_X=1", "SECRET=no"}, "/opt/lanes", &o, &e, f.run)
 	return code, o.String(), e.String()
 }
 
@@ -118,7 +118,7 @@ func TestManagerStartCreatesTheUnit(t *testing.T) {
 			sr = c
 		}
 	}
-	for _, want := range []string{"--user", "--unit=" + strings.TrimSuffix(managerUnit(root), ".service") + "-", "Restart=on-failure", "KillMode=process", "--setenv=PATH=/bin", "--setenv=FUZZOPS_X=1", "-- /opt/lanes serve --root " + root} {
+	for _, want := range []string{"--user", "--unit=" + strings.TrimSuffix(managerUnit(root), ".service") + "-", "Restart=on-failure", "KillMode=process", "--setenv=PATH=/bin", "--setenv=SDOBENCH_X=1", "-- /opt/lanes serve --root " + root} {
 		if !strings.Contains(sr, want) {
 			t.Errorf("systemd-run %q lacks %q", sr, want)
 		}

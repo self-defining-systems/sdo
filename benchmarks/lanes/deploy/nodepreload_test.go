@@ -43,7 +43,7 @@ case "$1" in
         for a in "$@"; do case "$a" in *:/out) echo "${a%:/out}" > "$STUB_DIR/out" ;; esac; done ;;
       *"--entrypoint sh"*)
         while [ "$1" != -c ]; do shift; done; shift
-        script=${1//\/w\//$FUZZOPS_PRELOAD_ROOT/}; shift
+        script=${1//\/w\//$SDOBENCH_PRELOAD_ROOT/}; shift
         exec sh -c "$script" "$@" ;;
     esac ;;
   exec)
@@ -114,7 +114,7 @@ func setup(t *testing.T) *env {
 	os.WriteFile(filepath.Join(pack, "images.sh"), []byte("#!/bin/sh\nprintf 'redis:7\\nregistry.example/app/web:v1\\n'\n"), 0o755)
 	root := filepath.Join(dir, "preload")
 	return &env{t: t, dir: dir, root: root, vars: append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "STUB_DIR="+dir,
-		"STUB_LOG="+filepath.Join(dir, "log"), "STUB_BASE="+base, "STUB_MOUNT="+filepath.Join(dir, "ev"), "FUZZOPS_PRELOAD_ROOT="+root, "KIND_NODE_PRELOAD="+pack)}
+		"STUB_LOG="+filepath.Join(dir, "log"), "STUB_BASE="+base, "STUB_MOUNT="+filepath.Join(dir, "ev"), "SDOBENCH_PRELOAD_ROOT="+root, "KIND_NODE_PRELOAD="+pack)}
 }
 
 func (e *env) with(kv ...string) []string { return append(append([]string{}, e.vars...), kv...) }
@@ -285,9 +285,9 @@ func TestLaneWithoutAPreloadIsTodaysCluster(t *testing.T) {
 	}
 }
 
-// A relative KIND_NODE_PRELOAD names a pack directory under the fuzzops root, whatever the caller's cwd
+// A relative KIND_NODE_PRELOAD names a pack directory under the sdobench root, whatever the caller's cwd
 // (kind-lane.sh itself runs from deploy/).
-func TestLanePreloadPackResolvesAgainstTheFuzzopsRoot(t *testing.T) {
+func TestLanePreloadPackResolvesAgainstTheSDOBenchRoot(t *testing.T) {
 	e := setup(t)
 	repo := filepath.Join(e.dir, "repo")
 	os.MkdirAll(filepath.Join(repo, "examples", "demo"), 0o755)
@@ -415,8 +415,8 @@ func TestPreloadRefusesARootThatCannotHoldOverlayLayers(t *testing.T) {
 	e := setup(t)
 	bad := e.with("STUB_NO_OVERLAY=1", "KIND_NODE_IMAGE="+base)
 	out, err := e.run(bad, "node-preload.sh", "check", base)
-	if err == nil || !strings.Contains(out, "overlay") || !strings.Contains(out, "FUZZOPS_PRELOAD_ROOT") {
-		t.Fatalf("check must fail naming overlay and FUZZOPS_PRELOAD_ROOT: %v %s", err, out)
+	if err == nil || !strings.Contains(out, "overlay") || !strings.Contains(out, "SDOBENCH_PRELOAD_ROOT") {
+		t.Fatalf("check must fail naming overlay and SDOBENCH_PRELOAD_ROOT: %v %s", err, out)
 	}
 	if _, err := e.run(e.vars, "node-preload.sh", "check", base); err != nil {
 		t.Fatalf("a usable root must pass: %v", err)

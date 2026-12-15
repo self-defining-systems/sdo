@@ -206,7 +206,7 @@ hosts:
 - **Capabilities.** A vcluster has no real `kube-system` and no node access: those are the host cluster's. Lanes are
   therefore labeled `kube-system=virtual, node-access=virtual, shared=true`, and the lanes in `full_lanes` (and every lane of
   a `lanes: cluster` host) `kube-system=real, node-access=real, shared=true`. A spec with no selector takes either kind. The
-  fault matrices (the fuzzops eks fault matrix, the SREGym eks-compat list: kubelet, CoreDNS, `kube-proxy`, node faults)
+  fault matrices (the SDOBench eks fault matrix, the SREGym eks-compat list: kubelet, CoreDNS, `kube-proxy`, node faults)
   carry `selector: {node-access: real}`; only a full-cluster lane takes them, and `lanes add` refuses them, naming the
   labels every lane has, when the host has none. The labels are the generic lane labels (`lane_labels`); lanes does not
   know what they mean.

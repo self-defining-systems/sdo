@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// A root and a spec written for fuzzops-bench load unchanged: same hosts.yaml, spec, lock and lane-state formats.
+// A root and a spec written for sdobench-bench load unchanged: same hosts.yaml, spec, lock and lane-state formats.
 // The loaders reject unknown fields, so a renamed or dropped field fails here.
-func TestFuzzopsBenchRootAndSpecLoad(t *testing.T) {
+func TestSDOBenchBenchRootAndSpecLoad(t *testing.T) {
 	root := Root(filepath.Join("testdata", "compat-root"))
 	inv, err := LoadInventory(string(root))
 	if err != nil {
@@ -18,7 +18,7 @@ func TestFuzzopsBenchRootAndSpecLoad(t *testing.T) {
 	if len(inv.Hosts) != 2 || inv.Hosts["h1"].Clusters[1] != "c2" || inv.Hosts["h2"].SSH != "h2.example" {
 		t.Fatalf("hosts: %+v", inv.Hosts)
 	}
-	if inv.FuzzopsPath("0b528ac", "h2") == "" || inv.HookCommand["test"] != "./hook.sh" {
+	if inv.SDOBenchPath("0b528ac", "h2") == "" || inv.HookCommand["test"] != "./hook.sh" {
 		t.Fatalf("checkouts: %+v", inv)
 	}
 	s, err := LoadSpec(filepath.Join("testdata", "compat-root", "specs", "shop-noop.yaml"))
@@ -32,7 +32,7 @@ func TestFuzzopsBenchRootAndSpecLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if x.Lock.Spec.Name != "shop-noop" || x.Lock.Spec.Fuzzops != "0b528ac" {
+	if x.Lock.Spec.Name != "shop-noop" || x.Lock.Spec.SDOBench != "0b528ac" {
 		t.Fatalf("lock: %+v", x.Lock.Spec)
 	}
 	lanes, err := root.Lanes()
