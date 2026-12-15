@@ -1,0 +1,4 @@
+name: restart-loses-data
+why: a member's restart of a workload that holds data in memory wipes another member's stored data
+a: restarts
+b: data

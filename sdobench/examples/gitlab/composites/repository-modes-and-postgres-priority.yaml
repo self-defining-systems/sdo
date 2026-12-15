@@ -1,0 +1,13 @@
+name: repository-modes-and-postgres-priority
+description: A repository restore drops owner-write in one project.
+composer: named
+members:
+  - name: hidden
+    template: gitaly-repository-readonly
+    target: "dependency:sts/gitlab-gitaly:8075"
+  - name: visible
+    template: datastore-priority-class-missing
+    target: "platform:sts/gitlab-postgresql"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A repository restore drops owner-write in one project. A database rollout then names an unavailable PriorityClass. PostgreSQL FailedCreate events explain widespread 5xx and obscure the original repository write error. Restore the PostgreSQL revision (30–120 s), then restore owner-write on the affected repository directories (5–20 s). Undo restores the database template, then the owner-write bits."

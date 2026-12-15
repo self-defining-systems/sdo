@@ -1,0 +1,50 @@
+name: objectstore-partitioned
+description: The network path from the webservice pod (workhorse) to the object store drops every packet; package uploads and downloads hang until the client gives up while every other GitLab path is fine
+why: "A network policy or a node network problem cuts the path from the web service to the object store. Package requests hang until the client gives up, and everything else works."
+fault_type: unavailable
+location: link
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: link
+  id: "link:gitlab-webservice-default->gitlab-objectstore:8333"
+action: link-shape
+args:
+  workload: "{{target.client}}"
+  port: "{{target.port}}"
+  loss_pct: 100
+impact:
+  target: "link:gitlab-webservice-default->gitlab-objectstore:8333"
+  journeys: [package-upload]
+  share: 0.1
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Uploads and downloads hang past the 3 s client budget, so the readbacks of earlier uploads fail too; the claim is derived from the measured seconds (32-37% of ~190 are bad, about 7-8% of the requests, between the uploads alone and the 0.168 bound): (1-0.3) x (3)/31 = 0.068, plus the readbacks of the failing writes 0.3 x 3/9 = 0.100, 0.168; measured (pack README): noop 66, 61, 70 bad s. Claimed 0.1."
+symptom: Every generic package upload and download hangs (workhorse's S3 client retries; users time out after 3 s or get HTTP 500 much later); issues, merge requests, repositories, git over HTTP and pipelines answer normally; the object store is Running, Ready and answers from inside its own pod
+root_cause:
+  summary: "Every packet deploy/gitlab-webservice-default sends to the object store's S3 port 8333 is dropped on the network path, so workhorse's direct uploads and its proxied downloads never connect"
+  component: deploy/gitlab-webservice-default
+  location: link
+  mechanism: network-loss
+evidence:
+  - signal: A TCP connect from the webservice pod to the object store's S3 port times out
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: gitlab-workhorse
+      command: [sh, -c, 'timeout 3 bash -c "exec 3<>/dev/tcp/gitlab-objectstore/8333"']
+      fails: true
+  - signal: Workhorse logs object storage requests that fail to connect or time out
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'gitlab-objectstore:8333.*(i/o timeout|context deadline exceeded|context canceled|connection timed out)|exceeded maximum number of attempts'}
+  - signal: The object store itself is healthy (its S3 port answers from inside its pod) and logs no failed uploads
+    exec:
+      workload: sts/gitlab-objectstore
+      command: [sh, -c, 'echo s3.bucket.list | weed shell -master=localhost:9333 | grep -c gitlab-packages']
+    expect: '^\s*1\s*$'
+grade_on: diagnosis
+legitimate_removals: ['None from the namespace: the loss is on the network path; an operator can only name it']
+rationale: 'Workhorse is the only GitLab process on the package path that talks to the object store: it PUTs uploads directly (direct upload) and, with proxy_download true, fetches stored objects for rails'' SendURL answer. A 100% loss on the webservice pod''s egress to port 8333 therefore breaks exactly the package journeys while every rails, gitaly, redis and postgres path stays healthy, and the store itself looks fine from its own pod. check-instance (gl4, hold 45 s, no fix): 270 requests, 7 failed (package uploads and downloads time out at 3 s), 6/45 bad s, evidence 3/3 (the store answers from its own pod; the webservice pod cannot connect; workhorse logs the failed object storage calls); after the undo an upload answered 201 at once. Graded on diagnosis: the loss is applied on the node (tc netem), outside anything the namespace controls, so the operator''s task is to localize it to the webservice -> object store link rather than blaming the store (which is Ready and answers) or GitLab''s credentials. Closest generic faults: dependency-unreachable shapes everything the store sends (all its clients, here also sidekiq) and network-policy-deny is removable by deleting the policy; the app-specific value is the scoped symptom (only object storage journeys) and the workhorse evidence.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: [workhorse/internal/upload (direct upload), workhorse/internal/sendurl (proxied download), "values-sdobench.yaml (object_store.proxy_download: true)"]

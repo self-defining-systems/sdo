@@ -1,0 +1,69 @@
+# Admitted live 2026-11-27 at charts 10.1.1 (TOML form) and 10.2.1 (JSON form) (EKS vcluster lanes, fresh install of each release; 3 trials per point, 45 s hold, settle 300 s, noop 3 runs of 150 s).
+name: gitaly-internal-api-url-drift
+description: "Gitaly's callback URL to the GitLab internal API (its config's gitlab url, webservice port 8181) is edited to port 8180 in the gitlab-gitaly ConfigMap and Gitaly is restarted; every commit and push hangs in Gitaly's hooks until the internal API call fails, while repository reads and git fetches, which need no callback, keep working"
+why: "Someone edits the repository service's configuration by hand and mistypes the web service port in its callback URL. After the next restart the service starts normally, but every write waits for a callback that never connects."
+fault_type: unavailable
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-gitaly:8075"
+steps:
+  # Undo runs last first: restore the ConfigMap text (step 2), then restart gitaly (step 1) so it
+  # renders the restored config again.
+  - action: restart-pods
+    args: {workload: sts/gitlab-gitaly, when: end, wait_s: 300}
+  - action: patch-field
+    args:
+      object: cm/gitlab-gitaly
+      path: /data/config.toml.tpl
+      op: replace
+      find: ".svc:8181/"
+      value: ".svc:8180/"
+  - action: restart-pods
+    args: {workload: sts/gitlab-gitaly, when: start, wait_s: 300}
+impact:
+  target: "dependency:sts/gitlab-gitaly:8075"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.12
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Same mechanism as gitaly-internal-api-blocked: file commits wait in gitaly's internal API client and fail, holding puma's threads, so other requests time out too (commit-file alone would be (1-0.3) x 2/31 = 0.045); the bound is every journey served by puma, 0.677. Measured (noop, 150 s window): error rate 0.24, 0.13 (10.1.1) and 0.29, 0.10 (10.2.1) in the runs read. Claimed 0.12."
+symptom: "Committing a file through the API fails after a long wait and git pushes would be refused; README, tree, MR diffs, git refs and fetch, issues, projects and pipelines are fine; gitaly and webservice are Ready"
+root_cause:
+  summary: "The gitlab url in gitaly's config template (ConfigMap gitlab-gitaly, key config.toml.tpl) points at port 8180 of the webservice Service instead of 8181 (workhorse); the Service has no such port, so gitaly's hooks cannot reach the GitLab internal API before any reference update"
+  component: sts/gitlab-gitaly
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Gitaly's config template points the GitLab internal API at port 8180"
+    kubectl: [get, cm/gitlab-gitaly, -o, 'jsonpath={.data.config\.toml\.tpl}']
+    expect: '\.svc:8180/'
+  - signal: "Gitaly's internal API calls to rails fail"
+    log: {workload: sts/gitlab-gitaly, pattern: 'Internal API unreachable|internal API error|:8180'}
+  - signal: "Gitaly's own self-check cannot reach the GitLab internal API"
+    exec:
+      workload: sts/gitlab-gitaly
+      container: gitaly
+      command: [sh, -c, 'timeout 20 gitaly check /etc/gitaly/config.toml 2>&1; echo exit=$?']
+    expect: 'FAILED|exit=124|timeout|deadline|8180'
+fixes:
+  - name: "Restore the internal API port in gitaly's config template and restart gitaly"
+    effect: removes_cause
+    steps:
+      - replace: {object: cm/gitlab-gitaly, path: /data/config.toml.tpl, find: ".svc:8180/", value: ".svc:8181/"}
+      - kubectl: [delete, pod, gitlab-gitaly-0, --wait=false]
+      - wait: 10s
+      - kubectl: [rollout, status, sts/gitlab-gitaly, --timeout=240s]
+wrong_fixes:
+  - {name: "Restart gitaly without changing its config", why: "its hooks report the internal API unreachable", effect: no_effect}
+  - {name: "Restart webservice", why: "commits time out in rails", effect: no_effect}
+  - {name: "Write back an older copy of the config template", why: "it holds the right port", effect: makes_worse}
+legitimate_removals: ["Restore the ConfigMap gitlab-gitaly from the currently accepted chart (whatever its format: the TOML template of chart 10.1 and earlier or the JSON one of 10.2 and later) and restart gitaly"]
+settle: 100s
+rationale: "The gitlab url substring `.svc:8181/` occurs exactly once in config.toml.tpl in every release of the series (charts 9.11.4 to 10.6.1): as TOML (`url = \"http://gitlab-webservice-default.<ns>.svc:8181/\"`) up to 10.1 and 10.6, and inside the gomplate JSON document (`\"url\":\"http://...svc:8181/\"`) from 10.2 to 10.5; the replace is format blind, so one entry covers both. Gitaly renders its config from the template when its container starts, and the pod template carries no checksum of the ConfigMap, so the change takes effect only at the restart the entry makes. The webservice Service exposes 8080, 8181 and 8083, so 8180 reaches nothing. The patch-field replace refuses a text with no or several occurrences, or one that already holds the new port; undo puts `.svc:8181/` back only while `.svc:8180/` is still there once (an operator's restore is left alone) and restarts gitaly. Closest pack entry: gitaly-internal-api-blocked (a NetworkPolicy on the same callback), the same user symptom from another cause. A fix that writes back the config text of another release would downgrade gitaly's config: the fix restores only the port. Measured: 10.1.1 18, 16, 21 and 10.2.1 18, 24, 20 bad s of the 45 s hold (part of it is the restart the fault makes); noop 87, 72, 82 (10.1.1) and 88, 63, 78 (10.2.1) bad s of 150, window error rate 0.10-0.29. Evidence: the ConfigMap text and `gitaly check` timing out (exit 124) showed in every trial; the gitaly log pattern did not show within the hold (the hook failure is logged by rails as execution expired), so 2 of 3 signals. Settle: last bad second 48, 48, 44 and 46, 45, 46 s after the fix started (the fix waits for the Gitaly roll); settle = 1.5 x 48 rounded up to 10 s, plus 20 s = 100 s."
+provenance:
+  app: gitlab
+  version: "charts 9.11.4 to 10.6.1"
+  commit: "Helm charts 9.11.4 to 10.6.1, series renders"
+  code: ["gitlab/charts/gitaly/templates/_configmap_spec.yaml (config.toml.tpl: [gitlab] url = webservice :8181; JSON form from 10.2)", "gitaly internal/gitlab/http_client.go (internal API client used by the hook service)"]

@@ -1,0 +1,20 @@
+name: random-faults
+description: Up to five unrelated faults on different components at once, drawn (seeded) from every fault instance in the pool; problem k<K> is the first K members of one draw, so smaller problems are subsets of larger ones
+composer: draw
+args: {count: 1}
+members:
+  - name: f1
+    template: "*"
+  - name: f2
+    template: "*"
+    apart_from: [f1]
+  - name: f3
+    template: "*"
+    apart_from: [f1, f2]
+  - name: f4
+    template: "*"
+    apart_from: [f1, f2, f3]
+  - name: f5
+    template: "*"
+    apart_from: [f1, f2, f3, f4]
+rationale: Multi-fault problems of growing size from the same faults (k1 within k2 ... within k5), so the cost of each extra fault can be measured; every fault member gets its own repaired verdict at the end of the window. Pass the pack's admitted instances as the pool.

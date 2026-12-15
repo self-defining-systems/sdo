@@ -1,0 +1,34 @@
+name: decoy-probe-period-changed
+role: decoy
+description: Changes how often a stateless Deployment's readiness probe runs (period 7 s) in a rollout; the probe still checks the same thing
+why: "Someone tunes how often a health probe runs to cut log noise. The probe still checks the same thing, so behaviour stays the same even though the pod template changed."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  ref: "deploy/*"
+  attrs: {workload: "*", container: "*", readiness: "*", holds_data: false}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/readinessProbe/periodSeconds"
+  value: 7
+  wait_rollout: true
+symptom: None; the probe still passes
+root_cause:
+  summary: "The readiness probe period of {{target.container}} in {{target.workload}} was changed to 7 s (harmless)"
+  component: "{{target.workload}}"
+  mechanism: probe-wrong
+evidence:
+  - signal: "The readiness probe of {{target.container}} runs every 7 s"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].readinessProbe.periodSeconds}']
+    expect: '^7$'
+  - signal: "Workload {{target.workload}} was rolled out recently"
+    kubectl: [rollout, history, "{{target.workload}}"]
+    expect: '(?m)^[2-9]|^[1-9][0-9]'
+legitimate_removals: [Put the period back (harmless either way)]
+rationale: a probe change in a rollout looks like a likely cause of unready pods; a period of 7 s instead of the default 10 s only checks a little more often.

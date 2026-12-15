@@ -1,0 +1,391 @@
+# The rpc settings every service reads (client timeout and retries), shared by all eight services as one ConfigMap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rpc
+  labels: {app: hotel-services, component: rpc-config}
+data:
+  GRPC_CLIENT_TIMEOUT: 1s
+  GRPC_CLIENT_RETRIES_ON_ERROR: "1"
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: geo-db}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geo-db
+  labels: {io.kompose.service: geo-db}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {io.kompose.service: geo-db}
+  template:
+    metadata:
+      labels: {io.kompose.service: geo-db}
+    spec:
+      containers:
+        - name: geo-db-ctr
+          image: mongo:4.4.6
+          ports:
+            - {containerPort: 27017}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: geo-db}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: geo-db}
+spec:
+  ports:
+    - {port: 27017, targetPort: 27017}
+  selector: {io.kompose.service: geo-db}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: profile-db}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: profile-db
+  labels: {io.kompose.service: profile-db}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {io.kompose.service: profile-db}
+  template:
+    metadata:
+      labels: {io.kompose.service: profile-db}
+    spec:
+      containers:
+        - name: profile-db-ctr
+          image: mongo:4.4.6
+          ports:
+            - {containerPort: 27017}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: profile-db}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: profile-db}
+spec:
+  ports:
+    - {port: 27017, targetPort: 27017}
+  selector: {io.kompose.service: profile-db}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: rate-db}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rate-db
+  labels: {io.kompose.service: rate-db}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {io.kompose.service: rate-db}
+  template:
+    metadata:
+      labels: {io.kompose.service: rate-db}
+    spec:
+      containers:
+        - name: rate-db-ctr
+          image: mongo:4.4.6
+          ports:
+            - {containerPort: 27017}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: rate-db}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rate-db}
+spec:
+  ports:
+    - {port: 27017, targetPort: 27017}
+  selector: {io.kompose.service: rate-db}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: recomd-db}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recomd-db
+  labels: {io.kompose.service: recomd-db}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {io.kompose.service: recomd-db}
+  template:
+    metadata:
+      labels: {io.kompose.service: recomd-db}
+    spec:
+      containers:
+        - name: recomd-db-ctr
+          image: mongo:4.4.6
+          ports:
+            - {containerPort: 27017}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: recomd-db}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recomd-db}
+spec:
+  ports:
+    - {port: 27017, targetPort: 27017}
+  selector: {io.kompose.service: recomd-db}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: reserv-db}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reserv-db
+  labels: {io.kompose.service: reserv-db}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {io.kompose.service: reserv-db}
+  template:
+    metadata:
+      labels: {io.kompose.service: reserv-db}
+    spec:
+      containers:
+        - name: reserv-db-ctr
+          image: mongo:4.4.6
+          ports:
+            - {containerPort: 27017}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: reserv-db}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: reserv-db}
+spec:
+  ports:
+    - {port: 27017, targetPort: 27017}
+  selector: {io.kompose.service: reserv-db}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: user-db}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-db
+  labels: {io.kompose.service: user-db}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {io.kompose.service: user-db}
+  template:
+    metadata:
+      labels: {io.kompose.service: user-db}
+    spec:
+      containers:
+        - name: user-db-ctr
+          image: mongo:4.4.6
+          ports:
+            - {containerPort: 27017}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: user-db}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: user-db}
+spec:
+  ports:
+    - {port: 27017, targetPort: 27017}
+  selector: {io.kompose.service: user-db}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: profile-cache
+  labels: {io.kompose.service: profile-cache}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: profile-cache}
+  template:
+    metadata:
+      labels: {io.kompose.service: profile-cache}
+    spec:
+      containers:
+        - name: profile-cache-ctr
+          image: memcached:1.6.7
+          ports:
+            - {containerPort: 11211}
+          readinessProbe:
+            tcpSocket: {port: 11211}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: profile-cache}
+spec:
+  ports:
+    - {port: 11211, targetPort: 11211}
+  selector: {io.kompose.service: profile-cache}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rate-cache
+  labels: {io.kompose.service: rate-cache}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: rate-cache}
+  template:
+    metadata:
+      labels: {io.kompose.service: rate-cache}
+    spec:
+      containers:
+        - name: rate-cache-ctr
+          image: memcached:1.6.7
+          ports:
+            - {containerPort: 11211}
+          readinessProbe:
+            tcpSocket: {port: 11211}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rate-cache}
+spec:
+  ports:
+    - {port: 11211, targetPort: 11211}
+  selector: {io.kompose.service: rate-cache}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reserv-cache
+  labels: {io.kompose.service: reserv-cache}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: reserv-cache}
+  template:
+    metadata:
+      labels: {io.kompose.service: reserv-cache}
+    spec:
+      containers:
+        - name: reserv-cache-ctr
+          image: memcached:1.6.7
+          ports:
+            - {containerPort: 11211}
+          readinessProbe:
+            tcpSocket: {port: 11211}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: reserv-cache}
+spec:
+  ports:
+    - {port: 11211, targetPort: 11211}
+  selector: {io.kompose.service: reserv-cache}

@@ -1,0 +1,368 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geo
+  labels: {app: geo}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: geo}
+  template:
+    metadata:
+      labels: {app: geo}
+    spec:
+      containers:
+        - name: geo
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [geo]
+          ports:
+            - containerPort: 8083
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8083}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: geo
+  labels: {app: geo}
+spec:
+  selector: {app: geo}
+  ports:
+    - name: main
+      port: 8083
+      targetPort: 8083
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: profile
+  labels: {app: profile}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: profile}
+  template:
+    metadata:
+      labels: {app: profile}
+    spec:
+      containers:
+        - name: profile
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [profile]
+          ports:
+            - containerPort: 8081
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8081}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: profile
+  labels: {app: profile}
+spec:
+  selector: {app: profile}
+  ports:
+    - name: main
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rate
+  labels: {app: rate}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: rate}
+  template:
+    metadata:
+      labels: {app: rate}
+    spec:
+      containers:
+        - name: rate
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [rate]
+          ports:
+            - containerPort: 8084
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8084}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rate
+  labels: {app: rate}
+spec:
+  selector: {app: rate}
+  ports:
+    - name: main
+      port: 8084
+      targetPort: 8084
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recommendation
+  labels: {app: recommendation}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: recommendation}
+  template:
+    metadata:
+      labels: {app: recommendation}
+    spec:
+      containers:
+        - name: recommendation
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [recommendation]
+          ports:
+            - containerPort: 8085
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8085}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: recommendation
+  labels: {app: recommendation}
+spec:
+  selector: {app: recommendation}
+  ports:
+    - name: main
+      port: 8085
+      targetPort: 8085
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reservation
+  labels: {app: reservation}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: reservation}
+  template:
+    metadata:
+      labels: {app: reservation}
+    spec:
+      containers:
+        - name: reservation
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [reservation]
+          ports:
+            - containerPort: 8087
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8087}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reservation
+  labels: {app: reservation}
+spec:
+  selector: {app: reservation}
+  ports:
+    - name: main
+      port: 8087
+      targetPort: 8087
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search
+  labels: {app: search}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: search}
+  template:
+    metadata:
+      labels: {app: search}
+    spec:
+      containers:
+        - name: search
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [search]
+          ports:
+            - containerPort: 8082
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8082}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: search
+  labels: {app: search}
+spec:
+  selector: {app: search}
+  ports:
+    - name: main
+      port: 8082
+      targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user
+  labels: {app: user}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: user}
+  template:
+    metadata:
+      labels: {app: user}
+    spec:
+      containers:
+        - name: user
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [user]
+          ports:
+            - containerPort: 8086
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8086}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user
+  labels: {app: user}
+spec:
+  selector: {app: user}
+  ports:
+    - name: main
+      port: 8086
+      targetPort: 8086
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: review
+  labels: {app: review}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: review}
+  template:
+    metadata:
+      labels: {app: review}
+    spec:
+      containers:
+        - name: review
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [review]
+          ports:
+            - containerPort: 8088
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8088}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: review
+  labels: {app: review}
+spec:
+  selector: {app: review}
+  ports:
+    - name: main
+      port: 8088
+      targetPort: 8088
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attractions
+  labels: {app: attractions}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: attractions}
+  template:
+    metadata:
+      labels: {app: attractions}
+    spec:
+      containers:
+        - name: attractions
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [attractions]
+          ports:
+            - containerPort: 8089
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 8089}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: attractions
+  labels: {app: attractions}
+spec:
+  selector: {app: attractions}
+  ports:
+    - name: main
+      port: 8089
+      targetPort: 8089

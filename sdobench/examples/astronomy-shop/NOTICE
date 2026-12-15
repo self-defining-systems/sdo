@@ -1,0 +1,11 @@
+astronomy-shop example pack
+
+The application is https://github.com/open-telemetry/opentelemetry-demo (Apache-2.0), pinned to
+b74a7bc7bbe66099c61951f42b24dab8b6f02d18 (release 2.2.0). Its images are pulled from their public registry
+and are not redistributed in this repository.
+
+Two files of that repository are copied here unchanged, under the Apache License 2.0
+(Copyright The OpenTelemetry Authors; https://www.apache.org/licenses/LICENSE-2.0):
+  data/init.sql          from src/postgresql/init.sql (the catalog and reviews database script)
+  data/demo.flagd.json   from src/flagd/demo.flagd.json (the feature-flag file)
+The Kubernetes manifests, journeys and scripts in this directory are original to this repository.

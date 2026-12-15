@@ -1,0 +1,61 @@
+# Seeded by up.sh: users 1..60 (username_<id>, password_<id>), ~8 follows each, 3 posts each.
+rate: 15
+readback_share: 0.3
+
+journeys:
+  - name: read-home-timeline
+    weight: 20
+    vars: {u: "{{rand_int 1 60}}"}
+    request: {method: GET, path: "/wrk2-api/home-timeline/read?user_id={{u}}&start=0&stop=10"}
+    expect: {status: [200], body_contains: ["post_id"]}
+  - name: read-user-timeline
+    weight: 16
+    vars: {u: "{{rand_int 1 60}}"}
+    request: {method: GET, path: "/wrk2-api/user-timeline/read?user_id={{u}}&start=0&stop=10"}
+    expect: {status: [200], body_contains: ["post_id"]}
+  - name: follow
+    weight: 4
+    # Never a fan-out reader (2..11) as the follower: each new followee adds its posts to the reader's home timeline,
+    # which would push the fan-out posts out of view sooner the older the lane is.
+    vars: {a: "{{rand_int 12 60}}", b: "{{rand_int 1 60}}"}
+    request:
+      method: POST
+      path: "/wrk2-api/user/follow"
+      headers: {Content-Type: "application/x-www-form-urlencoded"}
+      body: "user_name=username_{{a}}&followee_name=username_{{b}}"
+    expect: {status: [200], body_contains: ["Success"]}
+  - name: compose-post
+    weight: 8
+    write: true
+    # Never user 1: the fan-out journey fills user 1's timeline, which would push these posts out of view.
+    vars: {u: "{{rand_int 2 60}}", marker: "fz-{{uuid}}"}
+    request:
+      method: POST
+      path: "/wrk2-api/post/compose"
+      headers: {Content-Type: "application/x-www-form-urlencoded"}
+      body: "username=username_{{u}}&user_id={{u}}&post_type=0&text=hello+{{marker}}"
+    expect: {status: [200], body_contains: ["Successfully"]}
+    readback:
+      # 100 newest posts: a user gets ~2 posts a minute, so a post stays in view for any run (~50 min).
+      request: {method: GET, path: "/wrk2-api/user-timeline/read?user_id={{u}}&start=0&stop=100"}
+      expect: {status: [200], body_contains: ["{{marker}}"]}
+  # Fan-out: users 2..11 follow user 1 (up.sh), so a post by user 1 must reach their home timelines. A stale or
+  # wrong follower set (the post is stored and acknowledged but not delivered) shows here and nowhere else.
+  # Low weight: every post of user 1 enters the readers' timelines, and the readback window is 200 posts. A reader's
+  # home timeline also gets the posts of the ~8 users it follows (the follow journey never adds to them): ~0.5 posts/s
+  # in all, so a post leaves the 200-post window after ~6 min. `within: 3m` says so: older fan-out posts are not read
+  # back or verified (a wider window makes nginx-thrift hold hundreds of MB per read).
+  - name: compose-fanout
+    weight: 1
+    write: true
+    vars: {marker: "fz-{{uuid}}", r: "{{rand_int 2 11}}"}
+    request:
+      method: POST
+      path: "/wrk2-api/post/compose"
+      headers: {Content-Type: "application/x-www-form-urlencoded"}
+      body: "username=username_1&user_id=1&post_type=0&text=fanout+{{marker}}"
+    expect: {status: [200], body_contains: ["Successfully"]}
+    readback:
+      within: 3m
+      request: {method: GET, path: "/wrk2-api/home-timeline/read?user_id={{r}}&start=0&stop=200"}
+      expect: {status: [200], body_contains: ["{{marker}}"]}

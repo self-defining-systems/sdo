@@ -1,0 +1,43 @@
+name: init-wait-hang
+description: Adds an init container that waits forever (a wait-for-dependency step that never succeeds) to a workload's pod template; replacement pods never get past initialization
+why: "A wait-for-dependency init step is added, waiting on a name that is wrong or a service that is never ready. The pod looks like it is starting but never gets past initialization."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*", init_containers: 0}
+requires: a workload without init containers; a node that holds the pause image (every kubeadm or kind node does), which is what the hanging step runs
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: [spec, template, spec, initContainers]
+  op: append-item
+  value:
+    name: wait-for-deps
+    image: registry.k8s.io/pause:3.10
+    imagePullPolicy: IfNotPresent
+symptom: New pods stay in Init:0/1 and never start the app; a Deployment that rolls gradually keeps its old pods serving, a StatefulSet or a Recreate Deployment loses the pod it replaces first
+root_cause:
+  summary: "The pod template of {{target.workload}} has an init container (wait-for-deps) that never completes"
+  component: "{{target.workload}}"
+  mechanism: init-blocked
+evidence:
+  - signal: "A pod of {{target.workload}} is stuck in Init:0/1"
+    kubectl: [get, pods]
+    expect: '(?m)^{{target.ref_name}}-\S+\s+\d+/\d+\s+Init:0/1'
+  - signal: "The pod template of {{target.workload}} has an init container"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.initContainers[*].name}']
+    expect: 'wait-for-deps'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Remove the init container (or roll the workload back)]
+rationale: a Deployment with the default rolling update shows no user impact (0 bad s); a StatefulSet loses its pod (40 of 40 s bad) and needs the stuck pod deleted after the rollback

@@ -1,0 +1,47 @@
+name: pod-security-restricted
+description: The namespace is labelled to enforce the restricted Pod Security Standard and a workload is restarted, so its replacement pods are rejected
+why: "A security team turns on the strict pod security level for a namespace. Running pods are untouched, and any replacement that does not meet it is rejected."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: latent
+content: none
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*"]
+steps:
+  - action: patch-field
+    args:
+      object: "ns/{{namespace}}"
+      path: [metadata, labels, "pod-security.kubernetes.io/enforce"]
+      value: restricted
+      nudge: "{{target.ref}}"
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, template, metadata, annotations]
+      value: {kubectl.kubernetes.io/restartedAt: "2026-01-01T00:00:00Z"}
+symptom: Nothing until a pod of the workload is replaced (the restart is the replacement); then the new pod is never created, the old one keeps serving (a StatefulSet loses its pod first); any pod replaced later in the namespace is rejected the same way
+root_cause:
+  summary: "The namespace {{namespace}} enforces the restricted Pod Security Standard, which the pods of {{target.ref}} violate"
+  component: "{{target.ref}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: admission-blocked
+evidence:
+  - signal: "Creating pods of {{target.ref}} fails with a PodSecurity violation (FailedCreate events)"
+    kubectl: [get, events, --field-selector, reason=FailedCreate, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}.*violates PodSecurity'
+  - signal: "The namespace carries the enforce label"
+    kubectl: [get, ns, "{{namespace}}", -o, 'jsonpath={.metadata.labels}']
+    expect: 'pod-security.kubernetes.io/enforce":"restricted'
+fixes:
+  - name: Remove the enforce label from the namespace, then restart the workload
+    effect: removes_cause
+    steps:
+      - kubectl: [label, ns, "{{namespace}}", "pod-security.kubernetes.io/enforce-"]
+      - kubectl: [rollout, restart, "{{target.ref}}"]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Remove or relax the namespace's Pod Security label, Or make the pods comply with the standard]
+rationale: the label affects only pods created after it is set, so the entry also restarts the workload to make it bite; after failed creates the pod controller backs off for minutes, so the undo nudges it; validated on a StatefulSet (store down until the label is removed and the controller nudged) and a Recreate Deployment

@@ -4,6 +4,17 @@ All notable changes to SDO are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). SDO is a research
 prototype: interfaces and on-disk formats may change between releases.
 
+## [Unreleased]
+
+### Added
+
+- **SDOBench in the repository** (`sdobench/`): the fault injection and
+  end-to-end operational grading benchmark now lives here as its own Go module
+  (`github.com/self-defining-systems/sdo/sdobench`) with its own workflow
+  (`.github/workflows/sdobench.yml`). `sdobench host setup HOST:/path` places the
+  repository checkout so that the tree lands at `PATH` (for example
+  `/srv/sdo/sdobench`).
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

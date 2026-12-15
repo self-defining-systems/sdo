@@ -1,0 +1,13 @@
+name: stale-branch-cache-and-postgres-readonly-mount
+description: A direct repository rename leaves cached branch lists stale before a storage hardening rollout makes the PostgreSQL data mount read-only.
+composer: named
+members:
+  - name: hidden
+    template: redis-branch-cache-stale
+    target: "dependency:sts/gitlab-redis:6379"
+  - name: visible
+    template: datastore-volume-mounted-readonly
+    target: "data:pvc/data-gitlab-postgresql-0"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A direct repository rename leaves cached branch lists stale before a storage hardening rollout makes the PostgreSQL data mount read-only. Postgres startup failures and widespread web 5xx mask the narrow branch-cache problem. Roll back the PostgreSQL StatefulSet mount (30–120 s), then clear the stale branch cache (25–60 s) when reads work and commits still reject main. Undo restores the captured mount setting before reversing the Redis set member change."

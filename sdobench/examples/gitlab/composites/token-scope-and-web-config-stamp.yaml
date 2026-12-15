@@ -1,0 +1,13 @@
+name: token-scope-and-web-config-stamp
+description: A token hardening job breaks writes while a release stamp makes a web configuration change look responsible.
+composer: named
+members:
+  - name: token
+    template: integration-token-read-only-scope
+    target: "dependency:sts/gitlab-postgresql:5432"
+  - name: release
+    template: decoy-configmap-key-added
+    target: "config:deploy/gitlab-webservice-default/webservice/object:configmap/gitlab-webservice"
+    after: 15s
+    apart_from: [token]
+rationale: "A least-privilege migration and a chart release happen during the same maintenance period. The fresh web ConfigMap change and uniform 403 responses can suggest a web authorization regression. The change only stamps an unused key. Reads and clones still work with the same credential, and the write response names insufficient_scope. Restore the integration token scope in its PostgreSQL row and leave the stamp alone. Harness undo restores the ConfigMap, then the token row."

@@ -1,0 +1,9 @@
+name: social-network
+up: ./up.sh
+down: ./down.sh
+entry:
+  service: nginx-thrift
+  port: 8080
+journeys: journeys.yaml
+images: ./images.sh
+seed: ./seed.sh

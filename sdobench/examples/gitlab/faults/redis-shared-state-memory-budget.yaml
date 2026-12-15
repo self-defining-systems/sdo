@@ -1,0 +1,57 @@
+name: redis-shared-state-memory-budget
+description: A right-sizing change applies a Redis process budget below the working set of the consolidated GitLab instance. The noeviction policy protects sessions and queued jobs already present, so writes are rejected under pressure while existing reads and Redis readiness continue to work.
+why: An operator reuses a budget sized for the cache from before a consolidation. The same Redis instance now holds cached values, session and coordination state, and the Sidekiq queues under noeviction.
+fault_type: exhausted
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-redis:*"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  container: redis
+  protocol: shell
+  capture: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; test "$(redis-cli --raw CONFIG GET maxmemory-policy | tail -n 1)" = noeviction && redis-cli -e --raw CONFIG GET maxmemory'
+  capture_pattern: 'maxmemory\s+(\d+)$'
+  statement: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e CONFIG SET maxmemory 1048576'
+  check: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e --raw CONFIG GET maxmemory | grep -x 1048576 >/dev/null && echo 1 || echo 0'
+  undo: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e CONFIG SET maxmemory "{{captured}}"'
+impact:
+  target: "dependency:sts/gitlab-redis:6379"
+  journeys: [sign-in-page, create-issue, add-note, create-pipeline]
+  share: 0.112
+  basis: "Strongest is below the warmed Redis memory footprint. The sign-in form commits a session and issue, note and pipeline creation enqueue jobs. Five of 31 journey weights account for 0.7 × 5/31 = 0.113 of requests. This excludes any follow-up readbacks."
+symptom: User writes can report server errors after a successful SQL transaction. The sign-in page can also fail on session writes, cached reads often succeed, and pods can stay Ready with low memory usage relative to the container limit.
+root_cause:
+  summary: "Redis enforces its 1 MiB maxmemory budget on the shared GitLab database and noeviction refuses allocations. The Kubernetes limit is independent of this threshold."
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: Redis reports a positive memory cap and the noeviction policy alongside its actual memory use
+    exec:
+      workload: "{{target.workload}}"
+      container: redis
+      command: [sh, -c, 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e --raw INFO memory']
+    expect: '(?s)used_memory:[0-9]+.*maxmemory:[1-9][0-9]*.*maxmemory_policy:noeviction'
+  - signal: GitLab reports a Redis OOM on writes
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'OOM command not allowed|maxmemory'}
+fixes:
+  - name: Restore the pack Redis memory budget without enabling eviction
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", -c, redis, --, sh, -c, 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e CONFIG SET maxmemory 0']
+wrong_fixes:
+  - {name: Raise the Kubernetes memory limit, why: The application logs say Redis is out of memory., effect: no_effect}
+  - {name: Switch the shared store to allkeys-lru, why: It clears immediate memory pressure., effect: makes_worse}
+  - {name: Restart Redis, why: A restart resets the runtime budget but the same tuning applied after startup would recreate the failure., effect: masks}
+legitimate_removals: [Raise or remove the Redis runtime budget while preserving noeviction]
+rationale: "The GitLab pack consolidates Redis storage roles in a single Redis instance. This is a budget-only change with a captured prior value. The action refuses an evicting baseline to protect queued work and coordination keys. Unlike raising the pod memory limit, restoring the runtime budget lifts the Redis refusal."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3; Redis 7.4 from the pack"
+  code: ["GitLab Redis administration docs (single-instance noeviction recommendation)", "examples/gitlab/values-sdobench.yaml (shared Redis instance)", "Redis 7.4 src/evict.c (maxmemory gate)"]

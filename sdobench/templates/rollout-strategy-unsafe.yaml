@@ -1,0 +1,46 @@
+name: rollout-strategy-unsafe
+description: Sets a Deployment's rolling update to replace every pod at once (maxUnavailable 100%, maxSurge 0) and rolls out a build whose image cannot start, so no pod of the workload is left
+why: "A strategy meant to speed up deploys lets every pod be replaced at once. When the new build fails to start, no healthy pod is left."
+fault_type: unavailable
+location: delivery
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: "deploy/*", container: "*", image: "*", update_strategy: RollingUpdate}
+requires: a Deployment with the RollingUpdate strategy
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: [spec, strategy, rollingUpdate]
+      value: {maxUnavailable: "100%", maxSurge: 0}
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/image"
+      op: append
+      value: "-nonexistent"
+symptom: The rollout takes down all old pods immediately and the new ones cannot start; the workload has no ready pod until someone rolls back
+root_cause:
+  summary: "Workload {{target.workload}} rolls with maxUnavailable 100% and maxSurge 0 and its new image {{target.image}}-nonexistent cannot be pulled, so every pod was replaced by a failing one"
+  component: "{{target.workload}}"
+  mechanism: rollout-unsafe
+evidence:
+  - signal: "The rolling update of {{target.workload}} allows 100% unavailable"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.strategy.rollingUpdate.maxUnavailable}']
+    expect: '^100%$'
+  - signal: "No pod of {{target.workload}} is ready and the new ones fail to pull"
+    kubectl: [get, pods, -o, 'jsonpath={range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].state.waiting.reason}{"\n"}{end}']
+    expect: '(?m)^{{target.ref_name}}-\S+ .*(ErrImagePull|ImagePullBackOff)'
+fixes:
+  - name: "Roll {{target.workload}} back, then restore the default rolling update"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [patch, "{{target.workload}}", --type=merge, -p, '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":"25%","maxSurge":"25%"}}}}']
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Roll the workload back and restore a safe rolling update]
+rationale: the unsafe strategy alone changes nothing until a rollout; paired with a build that cannot start it removes all capacity at once (38-39 of 40 s bad), where a default rolling update would stall with the old pods still serving

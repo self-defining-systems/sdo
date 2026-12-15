@@ -1,0 +1,13 @@
+name: issue-constraint-and-redis-priority
+description: A migration ships an overly short issue title constraint before Redis is replaced with a nonexistent scheduling class.
+composer: named
+members:
+  - name: hidden
+    template: postgres-issues-check-constraint
+    target: "dependency:sts/gitlab-postgresql:5432"
+  - name: visible
+    template: datastore-priority-class-missing
+    target: "platform:sts/gitlab-redis"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A migration ships an overly short issue title constraint before Redis is replaced with a nonexistent scheduling class. Redis FailedCreate events and connection errors obscure the issue insert failure. Roll back the Redis StatefulSet revision (20–90 s), then confirm long issue titles still raise a check violation and drop the injected constraint (5–20 s). Undo restores the Redis template then drops the constraint if present."

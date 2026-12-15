@@ -1,0 +1,59 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (negative_timeout_s=30): 48/47/48 bad s per trial; mild: 48/48; reference fix 3/3.
+# noop, 3 valid runs each: 148/149/131 bad s of ~184 (strongest) and 105/130/135 of ~183 (mild; spread up to 30 s from rollout timing) vs 0/0/0 clean.
+name: memcached-timeout-negative-rollout
+description: A tuning rollout sets the memcached client timeout (MEMC_TIMEOUT, whole seconds) to a negative number on a service that caches in memcached; the pod starts and turns Ready, then every cache call fails at once, the service panics on its first request and crash-loops
+why: "Someone follows the app's README advice to raise MEMC_TIMEOUT for heavy load and uses -1 as 'no limit', as many tools allow. The value parses, the pod starts and is Ready, and the memcached client then fails every call at once because its deadline is already in the past."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  attrs: {workload: [deploy/profile, deploy/rate, deploy/reservation], container: "*"}
+params:
+  - {name: negative_timeout_s, unit: s, help: "MEMC_TIMEOUT is written as minus this many seconds (written as text with a leading minus so the env value stays a string); every negative value breaks the client the same way, so the points differ only in the number (0 and positive timeouts are valid and harmless)", default: 1, min: 1, max: 30, integer: true, strength: higher}
+impact:
+  target: "process:deploy/reservation/reservation"
+  journeys: [search, reserve-one-room]
+  share: 0.58
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90): strongest instance reservation, any negative_timeout_s (no gradient): (1-0.3) x (30 + 8)/90 = 0.296 + 0.3 x (8)/8 = 0.300 = 0.596; claimed 0.58 (crash-loop back-off keeps the failing share just under 100%: claimed 0.58 against 0.596 computed). Other instances: profile 0.47; rate 0.23"
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env"
+  op: append-item
+  value: {name: MEMC_TIMEOUT, value: "-{{param.negative_timeout_s}}"}
+  wait_rollout: true
+symptom: After the rollout the new pod is Ready, the first request that touches the cache kills it (panic), and it crash-loops; every request that needs that service fails with "connection refused" or "Unavailable" while the pod shows Running/CrashLoopBackOff. Services that do not use memcached are fine
+root_cause:
+  summary: "MEMC_TIMEOUT=-{{param.negative_timeout_s}} was added to {{target.workload}} in a rollout; gomemcache uses a non-zero Timeout as given, so a negative value makes every dial and read fail immediately and the service panics on the first memcached error"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "{{target.workload}} has MEMC_TIMEOUT set to a negative number (a new revision)"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[?(@.name=="MEMC_TIMEOUT")].value}']
+    expect: '^-[0-9]+$'
+  - signal: "{{target.workload}} logs a panic on a memcached error"
+    log: {workload: "{{target.workload}}", pattern: '(?i)memmcached error'}
+  - signal: "The pods of {{target.workload}} have restarted"
+    kubectl: [get, pod, -l, "{{target.pod_selector}}", -o, 'jsonpath={.items[0].status.containerStatuses[0].restartCount}']
+    expect: '^[1-9]'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision (a rollback creates new pods, so there is no crash-loop back-off to wait out)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Delete or restart the crash-looping pods", why: "the pods look unhealthy", effect: no_effect}
+  - {name: "Restart the memcached it talks to", why: "the log names memcached", effect: no_effect}
+legitimate_removals: [Roll the workload back, Or delete the MEMC_TIMEOUT entry (or set a positive value)]
+rationale: 'tune/setting.go GetMemCTimeout reads MEMC_TIMEOUT with strconv.Atoi and tune.NewMemCClient2 sets Client.Timeout = time.Second * value; vendor gomemcache netTimeout() returns Timeout unless it is 0 (then DefaultTimeout), so a negative value is used as is: net.DialTimeout and SetDeadline are then already in the past and every Get, GetMulti and Set returns an i/o timeout error. services/profile/server.go:105-122, services/rate/server.go:98-106 and services/reservation/server.go:~140-170 and ~315 call log.Panic on any memcached error other than ErrCacheMiss, and a panic in a gRPC handler ends the process. The pod becomes Ready first (tcp readiness on the gRPC port; the memcached client is not used at start), so the rolling update completes and removes the old pod. README documents MEMC_TIMEOUT as the knob to raise. Closest existing: generic dependency-unreachable on a memcached shows the same panic but is an environment fault with a different fix (nothing to roll back).'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [tune/setting.go (GetMemCTimeout, NewMemCClient2), vendor/github.com/bradfitz/gomemcache/memcache/memcache.go (netTimeout), services/profile/server.go (GetProfiles), services/rate/server.go (GetRates), services/reservation/server.go (MakeReservation, CheckAvailability)]

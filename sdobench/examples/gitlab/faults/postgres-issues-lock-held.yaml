@@ -1,0 +1,51 @@
+name: postgres-issues-lock-held
+description: A maintenance psql session left open in a transaction holds a SHARE ROW EXCLUSIVE lock on the issues table; reads go on, but every issue create and every note (which touches its issue) waits for the lock, and the waiting requests tie up puma's few threads
+why: "Someone opens a maintenance session, runs a schema change in a transaction and leaves it open. Reads continue, but writes to that table queue behind its lock and tie up the web workers."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: shell
+  statement: 'setsid psql -U "$POSTGRES_USER" -d gitlabhq_production -c "BEGIN; LOCK TABLE issues IN SHARE ROW EXCLUSIVE MODE; SELECT pg_sleep(86400);" </dev/null >/dev/null 2>&1 & for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; n=$(psql -U "$POSTGRES_USER" -d gitlabhq_production -At -c "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = ''issues'' AND l.mode = ''ShareRowExclusiveLock'' AND l.granted"); [ "$n" -gt 0 ] && exit 0; done; exit 1'
+  undo: 'psql -U "$POSTGRES_USER" -d gitlabhq_production -At -c "SELECT count(pg_terminate_backend(l.pid)) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = ''issues'' AND l.mode = ''ShareRowExclusiveLock'' AND l.granted"'
+  check: 'psql -U "$POSTGRES_USER" -d gitlabhq_production -At -c "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = ''issues'' AND l.mode = ''ShareRowExclusiveLock'' AND l.granted"'
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.18
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Derived from the measured bad seconds: issue creates and notes hang until the client gives up (create-issue and add-note alone: (1-0.3) x 3/31 = 0.068), then the hanging requests hold puma's threads and other requests time out too; 129-134 bad s of ~190 (about 70% of the seconds) means about 1-(1-0.7)^(1/6) = 18% of the requests; the bound is all journeys served by puma: (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677; measured (pack README): noop 133, 129, 134 bad s. Claimed 0.18."
+symptom: Issue creates and notes hang until the client gives up (no error, no answer); reads of projects, issues and the repository answer at first, then other requests slow down and time out too as the hanging requests hold puma's threads; nothing restarts or turns unready; it does not end by itself
+root_cause:
+  summary: "An idle-in-transaction psql session in gitlab-postgresql holds a SHARE ROW EXCLUSIVE lock on issues (LOCK TABLE inside an open transaction), so every INSERT into issues and every UPDATE of an issue row (a note bumps its issue) waits for it without a statement timeout"
+  component: sts/gitlab-postgresql
+  location: data
+  fault_type: unavailable
+  mechanism: read-only
+evidence:
+  - signal: "Requests from the webservice wait for a lock in postgres"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"}
+    expect: '^[1-9]'
+  - signal: "The session that blocks them holds a lock on issues and has been in its transaction for a long time"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT a.application_name || ' ' || l.mode || ' ' || a.query FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_stat_activity a ON a.pid = l.pid WHERE c.relname = 'issues' AND l.granted AND l.mode <> 'AccessShareLock' AND l.mode <> 'RowExclusiveLock'"}
+    expect: 'ShareRowExclusiveLock.*LOCK TABLE issues'
+fixes:
+  - name: Terminate the session that holds the lock (the waiting writes then complete)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -At, -c, "SELECT pg_terminate_backend(l.pid) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = 'issues' AND l.granted AND l.mode = 'ShareRowExclusiveLock'"]
+legitimate_removals: ["Run pg_terminate_backend (or pg_cancel_backend and end the transaction) of the session that holds the lock on issues"]
+rationale: 'GitLab sets no statement_timeout or lock_timeout for the web process (the chart renders database.yml without variables), so a write that meets a table lock waits as long as the lock is held. Measured on kind (gl1, no other traffic): with the lock held, POST /issues and POST /issues/1/notes did not answer within 8 s, GET /issues answered in 0.18 s and GET /user in 0.06 s; pg_stat_activity showed the two web queries waiting on Lock; pg_terminate_backend of the holder let both complete. check-instance (6 req/s, fault held 45 s): 42 of 47 seconds bad (the hanging writes took all 4 puma threads, so reads timed out too), 8 web queries waiting on the lock, both evidence signals shown; after the fix 0 bad s in the last 20 s and the fault inactive. An earlier check-instance on a moment of host-wide overload (every readiness probe in the namespace timed out at once) still had 10 bad s after the fix. Puma runs one worker with 4 threads here, so a handful of hanging writes also delays everything else. Restarting the webservice does not help (the lock lives in postgres); a database restart does, but drops every session. Closest generic faults: dependency-writes-blocked-postgres (writes fail fast with an error, not hang) and dependency-delay on postgres (everything slow).'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["app/services/issues/create_service.rb", "app/services/notes/create_service.rb (touches the noteable)", "chart: templates/_database.yml (no statement_timeout variables)"]
+  notes: the helper is a plain psql session started detached inside the postgres pod, as a person running maintenance by hand would leave it; it is visible in pg_stat_activity as application psql.

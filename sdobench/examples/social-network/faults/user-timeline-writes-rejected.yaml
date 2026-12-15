@@ -1,0 +1,51 @@
+name: user-timeline-writes-rejected
+description: "A schema validator that no document satisfies is set on user-timeline.user-timeline (a hardening rollout gone wrong); every insert and update fails with \"Document failed validation\" while reads work"
+why: "A schema validation rule is added as part of a hardening rollout and is stricter than the data the service writes. Reads work, and every insert and update fails."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/user-timeline-mongodb:27017"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mongo
+  database: user-timeline
+  statement: "var r = db.runCommand({collMod: \"user-timeline\", validator: {$jsonSchema: {bsonType: \"object\", required: [\"schema_version\"]} }, validationLevel: \"strict\", validationAction: \"error\"}); if (!r.ok) { throw new Error(r.errmsg); }"
+  capture: "var o = db.getCollectionInfos({name: \"user-timeline\"})[0].options; var x = {v: o.validator || {}, l: o.validationLevel || \"strict\", a: o.validationAction || \"error\"}; print(JSON.stringify(typeof EJSON !== \"undefined\" ? EJSON.stringify(x, {relaxed: false}) : tojson(x, \"\", true)))"
+  undo: "var s = {{captured}}; s = typeof EJSON !== \"undefined\" ? EJSON.parse(s, {relaxed: false}) : eval(\"(\" + s + \")\"); var r = db.runCommand({collMod: \"user-timeline\", validator: s.v, validationLevel: s.l, validationAction: s.a}); if (!r.ok) { throw new Error(r.errmsg); }"
+  check: "var i = db.getCollectionInfos({name: \"user-timeline\"}); print(i.length && i[0].options.validator && i[0].options.validator.$jsonSchema ? 1 : 0)"
+  effect: 'var i = db.getCollectionInfos({name: "user-timeline"}); var o = i.length ? i[0].options : {}; print(o.validator && o.validator.$jsonSchema && (o.validationLevel || "strict") !== "off" && (o.validationAction || "error") === "error" ? 1 : 0)'
+impact:
+  target: "dependency:deploy/user-timeline-mongodb:27017"
+  journeys: [compose-post, compose-fanout]
+  share: 0.25
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Silent write loss: composing answers 200 but the post never appears, so the readbacks of posts written during the fault are wrong (0.3 x 9/9 = 0.3 bound, claimed lower because the readbacks only start after the first confirmed write): (1-0.3) x (8 + 1)/49 = 0.129, plus the readbacks of the failing writes 0.3 x 9/9 = 0.300, 0.429; measured (pack README, check-instance): 55 of 55 posts caught by the ledger. Claimed 0.25."
+symptom: "Composing a post answers HTTP 200 (\"Successfully upload post\") but the post never appears on the author's timeline (silent write loss: only the user-timeline-service log has an error); reads of old posts keep working; no latency change"
+root_cause:
+  summary: "The user-timeline.user-timeline in user-timeline-mongodb has a strict $jsonSchema validator requiring a field (schema_version) no document has, so every write is rejected"
+  component: "deploy/user-timeline-mongodb"
+  mechanism: read-only
+evidence:
+  - signal: "User-timeline-service logs the rejected writes"
+    log: {workload: "deploy/user-timeline-service", pattern: "Failed to update user-timeline .*Document failed validation"}
+  - signal: "The collection user-timeline has a validator requiring schema_version"
+    store: {workload: "deploy/user-timeline-mongodb", protocol: "mongo", database: "user-timeline", query: "printjson(db.getCollectionInfos({name: \"user-timeline\"})[0].options)"}
+    expect: schema_version
+fixes:
+  - name: "Remove the validator from user-timeline.user-timeline"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/user-timeline-mongodb", "--", "mongo", "--quiet", "--eval", "db.runCommand({collMod: \"user-timeline\", validator: {}, validationLevel: \"strict\"})", "user-timeline"]
+legitimate_removals: ["Clear the validator on user-timeline (writes made during the fault are lost, there is nothing to replay)"]
+rationale: "Silent write loss measured on the pack: compose-post-service ignores the failure of the user-timeline write, so the request is acknowledged (200 in ~11 ms) and the readback of the author's user timeline never contains the marker (the journey compose-post counts it as wrong/missing, and the ledger check at the end finds every post written during the fault missing). Old posts are served from user-timeline-redis. Closest generic fault: dependency-writes-blocked-mongo (fsyncLock) on the same store makes compose fail after 10 s with HTTP 500 and slow requests: a loud failure; this one is quiet, fast and wrong. Writes made while the fault is active are lost for good, which is why the fix is graded on users recovering for new posts."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/UserTimelineService/UserTimelineHandler.h (WriteUserTimeline)", "src/ComposePostService/ComposePostHandler.h (_UploadUserTimelineHelper)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

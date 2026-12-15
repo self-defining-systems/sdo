@@ -1,0 +1,12 @@
+--- a/internal/shop/store.go
++++ b/internal/shop/store.go
+@@ -58,7 +58,8 @@
+ }
+ 
+ func (p *PG) ctx(parent context.Context) (context.Context, context.CancelFunc) {
+-	return context.WithTimeout(parent, p.Timeout)
++	// Calls end when the request is cancelled; Timeout only bounds migrations.
++	return context.WithCancel(parent)
+ }
+ 
+ // Migrate creates the schema if missing. Concurrent replicas are serialized with an advisory lock.

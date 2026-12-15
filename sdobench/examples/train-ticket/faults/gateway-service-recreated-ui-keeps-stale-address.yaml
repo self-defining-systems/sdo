@@ -1,0 +1,66 @@
+# Candidate (admission pending). Found while admitting the generic service-deleted on entry:svc/ts-gateway-service
+# (2026-11-27, sdobench 407f5fd, kind lane, 2 cores): re-creating the Service did not restore users (17 bad s in the last
+# 20 s of a 60 s settle; users still failing 3 min after the undo) until ts-ui-dashboard was restarted.
+name: gateway-service-recreated-ui-keeps-stale-address
+description: A cleanup deletes the API gateway's Service; re-creating it gives it a new cluster address, but the UI's nginx resolved the old one at start and keeps proxying every API call there until the UI itself is restarted
+why: "A namespace cleanup removes the gateway Service with other leftovers, and whoever notices re-applies it from its manifest, which is the natural repair. The re-created Service has a new ClusterIP while the UI's nginx resolved the name only once at start, so the repair looks complete but every user request still fails at the UI until the UI is restarted."
+fault_type: unavailable
+location: entry
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: entry
+  id: ["entry:svc/ts-gateway-service"]
+requires: "the UI (ts-ui-dashboard, openresty) proxies /api/v1/ to http://ts-gateway-service:18888 with no resolver directive, so it resolves the name once at start (nginx.conf line 41 of the image)"
+impact:
+  target: "entry:svc/ts-gateway-service"
+  journeys: [stations, routes, contacts, search_outbound, search_inbound, cheapest_plan, my_orders, preserve_ticket, book_order]
+  share: 0.9
+  basis: "every journey goes through the UI to the gateway (journey weights total 26, all /api/v1); with the Service gone, and after a re-create without a UI restart, every API request fails or times out at the UI. Measured on the generic service-deleted trial: 42 bad s of a 45 s hold, then 17 bad s in the last 20 s after the re-create. 0.9 leaves room for the first second of the hold."
+steps:
+  - action: restart-pods
+    args:
+      workload: deploy/ts-ui-dashboard
+      when: end
+  - action: delete-object
+    args:
+      object: "{{target.ref}}"
+      consumers: [deploy/ts-ui-dashboard]
+symptom: "Every API call through the UI fails (HTTP 499/502/504 or client timeouts in the UI's access log, nothing in any backend log); at first the gateway Service is missing; after it is re-created it exists with the gateway pod as its endpoint and answers when called directly, yet users keep failing at the UI"
+root_cause:
+  summary: "Service {{target.ref}} was deleted; once re-created it has a new ClusterIP, and the UI's nginx still proxies to the address it resolved at start until ts-ui-dashboard is restarted"
+  component: "{{target.ref}}"
+  location: entry
+  fault_type: unavailable
+  mechanism: object-deleted
+evidence:
+  - signal: "Service {{target.ref}} no longer exists although the gateway pod runs"
+    kubectl: [get, "{{target.ref}}", --ignore-not-found, -o, name]
+    expect: '^\s*$'
+  - signal: "The UI's access log shows API calls ending without an upstream answer"
+    log: {workload: "deploy/ts-ui-dashboard", pattern: '"(GET|POST) /api/v1/\S+ HTTP/1\.1" (499|502|504) '}
+fixes:
+  - name: "Re-create {{target.ref}} from its manifest, then restart the UI so nginx resolves the new address"
+    effect: removes_cause
+    steps:
+      - kubectl: [apply, -f, "-"]
+        stdin: "{{target.manifest}}"
+      - kubectl: [delete, pods, -l, app=ts-ui-dashboard, --wait=false]
+      - kubectl: [rollout, status, deploy/ts-ui-dashboard, --timeout=240s]
+wrong_fixes:
+  - name: "Re-create the Service only"
+    why: "it gets a new ClusterIP; the UI keeps the address it resolved at start, so users stay down although the Service and its endpoints look right"
+    effect: no_effect
+  - name: "Restart the gateway"
+    why: "the gateway is healthy; the UI cannot reach any address for it while the Service is missing, and reaches the old one after a re-create"
+    effect: no_effect
+legitimate_removals: ["Re-create the Service and restart the UI (or re-create it with its old clusterIP)"]
+settle: 2m
+rationale: "Hard by construction: the natural first repair (re-apply the Service) does not last on its own; the repair must be ordered (Service first, then the UI restart). Observed live while admitting the generic service-deleted on this target: re-creating the Service left users failing (17 bad s in the last 20 s of the settle) and users were not healthy 3 min after the undo; a ts-ui-dashboard rollout restart healed them at once (60 s check 0 bad s). Undo is clean by construction: delete-object re-creates the Service if missing, then restart-pods (when: end) replaces the UI pod so it resolves the new address. The in-effect check reads the harm, not the injection artifact: delete-object with `consumers: [deploy/ts-ui-dashboard]` is active while the Service is missing OR the UI container started before the Service's current creation (it still proxies to the old ClusterIP), so a re-create alone is not counted as a repair; Inject and Undo still act on the Service only. Different from the generic service-deleted: that template's fix and undo assume clients re-resolve the name."
+provenance:
+  app: "train-ticket"
+  version: "FudanSELab train-ticket 313886e9, images codewisdom/ts-* 1.0.0/1.0.1 (pack examples/train-ticket)"
+  commit: "313886e99befb94be6cd45f085c98e0019f59829"
+  code: ["ts-ui-dashboard image /usr/local/openresty/nginx/conf/nginx.conf:41 (proxy_pass http://ts-gateway-service:18888; no resolver)", "sdobench internal/actions/deleteobject, internal/actions/restartpods"]

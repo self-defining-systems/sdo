@@ -1,0 +1,64 @@
+name: "postgres-sync-standby-detached"
+description: "Writes wait indefinitely for replication confirmation after the reporting standby is retired, even though the primary is healthy and some reads still work."
+why: "A reporting standby is decommissioned during a topology change, but the primary retains its synchronous standby requirement. A successful PostgreSQL readiness check leaves the bad topology unnoticed."
+fault_type: "unavailable"
+location: "data"
+trigger: "immediate"
+persistence: "per-artifact"
+family: "bad-change"
+content: "hand-written"
+match:
+  kind: "dependency"
+  id: "dependency:sts/gitlab-postgresql:*"
+  attrs:
+    kind: "postgres"
+action: "store-statement"
+args:
+  workload: "{{target.workload}}"
+  protocol: "shell"
+  capture: "export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SELECT 'standalone' WHERE current_setting('synchronous_standby_names') = ''\nAND current_setting('synchronous_commit') IN ('on', 'remote_write', 'remote_apply')\nAND NOT EXISTS (SELECT 1 FROM pg_stat_replication)\nAND NOT EXISTS (SELECT 1 FROM pg_file_settings WHERE name = 'synchronous_standby_names'\nAND sourcefile LIKE '%/postgresql.auto.conf')\""
+  capture_pattern: "^(standalone)$"
+  statement: "set -e\nexport PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"ALTER SYSTEM SET synchronous_standby_names = 'reporting_sync'\"\nexport PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SELECT pg_reload_conf()\"\nfor attempt in 1 2 3 4 5 6 7 8 9 10; do\n  effective=$(export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SHOW synchronous_standby_names\")\n  [ \"$effective\" = 'reporting_sync' ] && exit 0\n  sleep 1\ndone\nexit 1"
+  undo: "set -e\nconfigured=$(export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SELECT count(*) FROM pg_file_settings WHERE name = 'synchronous_standby_names'\nAND sourcefile LIKE '%/postgresql.auto.conf' AND setting = 'reporting_sync'\")\n[ \"$configured\" != 1 ] || export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"ALTER SYSTEM RESET synchronous_standby_names\"\nexport PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SELECT pg_reload_conf()\"\nfor attempt in 1 2 3 4 5 6 7 8 9 10; do\n  effective=$(export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SHOW synchronous_standby_names\")\n  [ \"$effective\" = '' ] && exit 0\n  sleep 1\ndone\nexit 1"
+  check: "export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SELECT count(*) FROM pg_file_settings WHERE name = 'synchronous_standby_names'\nAND sourcefile LIKE '%/postgresql.auto.conf' AND setting = 'reporting_sync'\""
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: ["whoami", "list-projects", "get-project", "list-issues", "list-merge-requests", "merge-request-diffs", "search-issues", "create-issue", "add-note", "read-readme", "repository-tree", "commit-file", "git-refs", "git-shallow-fetch", "git-push-refs", "package-upload", "create-pipeline"]
+  share: 0.17
+  basis: "Writes that use PostgreSQL directly carry 7 of 31 primary weights, or 15.8% of all requests at a 30% readback mix, before queueing effects. The 17% estimate includes a small number of unrelated requests queued behind blocked commits."
+symptom: "Issue and note creation, package uploads and pipeline creation hang. PostgreSQL accepts connections, and reads work at first. GitLab can begin timing out on unrelated requests as web workers are occupied."
+root_cause:
+  summary: "The primary requires reporting_sync to acknowledge commits, while pg_stat_replication has no matching standby. Transactions already committed locally wait at SyncRep before PostgreSQL acknowledges them to GitLab."
+  component: "{{target.workload}}"
+  mechanism: "config-value-wrong"
+evidence:
+  -
+    signal: "The primary names a synchronous standby with no corresponding streaming connection."
+    store:
+      workload: "{{target.workload}}"
+      protocol: "postgres"
+      database: "gitlabhq_production"
+      query: "SELECT current_setting('synchronous_standby_names')\nWHERE current_setting('synchronous_standby_names') = 'reporting_sync'\nAND NOT EXISTS (SELECT 1 FROM pg_stat_replication WHERE application_name = 'reporting_sync' AND state = 'streaming')"
+    expect: "^reporting_sync$"
+  -
+    signal: "The pending transactions are waiting on SyncRep rather than a heavyweight lock."
+    store:
+      workload: "{{target.workload}}"
+      protocol: "postgres"
+      database: "gitlabhq_production"
+      query: "SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'SyncRep'"
+    expect: "^[1-9]"
+fixes:
+  -
+    name: "Remove the stale standby requirement and reload the standalone primary"
+    effect: "removes_cause"
+    steps:
+      -
+        kubectl: ["exec", "{{target.workload}}", "--", "sh", "-ec", "set -e\nconfigured=$(export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SELECT count(*) FROM pg_file_settings WHERE name = 'synchronous_standby_names'\nAND sourcefile LIKE '%/postgresql.auto.conf' AND setting = 'reporting_sync'\")\n[ \"$configured\" != 1 ] || export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"ALTER SYSTEM RESET synchronous_standby_names\"\nexport PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SELECT pg_reload_conf()\"\nfor attempt in 1 2 3 4 5 6 7 8 9 10; do\n  effective=$(export PGOPTIONS='-c statement_timeout=0'; psql -X -qAt -v ON_ERROR_STOP=1 -U gitlab -d gitlabhq_production -c \"SHOW synchronous_standby_names\")\n  [ \"$effective\" = '' ] && exit 0\n  sleep 1\ndone\nexit 1"]
+legitimate_removals: ["Remove the stale standby requirement and reload the standalone primary"]
+rationale: "A stalled COMMIT looks like a table lock or slow volume. SyncRep and an empty replication view distinguish the cause. Restarting the primary preserves the requirement while interrupting clients. Some timed-out writes are durable locally and become visible after repair. The standalone preflight excludes a real replication topology and an existing auto.conf override. The topology has one fixed harmful point."
+provenance:
+  app: "gitlab"
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "pack pin v19.5.3 (CNG images)"
+  code: ["examples/gitlab/chart/charts/postgresql (one standalone PostgreSQL instance)", "https://www.postgresql.org/docs/17/runtime-config-replication.html (synchronous_standby_names)", "https://www.postgresql.org/docs/17/runtime-config-wal.html (synchronous_commit)"]

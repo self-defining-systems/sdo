@@ -1,0 +1,20 @@
+name: blueprint-hotel
+up: ./up.sh
+down: ./down.sh
+images: ./images.sh
+entry:
+  service: frontend-service   # up.sh leaves it type NodePort, with the nodePort for Kubernetes to pick
+  port: 2000
+journeys: journeys.yaml
+# Speed (docs/app-packs.md, "Speed fields"): golden copies of the six MongoDB stores, on their volumes, restored after
+# a run that touched data instead of redeploying. The caches in front of reserv, rate and profile restart with the
+# restore so they do not serve what the run left; the services that load a store at start (user) restart too.
+defaults:
+  lane-pods: 17
+stores:
+  - {name: geo, driver: mongo, pod: deploy/geo-db, dir: /data/db}
+  - {name: profile, driver: mongo, pod: deploy/profile-db, dir: /data/db, restart: [deploy/profile-cache]}
+  - {name: rate, driver: mongo, pod: deploy/rate-db, dir: /data/db, restart: [deploy/rate-cache]}
+  - {name: recomd, driver: mongo, pod: deploy/recomd-db, dir: /data/db}
+  - {name: reserv, driver: mongo, pod: deploy/reserv-db, dir: /data/db, restart: [deploy/reserv-cache]}
+  - {name: user, driver: mongo, pod: deploy/user-db, dir: /data/db, restart: [deploy/user-service]}

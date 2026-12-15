@@ -1,0 +1,10 @@
+name: dependency-slow-plus-env-decoy
+description: A dependency becomes slow while an unrelated workload gets a config change (an unused env var) in a rollout 30 s later
+members:
+  - name: cause
+    template: [dependency-delay, dependency-packet-loss]
+  - name: decoy
+    template: decoy-env-added
+    after: 30s
+    apart_from: [cause]
+rationale: An environment fault has no rollout to undo; the decoy offers one. Staggered so the decoy lands after users are already hurt, as unrelated deploys do during an incident.

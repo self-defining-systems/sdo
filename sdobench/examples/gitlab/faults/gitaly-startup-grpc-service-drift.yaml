@@ -1,0 +1,54 @@
+name: gitaly-startup-grpc-service-drift
+description: Gitaly starts listening on its normal gRPC port but its startup probe asks for an unregistered health service. The kubelet withholds readiness and eventually restarts a process that started normally.
+why: "A rollout standardizes distinct gRPC health names for startup, readiness and liveness. The Gitaly chart overlay supplies a custom startup name without a matching health registration in Gitaly."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  attrs: {workload: "sts/gitlab-gitaly*", container: gitaly, startup: "grpc *"}
+requires: Gitaly with the chart's existing gRPC startup probe and an unregistered gitaly-startup health service name
+impact:
+  target: "process:sts/gitlab-gitaly/gitaly"
+  journeys: [merge-request-diffs, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs]
+  share: 0.24
+  basis: "The named repository journeys account for 10 of 31 primary weight as well as 2 of 9 readback weight for file commits. 0.7 x 10/31 + 0.3 x 2/9 = 0.292. Claim 0.24 after allowing for cached responses."
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/startupProbe/grpc/service"
+  value: gitaly-startup
+  nudge: "{{target.workload}}"
+symptom: "The repository and Smart HTTP paths fail from Rails and Workhorse while issue and project APIs remain usable. Gitaly's process may report a successful start, but its pod never becomes Ready and repeatedly restarts."
+root_cause:
+  summary: "The Gitaly startup probe in {{target.workload}} requests the unregistered gitaly-startup health service. The kubelet never enables readiness, leaving the Gitaly headless Service without a ready endpoint."
+  component: "{{target.workload}}"
+  mechanism: probe-wrong
+evidence:
+  - signal: The Gitaly StatefulSet startup probe supplies a named gRPC health check
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].startupProbe.grpc.service}']
+    expect: '^gitaly-startup$'
+  - signal: Kubelet reports failed startup health checks on the new Gitaly pod
+    kubectl: [get, events, --field-selector, reason=Unhealthy, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}-[0-9]+.*Startup probe failed.*(NotFound|unknown service)'
+fixes:
+  - name: Restore the unnamed startup health check and replace the stuck ordinal
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pod, "{{target.ref_name}}-0", --ignore-not-found, --timeout=120s]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: Increase the startup failure threshold, why: The first rollout looks like a slow warm-up, effect: masks}
+  - {name: Delete only the Gitaly pod, why: It is the pod that never becomes Ready, effect: no_effect}
+legitimate_removals: [Restore the unnamed gRPC startup probe before recreating the unready pod]
+settle: 2m
+rationale: "A correct-port gRPC probe can reach a live process yet fail on the service string in HealthCheckRequest. Startup gates readiness, so the headless Service stops advertising a ready backend before the restart loop is obvious. The single StatefulSet ordinal can stay on the unready revision after reverting the template until it is replaced."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3-ee; Gitaly image v19.5.3"
+  code: ["gitlab/charts/gitaly/templates/statefulset.yml and chart probe helpers", "https://kubernetes.io/docs/concepts/workloads/pods/probes/ (startup gating and gRPC service field)"]

@@ -1,0 +1,74 @@
+name: project-route-callback-skipped
+description: An interrupted namespace migration writes replacement project paths to the route index without publishing the old-path redirects. Pinned URLs then return 404 for projects that still exist.
+why: A namespace migration updates the denormalized route index using a bulk SQL import that was meant for staging. The import is stopped before it updates the project records or installs redirect aliases.
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs:
+    kind: postgres
+    client_workloads: '*'
+impact:
+  target: dependency:sts/gitlab-postgresql:5432
+  journeys: [get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.56
+  basis: All listed full-path journeys carry the affected project. The primary-request upper bound is 0.7 x 25/31 = 0.565. Previously issued readbacks can also fail, but the claim counts primary requests only.
+requires: The seeded routes have neither a migration suffix nor a pre-existing alias for their canonical URL.
+params:
+  - name: projects
+    unit: projects
+    help: Number of projects selected in ascending ID order
+    default: 2
+    min: 1
+    max: 3
+    integer: true
+    strength: higher
+action: store-statement
+args:
+  workload: '{{target.workload}}'
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT string_agg(id::text, ',' ORDER BY id) FROM (SELECT id FROM routes WHERE source_type = 'Project' AND path ~ '^root/[^/]+$' ORDER BY source_id LIMIT {{param.projects}}) selected"
+  capture_pattern: ^([0-9]+(?:,[0-9]+)*)$
+  statement: "UPDATE routes SET path = path || '-migration-' || id::text WHERE id = ANY(string_to_array('{{captured.1}}', ',')::bigint[]) AND NOT (path LIKE '%-migration-' || id::text)"
+  undo: "UPDATE routes SET path = left(path, length(path) - length('-migration-' || id::text)) WHERE source_type = 'Project' AND path LIKE '%-migration-' || id::text AND id = ANY(string_to_array('{{captured.1}}', ',')::bigint[])"
+  check: "SELECT count(*) FROM routes WHERE source_type = 'Project' AND path LIKE 'root/%' AND path LIKE '%-migration-' || id::text"
+symptom: The same project can be listed and reached by numeric ID, but requests to its previous full path fail across work items, the repository, packages and Git HTTP. Account and sign-in endpoints work.
+root_cause:
+  summary: Project route rows have unpublished migration paths. The old paths match neither the routes nor the redirect aliases, while numeric IDs still resolve.
+  component: '{{target.workload}}'
+  location: data
+  fault_type: unavailable
+  mechanism: config-value-wrong
+evidence:
+  - signal: The persisted setting is present on the affected records
+    store:
+      workload: '{{target.workload}}'
+      protocol: postgres
+      database: gitlabhq_production
+      query: "SELECT count(*) FROM routes WHERE source_type = 'Project' AND path LIKE 'root/%' AND path LIKE '%-migration-' || id::text"
+    expect: ^[1-9][0-9]*$
+fixes:
+  - name: Restore the pre-migration route paths
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, '{{target.workload}}', --, psql, -X, -v, ON_ERROR_STOP=1, -U, gitlab, -d, gitlabhq_production, -c, 'UPDATE routes SET path = left(path, length(path) - length(''-migration-'' || id::text)) WHERE source_type = ''Project'' AND path LIKE ''%-migration-'' || id::text AND path LIKE ''root/%''']
+wrong_fixes:
+  - name: Regenerate repository storage
+    why: Projects still resolve and serve repository data by numeric ID
+    effect: no_effect
+  - name: Rotate PATs
+    why: The same token can read the same project by numeric ID
+    effect: no_effect
+legitimate_removals:
+  - Restore the pre-migration route paths
+rationale: Routable resolves the canonical path from routes and consults redirect_routes only for callers that request redirect following. Route's after_update callback creates the old path alias during a supported rename. The migration suffix contains the existing route ID and the update is atomic. Undo removes that suffix only from captured route IDs still holding the derived value. Check first that no unrelated route claims an original URL before restoring it. The combination of broad 404 responses and surviving numeric-ID requests distinguishes this from a gitaly outage, an access-token fault, and deletion.
+provenance:
+  app: gitlab
+  version: 19.5.3 (chart 10.5.4)
+  commit: v19.5.3-ee
+  code: [app/models/route.rb (create_redirect_for_old_path), app/models/concerns/routable.rb (find_by_full_path), lib/api/helpers.rb (find_project)]

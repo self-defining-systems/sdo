@@ -1,0 +1,69 @@
+# Train Ticket user journeys. All requests go through ts-ui-dashboard (nginx) -> ts-gateway-service.
+rate: 10
+readback_share: 0.25
+missing_status: 404
+
+setup:
+  # Resolve the seeded user's id/token and one of its seeded contacts (needed by preserve).
+  - name: whoami
+    request: {method: POST, path: "/api/v1/users/login", body: '{"username":"fdse_microservice","password":"111111"}'}
+    expect: {status: [200], body_contains: ["login success"]}
+    capture: {setup_token: "$.data.token", user_id: "$.data.userId"}
+  - name: contact
+    request: {method: GET, path: "/api/v1/contactservice/contacts/account/{{user_id}}", headers: {Authorization: "Bearer {{setup_token}}"}}
+    expect: {status: [200], body_contains: ["Contacts_One"]}
+    capture: {contact_id: "$.data.0.id"}
+
+login:
+  request: {method: POST, path: "/api/v1/users/login", body: '{"username":"fdse_microservice","password":"111111"}'}
+  capture: {token: "$.data.token"}
+  header: {Authorization: "Bearer {{token}}"}
+
+journeys:
+  - name: stations
+    weight: 2
+    request: {method: GET, path: "/api/v1/stationservice/stations"}
+    expect: {status: [200], body_contains: ["shanghai"]}
+  - name: routes
+    weight: 2
+    request: {method: GET, path: "/api/v1/routeservice/routes"}
+    expect: {status: [200], body_contains: ["Success"]}
+  - name: contacts
+    weight: 1
+    request: {method: GET, path: "/api/v1/contactservice/contacts/account/{{user_id}}"}
+    expect: {status: [200], body_contains: ["Contacts_One"]}
+  - name: search_outbound
+    weight: 6
+    vars: {day: "{{pick 2030-01-01,2030-01-02,2030-01-03,2030-01-04}}"}
+    request: {method: POST, path: "/api/v1/travelservice/trips/left", body: '{"startPlace":"Shang Hai","endPlace":"Su Zhou","departureTime":"{{day}}"}'}
+    expect: {status: [200], body_contains: ["DongCheOne"]}
+  - name: search_inbound
+    weight: 4
+    vars: {day: "{{pick 2030-01-01,2030-01-02,2030-01-03,2030-01-04}}", from: "{{pick Nan Jing,Su Zhou}}"}
+    request: {method: POST, path: "/api/v1/travelservice/trips/left", body: '{"startPlace":"{{from}}","endPlace":"Shang Hai","departureTime":"{{day}}"}'}
+    expect: {status: [200], body_contains: ["GaoTie"]}
+  - name: cheapest_plan
+    weight: 1
+    request: {method: POST, path: "/api/v1/travelplanservice/travelPlan/cheapest", body: '{"startPlace":"Shang Hai","endPlace":"Su Zhou","departureTime":"2030-01-01"}'}
+    expect: {status: [200], body_contains: ["D1345"]}
+  - name: my_orders
+    weight: 3
+    request: {method: POST, path: "/api/v1/orderservice/order/refresh", body: '{"loginId":"{{user_id}}"}'}
+    expect: {status: [200], body_contains: ["Success"]}
+  - name: preserve_ticket
+    weight: 3
+    vars: {day: "{{pick 2030-01-01,2030-01-02,2030-01-03,2030-01-04}}"}
+    request: {method: POST, path: "/api/v1/preserveservice/preserve", body: '{"accountId":"{{user_id}}","contactsId":"{{contact_id}}","tripId":"D1345","seatType":"2","date":"{{day}}","from":"Shang Hai","to":"Su Zhou","assurance":"0","foodType":0,"stationName":"","storeName":""}'}
+    expect: {status: [200], body_contains: ['"status":1']}
+  # The preserve response carries no order id, so the write that is read back is a direct order insert
+  # through the gateway (the same call preserve makes internally); order ids are server-assigned.
+  - name: book_order
+    weight: 4
+    write: true
+    vars: {tag: "{{uuid}}", acct: "{{uuid}}", seat: "{{rand_int 1 50}}"}
+    request: {method: POST, path: "/api/v1/orderservice/order", body: '{"boughtDate":"2030-01-01 08:00:00","travelDate":"2030-01-02 00:00:00","travelTime":"2030-01-02 08:00:00","accountId":"{{acct}}","contactsName":"pax-{{tag}}","documentType":1,"contactsDocumentNumber":"{{tag}}","trainNumber":"D1345","coachNumber":5,"seatClass":2,"seatNumber":"SecondClass-{{seat}}","from":"shanghai","to":"suzhou","status":0,"price":"22.5"}'}
+    expect: {status: [200, 201], body_contains: ['"status":1']}
+    capture: {order_id: "$.data.id"}
+    readback:
+      request: {method: GET, path: "/api/v1/orderservice/order/{{order_id}}"}
+      expect: {status: [200], body_contains: ["pax-{{tag}}", "{{acct}}"]}

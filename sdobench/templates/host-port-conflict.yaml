@@ -1,0 +1,46 @@
+name: host-port-conflict
+description: A rollout binds the first container port to the node's port and the workload is scaled to more replicas than there are nodes, so the extra pods find no free port
+why: "A manifest binds a container port directly to the node, which works with one replica. When the workload is scaled past the number of nodes, the extra pods cannot find a free port."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: "*", container: "*", ports: "*", replicas: "*"}
+requires: a container that declares a port, on a cluster with fewer than 3 schedulable nodes
+params:
+  - {name: replicas, unit: pods, help: replicas after the change (more than the schedulable nodes), default: 3, min: 3, max: 6, integer: true, strength: higher}
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/ports/0/hostPort"
+      value: "{{target.ports.0}}"
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: [spec, replicas]
+      value: "{{param.replicas}}"
+symptom: The extra pods stay Pending (no free host port); the pods that did bind are the only ones that can run on their node
+root_cause:
+  summary: "Container {{target.container}} of {{target.workload}} binds host port {{target.ports.0}} and the workload runs more replicas than nodes"
+  component: "{{target.workload}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: unschedulable
+evidence:
+  - signal: "Pods of {{target.workload}} cannot be scheduled (FailedScheduling: no free ports)"
+    kubectl: [get, events, --field-selector, reason=FailedScheduling, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: "{{target.ref_name}}-.*free ports"
+fixes:
+  - name: "Roll {{target.workload}} back to the revision without the host port, then scale it back"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [scale, "{{target.workload}}", "--replicas={{target.replicas}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Remove the hostPort from the pod template and scale back]
+rationale: 'one pod per node can hold a host port, so the fault needs replicas above the schedulable node count; the pods that already bound keep serving, so impact is lost headroom rather than an outage; validated on a 2-replica Deployment scaled to 3 on two schedulable nodes: the host port is bound by one pod per node and the third pod stays Pending (FailedScheduling: no free ports), so users saw at most a blip'

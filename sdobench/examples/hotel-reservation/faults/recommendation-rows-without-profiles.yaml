@@ -1,0 +1,69 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials at the strongest point, 45 s hold, noop runs against a clean baseline); the mild end was revised after admission (rows_pct min 10 -> 30: at 10 only 7 and 2 bad s) and re-admitted on a later main (2 trials, build not recorded).
+# strongest (rows_pct=100): 47/47/47 bad s per trial; mild (rows_pct=30): 34/38; reference fix 3/3 at both points, undo 3/3 and 2/2.
+# noop, 3 valid runs each: 143/147/149 bad s at rows_pct=100 and 118/114/119 of 150 s at rows_pct=30 (spread 5 s) vs 0/0/0 clean. About 22% of requests fail at 100 (the first local suite, stopped early at 64-65 s windows, read 21.7-23.0%) and about 10% at 30.
+name: recommendation-rows-without-profiles
+description: A catalog sync adds recommendation rows for hotels whose profile records are not loaded yet; after the recommendation service reloads its rows, the hotels it returns include ids the profile store does not know, and every recommendation that lists one fails
+why: "The recommendation rows and the profile records come from two ingest jobs, and a new batch of hotels reaches the recommendation store before the profile load catches up. The recommendation service holds its rows in memory and reloads them at its next restart, so nothing changes until then; afterwards it names hotels the profile service cannot find."
+fault_type: wrong
+location: data
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/mongodb-recommendation:27017"
+params:
+  - {name: rows_pct, unit: percent, help: "share of the hotels that get a second row under a new id with the same location, rate and price (a tie in every ranking, so the new id is returned together with the old one); a request fails when the hotel it ranks first has such a row", default: 100, min: 30, max: 100, integer: true, strength: higher}
+impact:
+  target: "dependency:deploy/mongodb-recommendation:27017"
+  journeys: [recommend-dis, recommend-rate, recommend-price]
+  share: 0.23
+  basis: "journey weights of 90: recommend-dis 10, recommend-rate 10, recommend-price 10; in the checker's unit (30% of requests are booking readbacks that never touch this path) that is 0.7 x 30/90 = 23%. At rows_pct 100 every hotel has a twin row, so each of the three rankings returns a hotel with no profile record and the profile call fails or returns a record the frontend cannot render: all recommendation requests fail. Measured with the fault held and nothing done: 21.7-23.0% of all requests failed at rows_pct 100 (the 23% above, every recommendation request) and 9.6-10.4% at rows_pct 30, right at the 10% floor. Search, login and booking do not use the recommendation rows"
+steps:
+  - action: restart-pods
+    args: {workload: "{{target.client_workloads.0}}", when: end, wait_s: 120}
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: recommendation-db
+      statement: 'var c=db.recommendation; var ids=c.distinct("hotelId").filter(function(h){return /^[0-9]+$/.test(h)}); ids.forEach(function(h){ if ((parseInt(h,10)*7919)%100 < {{param.rows_pct}}) { var d=c.findOne({hotelId:h}); c.insertOne({hotelId:"n"+h, lat:d.lat, lon:d.lon, rate:d.rate, price:d.price}); } });'
+      undo: 'db.recommendation.deleteMany({hotelId: /^n[0-9]+$/})'
+      check: 'print(db.recommendation.countDocuments({hotelId: /^n[0-9]+$/}))'
+  - action: restart-pods
+    args: {workload: "{{target.client_workloads.0}}", when: start, wait_s: 120}
+symptom: Recommendation requests fail with HTTP 500 (the profile call fails on an unknown hotel id) or with a dropped connection (the frontend panics rendering a hotel without an address); searches, logins and bookings are fine; every pod is Running and Ready
+root_cause:
+  summary: "mongodb-recommendation holds {{param.rows_pct}}% extra rows (ids n<hotel>) for hotels that have no record in the profile store, and the recommendation service loaded them at its last start"
+  component: "{{target.workload}}"
+  mechanism: data-corrupt
+evidence:
+  - signal: "recommendation-db holds rows whose hotel id has no profile record (ids n1, n2, ...)"
+    store: {workload: "{{target.workload}}", protocol: mongo, database: recommendation-db, query: 'print(db.recommendation.countDocuments({hotelId: /^n[0-9]+$/}))'}
+    expect: '^[1-9]'
+  - signal: "The profile service fails to find a hotel it is asked for"
+    log: {workload: deploy/profile, pattern: 'Failed get hotels data'}
+  - signal: "A recommendation request fails or is dropped"
+    exec:
+      workload: deploy/frontend
+      command: [curl, -s, -m, '10', -o, /dev/null, -w, '%{http_code}', 'http://localhost:5000/recommendations?require=dis&lat=38.02&lon=-122.09']
+    expect: '^(500|000)$'
+fixes:
+  - name: "Delete the rows without profile records and restart the recommendation service (it holds its rows in memory), then flush the profile cache (it may have stored an empty record for the unknown ids)"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, sh, -c, 'mongo --quiet recommendation-db --eval "db.recommendation.deleteMany({hotelId: /^n[0-9]+$/})"']
+      - kubectl: [delete, pod, -l, app=recommendation]
+      - kubectl: [exec, deploy/memcached-profile, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+      - wait: 15s
+wrong_fixes:
+  - {name: "Restart the profile service", why: "it logs the failures", effect: no_effect}
+  - {name: "Flush the profile cache only", why: "the record it served looked empty", effect: no_effect}
+legitimate_removals: ["Remove the extra rows (or load their profiles) and restart the recommendation service"]
+rationale: 'services/recommendation/server.go loads every row of recommendation-db.recommendation into memory in Run (loadRecommendations) and ranks in memory: "dis" returns every hotel at the minimum distance, "rate" every hotel at the maximum rate, "price" every hotel at the minimum price, comparing floats with == and appending all ties. A twin row with the same lat, lon, rate and price therefore tags along with the original in every ranking (checked on the seed in cmd/recommendation/db.go: rate 232 is shared by hotels 9, 24, 39, 54, 69 and the lowest price, 120, belongs to hotel 2 alone; the journeys query around hotels 34-45). The frontend then calls profile.GetProfiles with the id: services/profile/server.go FindOne finds nothing, leaves hotelProf nil, appends it and caches the literal null; the response either fails to marshal (repeated field with a nil element, an Internal error, HTTP 500) or, on a later cache hit, carries an empty Hotel whose nil Address the frontend dereferences in geoJSONResponse (panic, connection closed). The service restarts re-seed duplicates of the original rows only, so the twins survive a restart and are loaded. The rows_pct selection is deterministic ((id*7919) mod 100): at the lower end (30) about three in ten hotels have a twin, so only the requests that rank such a hotel first fail (measured: about 10% of requests at 30, about 22% at 100). The fix flushes the profile cache because the profile service caches the literal null for an unknown id (read in the code; the flush was not tested on its own, the fix restored users 3/3 at both points).'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/recommendation/server.go (Run, loadRecommendations, GetRecommendations), cmd/recommendation/db.go (seed), services/profile/server.go (GetProfiles), services/frontend/server.go (recommendHandler, geoJSONResponse)]

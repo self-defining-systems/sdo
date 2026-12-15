@@ -1,0 +1,47 @@
+name: profile-cache-entry-without-address
+description: The cached profile of hotel 1 in memcached-profile is a partial record without an address (valid JSON); the frontend dereferences the missing address and drops every search that includes the hotel
+why: "A cache is filled by a script or an older version that writes partial records. The service that reads it assumes the address is always there and fails on those entries."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/memcached-profile:11211"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: memcached
+  statement: 'mc "set 1 0 0 62" ''{"id":"1","name":"Clift Hotel","phoneNumber":"(415) 775-4700"}'' >/dev/null'
+  undo: 'mc "delete 1" >/dev/null'
+  check: 'mc "get 1" | grep -c ''4700"}$'' || true'
+impact:
+  target: "dependency:deploy/memcached-profile:11211"
+  journeys: [search]
+  share: 0.23
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); every search that lists hotel 1 is dropped and the five hotels of the search journey include it: 0.7 x 30/90 = 0.23. Measured (check-instance): 166 of 677 requests failed (every search), 44/46 bad s; claimed 0.23"
+symptom: Every search (/hotels) gets its connection closed without an answer (the frontend panics in the handler and net/http recovers); recommendations that do not include hotel 1, logins and bookings are fine; no pod restarts or turns unready
+root_cause:
+  summary: "Memcached-profile holds a profile for hotel 1 without an address; GetProfiles returns cached profiles as they are (no validation, no expiry) and the frontend's geoJSONResponse dereferences the nil address"
+  component: deploy/memcached-profile
+  mechanism: data-corrupt
+evidence:
+  - signal: The frontend logs a recovered panic (nil pointer dereference) while serving requests
+    log: {workload: deploy/frontend, pattern: 'http: panic serving .*nil pointer dereference'}
+  - signal: The cached profile of hotel 1 in memcached-profile has no address, unlike the record in profile-db
+    store: {workload: deploy/memcached-profile, protocol: memcached, query: 'mc "get 1"'}
+    expect: '(?m)4700"\}$'
+fixes:
+  - name: Flush memcached-profile; profiles are read again from profile-db
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/memcached-profile, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+legitimate_removals: [Flush memcached-profile or delete the bad entry]
+rationale: 'services/profile/server.go:118-126 unmarshals cached profiles without checking the error or the fields and returns them; services/frontend/server.go:664-689 (geoJSONResponse) reads h.Address.Lon for every hotel. One bad cache entry therefore breaks every search that lists the hotel (in this app search lists the hotels of all rate plans, hotel 1 among them), while the profile service, memcached and mongo all look healthy. An entry that is not JSON has the same effect (Unmarshal fails silently and leaves Address nil). Closest generic fault: dependency-unreachable on memcached-profile makes the profile service panic on the memcached error (the RPC fails with an error the frontend reports as HTTP 500), affects search and recommendations alike, and ends when the cache is back; this one has no error anywhere except the recovered panic and never ends by itself. The fix flushes from inside the pod rather than restarting it, so it needs no free pod slot.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/profile/server.go (GetProfiles), services/frontend/server.go (geoJSONResponse, searchHandler)]

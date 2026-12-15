@@ -1,0 +1,38 @@
+Social Network example pack
+
+chart/ is derived from the DeathStarBench socialNetwork Helm chart
+(https://github.com/delimitrou/DeathStarBench, socialNetwork/helm-chart/socialnetwork,
+Apache License 2.0, commit 6ecb09706140f8730b5385c08f1386c654c3c526). Copyright the DeathStarBench
+authors. The full license text is in LICENSE.DeathStarBench.
+
+Modifications: symlinks replaced by copies; GitHub-clone init containers removed; Jaeger pinned to 1.57;
+mongod WiredTiger cache bounded and mongo memory limits set; see values-sdobench.yaml for resource overrides.
+
+Bundled third-party sources inside chart/ (copied unmodified from the same DeathStarBench commit):
+
+- chart/charts/nginx-thrift/files/lua-thrift/ (Lua sources, Makefile.am and src/*.c, *.h) is the Apache
+  Thrift Lua library, Apache License 2.0 (text in LICENSE.DeathStarBench). Its upstream NOTICE reads:
+
+    Apache Thrift
+    Copyright (C) 2006 - 2019, The Apache Software Foundation
+
+    This product includes software developed at
+    The Apache Software Foundation (http://www.apache.org/).
+
+  GenericObjectPool.lua, Object.lua, RpcClient.lua and RpcClientFactory.lua in that directory are
+  DeathStarBench additions (author credited in each file).
+- chart/charts/nginx-thrift/files/gen-lua/ is Thrift-generated code from the DeathStarBench
+  social_network.thrift IDL.
+- chart/charts/nginx-thrift/files/keys/ are the self-signed demo TLS certificate and key shipped by
+  DeathStarBench. They are public test material, not secrets; do not use them outside a test cluster.
+- chart/charts/nginx-thrift/files/pages/ and media-frontend/files/ are the DeathStarBench web pages
+  and nginx Lua scripts. The pages load Bootstrap, jQuery, Popper and Font Awesome from public CDNs;
+  none of those libraries is bundled.
+
+chart/charts/*.tgz are unmodified third-party dependency charts, each under its own license:
+Bitnami mongodb-sharded 6.0.1, redis 17.3.7 and redis-cluster 8.1.4 (https://github.com/bitnami/charts,
+Apache-2.0, each embedding the Bitnami common chart), and evryfs mcrouter 0.3.0
+(https://github.com/evryfs/helm-charts, under that repository's license; it embeds Bitnami memcached
+5.15.8, Apache-2.0). They are disabled by the values used here.
+
+up.sh, journeys.yaml and tools/ are original to this repository.

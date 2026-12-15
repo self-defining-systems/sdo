@@ -1,0 +1,936 @@
+{
+  "namespace": "shop",
+  "generated_at": "2026-11-11T06:12:24.238989763Z",
+  "sample_seconds": 5,
+  "samples": 3,
+  "targets": [
+    {
+      "id": "config:deploy/api/api/DATABASE_URL",
+      "kind": "config",
+      "attrs": {
+        "container": "api",
+        "key": "DATABASE_URL",
+        "looks_like": "address",
+        "name": "DATABASE_URL",
+        "object": "secret/postgres",
+        "resolves_to_service": "postgres",
+        "source": "secret/postgres#DATABASE_URL",
+        "via": "env",
+        "workload": "deploy/api",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env DATABASE_URL from secret/postgres#DATABASE_URL; value looks like address of service postgres"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/api/api/DB_POOL_SIZE",
+      "kind": "config",
+      "attrs": {
+        "container": "api",
+        "looks_like": "number",
+        "name": "DB_POOL_SIZE",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/api",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env DB_POOL_SIZE from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/api/api/DB_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "api",
+        "looks_like": "duration",
+        "name": "DB_TIMEOUT",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/api",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env DB_TIMEOUT from literal; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/api/api/PORT",
+      "kind": "config",
+      "attrs": {
+        "container": "api",
+        "looks_like": "number",
+        "name": "PORT",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/api",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env PORT from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/api/api/REDIS_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "api",
+        "looks_like": "address",
+        "name": "REDIS_ADDR",
+        "resolves_to_service": "redis",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/api",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env REDIS_ADDR from literal; value looks like address of service redis"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/api/api/REDIS_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "api",
+        "looks_like": "duration",
+        "name": "REDIS_TIMEOUT",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/api",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env REDIS_TIMEOUT from literal; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/api/api/object:secret/postgres",
+      "kind": "config",
+      "attrs": {
+        "container": "api",
+        "keys": [
+          "DATABASE_URL",
+          "POSTGRES_PASSWORD"
+        ],
+        "object": "secret/postgres",
+        "object_kind": "secret",
+        "object_name": "postgres",
+        "read_via": [
+          "env"
+        ],
+        "source": "object",
+        "workload": "deploy/api"
+      },
+      "evidence": [
+        "secret postgres read by deploy/api (env)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/worker/worker/DATABASE_URL",
+      "kind": "config",
+      "attrs": {
+        "container": "worker",
+        "key": "DATABASE_URL",
+        "looks_like": "address",
+        "name": "DATABASE_URL",
+        "object": "secret/postgres",
+        "resolves_to_service": "postgres",
+        "source": "secret/postgres#DATABASE_URL",
+        "via": "env",
+        "workload": "deploy/worker",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env DATABASE_URL from secret/postgres#DATABASE_URL; value looks like address of service postgres"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/worker/worker/DB_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "worker",
+        "looks_like": "duration",
+        "name": "DB_TIMEOUT",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/worker",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env DB_TIMEOUT from literal; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/worker/worker/object:secret/postgres",
+      "kind": "config",
+      "attrs": {
+        "container": "worker",
+        "keys": [
+          "DATABASE_URL",
+          "POSTGRES_PASSWORD"
+        ],
+        "object": "secret/postgres",
+        "object_kind": "secret",
+        "object_name": "postgres",
+        "read_via": [
+          "env"
+        ],
+        "source": "object",
+        "workload": "deploy/worker"
+      },
+      "evidence": [
+        "secret postgres read by deploy/worker (env)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:sts/postgres/postgres/PGDATA",
+      "kind": "config",
+      "attrs": {
+        "container": "postgres",
+        "name": "PGDATA",
+        "source": "literal",
+        "via": "env",
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "env PGDATA from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:sts/postgres/postgres/POSTGRES_DB",
+      "kind": "config",
+      "attrs": {
+        "container": "postgres",
+        "name": "POSTGRES_DB",
+        "source": "literal",
+        "via": "env",
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "env POSTGRES_DB from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:sts/postgres/postgres/POSTGRES_PASSWORD",
+      "kind": "config",
+      "attrs": {
+        "container": "postgres",
+        "key": "POSTGRES_PASSWORD",
+        "name": "POSTGRES_PASSWORD",
+        "object": "secret/postgres",
+        "source": "secret/postgres#POSTGRES_PASSWORD",
+        "via": "env",
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "env POSTGRES_PASSWORD from secret/postgres#POSTGRES_PASSWORD"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:sts/postgres/postgres/POSTGRES_USER",
+      "kind": "config",
+      "attrs": {
+        "container": "postgres",
+        "name": "POSTGRES_USER",
+        "source": "literal",
+        "via": "env",
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "env POSTGRES_USER from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:sts/postgres/postgres/object:secret/postgres",
+      "kind": "config",
+      "attrs": {
+        "container": "postgres",
+        "keys": [
+          "DATABASE_URL",
+          "POSTGRES_PASSWORD"
+        ],
+        "object": "secret/postgres",
+        "object_kind": "secret",
+        "object_name": "postgres",
+        "read_via": [
+          "env"
+        ],
+        "source": "object",
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "secret postgres read by sts/postgres (env)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "data:pvc/data-postgres-0",
+      "kind": "data",
+      "attrs": {
+        "container": "postgres",
+        "mount_path": "/var/lib/postgresql/data",
+        "node": "fza-shop-control-plane",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "sts/postgres"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim data-postgres-0 mounted by sts/postgres"
+      ]
+    },
+    {
+      "id": "delivery:deploy/api/api",
+      "kind": "delivery",
+      "attrs": {
+        "container": "api",
+        "holds_data": false,
+        "image": "sdobench/shop@sha256:f6e31e7593c74cc9ecc98fc6e4fb71d40382b0d1bdbc9f846169d44500abc586",
+        "pod_selector": "app=api",
+        "revision": "2",
+        "workload": "deploy/api"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/redis/redis",
+      "kind": "delivery",
+      "attrs": {
+        "container": "redis",
+        "holds_data": true,
+        "image": "redis@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90",
+        "pod_selector": "app=redis",
+        "revision": "2",
+        "workload": "deploy/redis"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/worker/worker",
+      "kind": "delivery",
+      "attrs": {
+        "container": "worker",
+        "holds_data": false,
+        "image": "sdobench/shop@sha256:f6e31e7593c74cc9ecc98fc6e4fb71d40382b0d1bdbc9f846169d44500abc586",
+        "pod_selector": "app=worker",
+        "revision": "2",
+        "workload": "deploy/worker"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:sts/postgres/postgres",
+      "kind": "delivery",
+      "attrs": {
+        "container": "postgres",
+        "holds_data": true,
+        "image": "postgres@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657",
+        "pod_selector": "app=postgres",
+        "revision": "postgres-7dd65785d6",
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "dependency:deploy/redis:6379",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/api"
+        ],
+        "clients": [
+          "api"
+        ],
+        "kind": "redis",
+        "pod_port": 6379,
+        "port": 6379,
+        "service": "redis",
+        "stateful": false,
+        "workload": "deploy/redis"
+      },
+      "evidence": [
+        "handshake redis-ping on redis:6379: reply 0x2b504f4e470d0a -\u003e redis"
+      ]
+    },
+    {
+      "id": "dependency:sts/postgres:5432",
+      "kind": "dependency",
+      "attrs": {
+        "app_database": "shop",
+        "app_password_in": "url",
+        "app_password_secret": "postgres#DATABASE_URL",
+        "app_user": "shop",
+        "client_workloads": [
+          "deploy/api",
+          "deploy/worker"
+        ],
+        "clients": [
+          "api",
+          "worker"
+        ],
+        "kind": "postgres",
+        "pod_port": 5432,
+        "port": 5432,
+        "service": "postgres",
+        "stateful": true,
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "handshake postgres-sslrequest on postgres:5432: reply 0x4e -\u003e postgres",
+        "clients connect as user \"shop\" (credentials found in their environment)",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "entry:svc/api",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.233.193",
+        "external": true,
+        "external_via": "nodeport",
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "api"
+          },
+          "spec": {
+            "externalTrafficPolicy": "Cluster",
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "http",
+                "nodePort": 30080,
+                "port": 8080,
+                "protocol": "TCP",
+                "targetPort": 8080
+              }
+            ],
+            "selector": {
+              "app": "api"
+            },
+            "sessionAffinity": "None",
+            "type": "NodePort"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "http",
+            "node_port": 30080,
+            "port": 8080,
+            "protocol": "TCP",
+            "target_port": 8080
+          }
+        ],
+        "selector": {
+          "app": "api"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "NodePort",
+        "workloads": [
+          "deploy/api"
+        ]
+      },
+      "evidence": [
+        "service api type NodePort",
+        "externally exposed via nodeport"
+      ]
+    },
+    {
+      "id": "entry:svc/postgres",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "None",
+        "external": false,
+        "headless": true,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "postgres"
+          },
+          "spec": {
+            "clusterIP": "None",
+            "clusterIPs": [
+              "None"
+            ],
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "pg",
+                "port": 5432,
+                "protocol": "TCP",
+                "targetPort": 5432
+              }
+            ],
+            "selector": {
+              "app": "postgres"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "postgres",
+            "name": "pg",
+            "port": 5432,
+            "protocol": "TCP",
+            "target_port": 5432
+          }
+        ],
+        "selector": {
+          "app": "postgres"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "sts/postgres"
+        ]
+      },
+      "evidence": [
+        "service postgres type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/redis",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.47.18",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "redis"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "redis",
+                "port": 6379,
+                "protocol": "TCP",
+                "targetPort": 6379
+              }
+            ],
+            "selector": {
+              "app": "redis"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "redis",
+            "name": "redis",
+            "port": 6379,
+            "protocol": "TCP",
+            "target_port": 6379
+          }
+        ],
+        "selector": {
+          "app": "redis"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/redis"
+        ]
+      },
+      "evidence": [
+        "service redis type ClusterIP"
+      ]
+    },
+    {
+      "id": "link:api-\u003epostgres:5432",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/api",
+        "client_name": "api",
+        "client_pods": [
+          "api-9b8657f7d-fx95f",
+          "api-9b8657f7d-k7ffb"
+        ],
+        "connections": 48,
+        "dest_pod_port": 5432,
+        "dest_protocol": "postgres",
+        "dest_workload": "sts/postgres",
+        "destination": "postgres",
+        "port": 5432,
+        "samples_seen": 3,
+        "samples_total": 3,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.0.18:5432 seen in 3/3 samples (48 connection observations) in /proc/net/tcp of pods api-9b8657f7d-fx95f,api-9b8657f7d-k7ffb"
+      ]
+    },
+    {
+      "id": "link:api-\u003eredis:6379",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/api",
+        "client_name": "api",
+        "client_pods": [
+          "api-9b8657f7d-fx95f",
+          "api-9b8657f7d-k7ffb"
+        ],
+        "connections": 48,
+        "dest_pod_port": 6379,
+        "dest_protocol": "redis",
+        "dest_workload": "deploy/redis",
+        "destination": "redis",
+        "port": 6379,
+        "samples_seen": 3,
+        "samples_total": 3,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.47.18:6379 seen in 3/3 samples (48 connection observations) in /proc/net/tcp of pods api-9b8657f7d-fx95f,api-9b8657f7d-k7ffb"
+      ]
+    },
+    {
+      "id": "link:worker-\u003epostgres:5432",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/worker",
+        "client_name": "worker",
+        "client_pods": [
+          "worker-7f75b96f75-npqq5"
+        ],
+        "connections": 3,
+        "dest_pod_port": 5432,
+        "dest_protocol": "postgres",
+        "dest_workload": "sts/postgres",
+        "destination": "postgres",
+        "port": 5432,
+        "samples_seen": 3,
+        "samples_total": 3,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.0.18:5432 seen in 3/3 samples (3 connection observations) in /proc/net/tcp of pods worker-7f75b96f75-npqq5"
+      ]
+    },
+    {
+      "id": "platform:deploy/api",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fza-shop-control-plane": 2
+        },
+        "pod_selector": "app=api",
+        "replicas": 2,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/api"
+      ]
+    },
+    {
+      "id": "platform:deploy/redis",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fza-shop-control-plane": 1
+        },
+        "pod_selector": "app=redis",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/redis"
+      ]
+    },
+    {
+      "id": "platform:deploy/worker",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fza-shop-control-plane": 1
+        },
+        "pod_selector": "app=worker",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/worker"
+      ]
+    },
+    {
+      "id": "platform:sts/postgres",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fza-shop-control-plane": 1
+        },
+        "pod_selector": "app=postgres",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of sts/postgres"
+      ]
+    },
+    {
+      "id": "process:deploy/api/api",
+      "kind": "process",
+      "attrs": {
+        "container": "api",
+        "container_copy": {
+          "image": "sdobench/shop@sha256:f6e31e7593c74cc9ecc98fc6e4fb71d40382b0d1bdbc9f846169d44500abc586",
+          "name": "api-sidecar",
+          "ports": [
+            {
+              "containerPort": 8080,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "cpu": "500m",
+              "memory": "256Mi"
+            },
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/shop@sha256:f6e31e7593c74cc9ecc98fc6e4fb71d40382b0d1bdbc9f846169d44500abc586",
+        "init_containers": 0,
+        "limits": {
+          "cpu": "500m",
+          "memory": "256Mi"
+        },
+        "liveness": "httpGet /healthz:8080 period=10s failures=3",
+        "pod_selector": "app=api",
+        "ports": [
+          8080
+        ],
+        "readiness": "httpGet /readyz:8080 period=3s failures=2",
+        "ready_replicas": 2,
+        "replicas": 2,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/api"
+      },
+      "evidence": [
+        "pod template of deploy/api"
+      ]
+    },
+    {
+      "id": "process:deploy/redis/redis",
+      "kind": "process",
+      "attrs": {
+        "container": "redis",
+        "container_copy": {
+          "image": "redis@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90",
+          "name": "redis-sidecar",
+          "ports": [
+            {
+              "containerPort": 6379,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "cpu": "250m",
+              "memory": "128Mi"
+            },
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "redis@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90",
+        "init_containers": 0,
+        "limits": {
+          "cpu": "250m",
+          "memory": "128Mi"
+        },
+        "liveness": "",
+        "pod_selector": "app=redis",
+        "ports": [
+          6379
+        ],
+        "readiness": "exec period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "redis-server",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/redis"
+      },
+      "evidence": [
+        "pod template of deploy/redis"
+      ]
+    },
+    {
+      "id": "process:deploy/worker/worker",
+      "kind": "process",
+      "attrs": {
+        "container": "worker",
+        "container_copy": {
+          "image": "sdobench/shop@sha256:f6e31e7593c74cc9ecc98fc6e4fb71d40382b0d1bdbc9f846169d44500abc586",
+          "name": "worker-sidecar",
+          "resources": {
+            "limits": {
+              "cpu": "250m",
+              "memory": "128Mi"
+            },
+            "requests": {
+              "cpu": "25m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/shop@sha256:f6e31e7593c74cc9ecc98fc6e4fb71d40382b0d1bdbc9f846169d44500abc586",
+        "init_containers": 0,
+        "limits": {
+          "cpu": "250m",
+          "memory": "128Mi"
+        },
+        "liveness": "",
+        "pod_selector": "app=worker",
+        "ports": null,
+        "readiness": "",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "25m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/worker"
+      },
+      "evidence": [
+        "pod template of deploy/worker"
+      ]
+    },
+    {
+      "id": "process:sts/postgres/postgres",
+      "kind": "process",
+      "attrs": {
+        "container": "postgres",
+        "container_copy": {
+          "image": "postgres@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657",
+          "name": "postgres-sidecar",
+          "ports": [
+            {
+              "containerPort": 5432,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "cpu": "500m",
+              "memory": "512Mi"
+            },
+            "requests": {
+              "cpu": "100m",
+              "memory": "128Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "postgres@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657",
+        "init_containers": 0,
+        "limits": {
+          "cpu": "500m",
+          "memory": "512Mi"
+        },
+        "liveness": "",
+        "pod_selector": "app=postgres",
+        "ports": [
+          5432
+        ],
+        "readiness": "exec period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "128Mi"
+        },
+        "runtime": "postgres",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "RollingUpdate",
+        "workload": "sts/postgres"
+      },
+      "evidence": [
+        "pod template of sts/postgres"
+      ]
+    }
+  ]
+}

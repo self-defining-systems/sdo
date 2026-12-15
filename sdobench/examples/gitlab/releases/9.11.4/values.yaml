@@ -1,0 +1,7 @@
+# Chart 9.x still bundles Bitnami PostgreSQL and Redis; the pack brings its own (gitlab-postgresql, gitlab-redis,
+# same object names), so turn the bundled ones off. Chart 10.0 removed them (and ignores these keys).
+gitlab:
+  postgresql:
+    install: false
+  redis:
+    install: false

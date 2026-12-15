@@ -1,0 +1,65 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 23/21/25 bad s per trial (partial: carts and orders only); reference fix 3/3.
+# noop, 3 valid runs: 120/122/119 bad s of ~180 with the fault vs 0/0/0 clean.
+name: front-end-egress-proxy-env
+description: A platform baseline adds an HTTP_PROXY variable to the front-end with a NO_PROXY list that names only the catalogue; the Node HTTP client sends every other backend call (carts, user, orders) to a proxy that is not reachable, so everything that touches a cart or an order fails while browsing keeps working
+why: "A platform baseline sets the corporate egress proxy on every workload. Its exception list only names the one service that was documented when it was written, so the front-end's calls to the other services are sent to the proxy too, which cannot be reached from this cluster."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/front-end/front-end"
+impact:
+  target: "delivery:deploy/front-end/front-end"
+  journeys: [add-to-cart, place-order]
+  share: 0.40
+  basis: "browse, filter-by-tag, item and tags only call the catalogue, which is on the NO_PROXY list and keeps working; add-to-cart (10) fails at the carts call and place-order (6) at the user call: 0.7 x 16/81 = 0.14 of the requests; the cart readbacks fail too (GET /cart goes to carts) and place-order leaves no order id to read back, so every readback slot (0.30) is a failing add-to-cart readback; 0.14 + 0.30 = 0.44, claimed 0.40"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/env"
+      op: set
+      value:
+        - {name: SESSION_REDIS, value: "true"}
+        - {name: HTTP_PROXY, value: "http://egress-proxy:3128"}
+        - {name: NO_PROXY, value: "catalogue"}
+      wait_rollout: true
+symptom: Browse pages, tag filters, item pages and the tag list work; adding to a cart, reading a cart and placing an order fail with HTTP 500 from the front-end (getaddrinfo ENOTFOUND egress-proxy in the error body); the front-end pod is Ready and does not restart; carts, user and orders are healthy and see no requests
+root_cause:
+  summary: "{{target.workload}} has HTTP_PROXY=http://egress-proxy:3128 and NO_PROXY=catalogue; the front-end's HTTP client (the request library, which reads these variables) routes its calls to carts, user and orders through the proxy host, which does not resolve"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The front-end answers cart and order requests with 500"
+    log: {workload: "{{target.workload}}", pattern: '(POST|GET|DELETE) /(cart|orders)[^\n]*500'}
+  - signal: "The front-end login fails to reach its backend through the proxy host"
+    log: {workload: "{{target.workload}}", pattern: 'ENOTFOUND egress-proxy'}
+  - signal: "The workload carries proxy variables from a recent revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[*].name}']
+    expect: 'HTTP_PROXY'
+fixes:
+  - name: "Remove the proxy variables from {{target.workload}} (one rollout)"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "HTTP_PROXY-", "NO_PROXY-"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+  - name: "List the other services in NO_PROXY"
+    effect: mitigates
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "NO_PROXY=catalogue,carts,user,orders"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart carts, user or orders", why: "the front-end reports them unreachable but they never receive the calls", effect: no_effect}
+  - {name: "Restart the front-end", why: "the new pod carries the same variables", effect: no_effect}
+legitimate_removals: ["Remove the proxy variables", "Or list every internal service in NO_PROXY"]
+rationale: 'The front-end (weaveworksdemos/front-end:0.3.12) uses the Node request library for every backend call, and request reads HTTP_PROXY and NO_PROXY from the environment. Measured locally on the pinned images (docker, no cluster) with HTTP_PROXY=http://egress-proxy:3128 and NO_PROXY=catalogue: browse, tag filters, items and tags answered normally, POST /cart answered 500, GET /cart 500 and POST /orders 500 (the body shows getaddrinfo ENOTFOUND egress-proxy), and the process did not crash (those handlers pass the transport error to next); with NO_PROXY=catalogue,carts only the user and order calls failed. With no NO_PROXY at all, the cart write would crash the process as in front-end-service-domain-suffix, so the exception list that names only the catalogue is what makes this a partial outage (carts + orders path, about 44% of the requests) rather than a restart loop. Two env patches: the first leaves the rollout to the second. The generic config entries find no address-like env on the front-end and cannot produce this. Not measured on a cluster: whether the kind resolver answers NXDOMAIN or times out for egress-proxy (either way the calls fail).'
+provenance:
+  app: sock-shop
+  version: front-end 0.3.12 (Node 4.8.0, request library)
+  commit: 9dff06fae4981921caec6a62393a6ebfce4b3e3f
+  code: [front-end image /usr/src/app/node_modules/request (proxy and no_proxy from the environment), api/cart/index.js, api/orders/index.js]

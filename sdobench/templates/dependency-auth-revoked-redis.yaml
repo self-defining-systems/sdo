@@ -1,0 +1,41 @@
+name: dependency-auth-revoked-redis
+description: Revokes the read and write command categories of Redis's default user (the one clients log in as) through its ACL, keeping ACL and CONFIG for the operator
+why: "A hardening change restricts the default user's command set, for example to meet an access policy, and forgets that the application logs in as that user. Management commands still work, so the server looks healthy to an operator."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: redis, workload: "*", client_workloads: "*"}
+requires: a redis 7 dependency whose clients use the default user
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  capture: "ACL LIST"
+  capture_pattern: '(?m)^user default (.*)$'
+  statement: "ACL SETUSER default -@read -@write"
+  undo: "ACL SETUSER default reset {{captured}}"
+  check: "ACL DRYRUN default get sdobench-probe"
+  check_match: 'no permissions'
+symptom: The app's connections stay open but every read and write command is refused with NOPERM; the app's cache or store calls fail
+root_cause:
+  summary: "The default user of {{target.workload}} lost its read and write permissions (ACL)"
+  component: "{{target.workload}}"
+  mechanism: credentials-revoked
+evidence:
+  - signal: "The ACL of the default user in {{target.workload}} excludes the read and write categories"
+    store: {workload: "{{target.workload}}", protocol: redis, query: "ACL LIST"}
+    expect: 'user default .*-@read.*-@write|user default .*-@write'
+  - signal: "Clients of {{target.workload}} log NOPERM errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'NOPERM|no permissions'}
+fixes:
+  - name: "Restore the default user's permissions on {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, ACL, SETUSER, default, "+@all"]
+legitimate_removals: [Grant the default user its commands again]
+rationale: the default user is used because clients without credentials log in as it; the ACL and CONFIG commands stay allowed so the fault can be undone. Undo rewrites the user from the captured ACL line. A restart of redis also clears it (ACLs set at runtime are not persisted without an aclfile)

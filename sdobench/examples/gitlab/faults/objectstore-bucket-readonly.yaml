@@ -1,0 +1,51 @@
+name: objectstore-bucket-readonly
+description: The object store marks GitLab's packages bucket read-only (what SeaweedFS quota enforcement does to a bucket over its quota); every package upload fails with HTTP 500 while downloads of stored packages and everything else keep working
+why: "The object store enforces a quota and marks a bucket read-only once it is over. Uploads fail, while downloads and the rest of the application keep working."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-objectstore:8333"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: shell
+  statement: 'echo "Run fs.configure -locationPrefix=/buckets/gitlab-packages/ -readOnly -apply" | weed shell -master=localhost:9333 | grep -q "\"readOnly\": true"'
+  undo: 'if echo fs.configure | weed shell -master=localhost:9333 | grep -A8 "\"locationPrefix\": \"/buckets/gitlab-packages/\"" | grep -q "\"readOnly\": true"; then echo "Run fs.configure -locationPrefix=/buckets/gitlab-packages/ -delete -apply" | weed shell -master=localhost:9333 >/dev/null; fi'
+  check: 'echo fs.configure | weed shell -master=localhost:9333 | grep -A8 "\"locationPrefix\": \"/buckets/gitlab-packages/\"" | grep -c "\"readOnly\": true" || true'
+impact:
+  target: "dependency:sts/gitlab-objectstore:8333"
+  journeys: [package-upload]
+  share: 0.067
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every upload fails with 500; downloads of stored packages (the readbacks) keep working: (1-0.3) x (3)/31 = 0.068; measured (pack README): noop 59, 52, 55 bad s. Claimed 0.067."
+  below_floor: "admitted live: every package upload fails, 52-59 noop bad s of ~190 (pack README)"
+symptom: Every generic package upload (PUT .../packages/generic/...) answers HTTP 500 within about 100 ms; downloads of packages stored before keep answering 200; issues, merge requests, repositories, git over HTTP and pipelines are unaffected; every pod stays Running and Ready, and nothing ends it by itself
+root_cause:
+  summary: "The filer configuration of gitlab-objectstore marks /buckets/gitlab-packages/ read-only, so the S3 gateway cannot assign a volume for any new object and rejects every PutObject with 403 AccessDenied; workhorse turns the failed direct upload into HTTP 500"
+  component: sts/gitlab-objectstore
+  mechanism: read-only
+evidence:
+  - signal: The object store's filer configuration has a read-only location for the packages bucket
+    store: {workload: sts/gitlab-objectstore, protocol: shell, query: 'echo fs.configure | weed shell -master=localhost:9333 | grep -A8 "\"locationPrefix\": \"/buckets/gitlab-packages/\"" | grep -c "\"readOnly\": true" || true'}
+    expect: '^[1-9]'
+  - signal: The object store logs uploads refused because the bucket is read-only
+    log: {workload: sts/gitlab-objectstore, pattern: 'read only: /buckets/gitlab-packages/'}
+  - signal: Workhorse logs the package upload's PutObject failing with 403 AccessDenied
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'PutObject, https response error StatusCode: 403.*AccessDenied'}
+fixes:
+  - name: Make the packages bucket writable again (remove the read-only location from the filer configuration)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-objectstore, --, sh, -c, 'echo "Run fs.configure -locationPrefix=/buckets/gitlab-packages/ -delete -apply" | weed shell -master=localhost:9333']
+legitimate_removals: ["Run fs.configure -locationPrefix=/buckets/gitlab-packages/ -readOnly=false (or -delete) -apply in the object store's weed shell", "Run s3.bucket.quota -op=remove on the bucket (clears the read-only flag quota enforcement set)"]
+rationale: 'GitLab uploads a generic package through workhorse: rails authorizes the upload (/authorize, "Pending direct upload prepared"), workhorse PUTs the body straight to the object store with its own S3 client and finalizes with rails only on success (consolidated object storage, direct upload). SeaweedFS keeps per-path storage rules in the filer configuration (fs.configure); a location with readOnly true makes the filer refuse to assign a volume ("read only: /buckets/gitlab-packages/ (e.g. bucket over quota)"), which the S3 gateway returns as 403 AccessDenied; workhorse logs "error uploading S3 session ... AccessDenied" and answers 500. Reads go through the filer to existing volumes, so downloads (rails answers SendURL, workhorse fetches the presigned URL) keep working. Measured on kind (gl4): PUT 500 in 75-80 ms, downloads of earlier packages 200, the three evidence lines present; after fs.configure -delete the next upload answered 201. check-instance (gl4, 6 req/s, hold 45 s): 276 requests, 3 failed (every package upload in the window; the package journey is 1 of 29 by weight, so about 5 uploads a minute), 3/46 bad s, evidence 3/3 (none before inject); after the fix 1 bad s in the last 20 s (noise floor), fault inactive; a 60 s traced run with the fault held showed 5 of 5 uploads failing with 500 and no other failure. The user-visible impact is small by construction (only uploads), close to the noise floor in bad seconds; a grader should look at the package journey. Marking the bucket''s volumes read-only (volume.mark -collection gitlab-packages -readonly) was tried first and does not work: the master grows 7 new writable volumes for the collection at the next upload, so users see nothing and the undo cannot remove the grown volumes. The undo deletes the location entry only while it is still read-only (an operator''s own fix is left alone); the pack starts with no filer locations, so the delete restores the configuration exactly. Closest generic faults: dependency-unreachable or network-policy-deny on the object store fail downloads as well (and slowly, with timeouts); here the store is up, reads work and only writes to one bucket fail, quickly.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: [workhorse/internal/upload (direct upload to object storage), lib/api/generic_packages.rb (upload authorize/finalize, download via send_upload)]
+  notes: SeaweedFS from the pack's objectstore subchart (weed server with -filer -s3). The quota path (s3.bucket.quota + s3.bucket.quota.enforce -apply) sets the same read-only flag; the entry sets it directly because the seed bucket is far below any quota.

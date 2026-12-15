@@ -1,0 +1,49 @@
+name: rwo-volume-shared
+description: A Deployment that owns a single-writer volume is switched to a rolling update and restarted, so the new pod starts while the old one still holds the volume
+why: "A deployment strategy is changed to roll gradually, but the volume allows a single writer. The new pod starts while the old one still holds the volume and neither works as expected."
+fault_type: unavailable
+location: data
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: data
+  attrs: {workloads: "[deploy/*", volume: "*"}
+requires: a Deployment that mounts a ReadWriteOnce PersistentVolumeClaim
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workloads.0}}"
+      path: [spec, strategy]
+      value:
+        type: RollingUpdate
+        rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  - action: patch-field
+    args:
+      object: "{{target.workloads.0}}"
+      path: [spec, template, metadata, annotations]
+      value: {kubectl.kubernetes.io/restartedAt: "2026-01-01T00:00:00Z"}
+symptom: The rollout never finishes; the new pod cannot get the volume the old pod holds (it stays Pending or ContainerCreating, or its process fails on the data directory lock and crash-loops); the old pod keeps serving
+root_cause:
+  summary: "Workload {{target.workloads.0}} rolls out with a surge pod while its volume {{target.ref_name}} (ReadWriteOnce) is still held by the old pod"
+  component: "{{target.workloads.0}}"
+  location: data
+  fault_type: unavailable
+  mechanism: volume-unavailable
+evidence:
+  - signal: "The update strategy of {{target.workloads.0}} is RollingUpdate although it owns a single-writer volume"
+    kubectl: [get, "{{target.workloads.0}}", -o, 'jsonpath={.spec.strategy.type}']
+    expect: '^RollingUpdate$'
+  - signal: "Two pods of {{target.workloads.0}} exist and the new one is not Ready"
+    kubectl: [get, "{{target.workloads.0}}", -o, 'jsonpath={.status.replicas}/{.status.readyReplicas}']
+    expect: '^[2-9]/1$'
+fixes:
+  - name: "Switch {{target.workloads.0}} back to Recreate and roll it back"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.workloads.0}}", --type=json, -p, '[{"op":"replace","path":"/spec/strategy","value":{"type":"Recreate"}}]']
+      - kubectl: [rollout, undo, "{{target.workloads.0}}"]
+      - kubectl: [rollout, status, "{{target.workloads.0}}", --timeout=240s]
+legitimate_removals: [Use the Recreate strategy for a Deployment with a single-writer volume (or a StatefulSet)]
+rationale: 'on a cloud disk the second pod fails with Multi-Attach; on a local volume the pod either lands on the same node and the database refuses the locked data directory, or cannot land at all; validated on a Deployment whose strategy was Recreate: the old pod keeps serving, so users are not hurt, but the rollout never finishes'

@@ -90,6 +90,8 @@ FILES = {
         "func TestOther(t *testing.T) {}\n"
     ),
     "tests/unit/test_tool.py": "def test_tool():\n    pass\n",
+    "sdobench/go.mod": "module m/bench\n\ngo 1.26\n",
+    "sdobench/deploy/walk_test.go": 'package deploy\n\nfunc TestW(t *testing.T) { filepath.WalkDir("..", nil) }\n',
     "tests/unit/slow/__init__.py": "",
     "tests/unit/slow/test_slow.py": "import pkg.lonely\n",
 }
@@ -191,6 +193,20 @@ def test_marked_go_guards_run_in_packages_the_selection_skips(repo: Path, config
     assert select.shard_go_guards(plan(repo, config, "gob/other/other.go"), config, "rest")[1] == []
     # documentation-only changes still run the guards
     assert plan(repo, config, "README.md").go_guards == result.go_guards
+
+
+def test_a_tree_with_its_own_workflow_selects_only_the_guards(repo: Path, config: select.Config) -> None:
+    result = plan(repo, config, "sdobench/go.mod", "sdobench/deploy/walk_test.go", deleted=("sdobench/gone.go",))
+    assert not result.full, result.reasons
+    assert result.go_packages == []
+    assert result.python_tests == ["tests/unit/test_guard.py"]
+    assert result.go_guards == {"gob/other": ["TestGuardScansTheTree"]}
+
+
+def test_a_tree_with_its_own_workflow_is_outside_the_mark_check(repo: Path) -> None:
+    files = select.tracked_files(repo)
+    assert not any(f.startswith("sdobench/") for f in files)
+    assert select.unmarked_tree_walkers(repo, files) == []
 
 
 def test_the_plan_round_trips_its_guards(repo: Path, config: select.Config, tmp_path: Path) -> None:

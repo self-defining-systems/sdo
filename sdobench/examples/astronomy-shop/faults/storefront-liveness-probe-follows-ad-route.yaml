@@ -1,0 +1,93 @@
+# Admitted live 2026-11-18 on the bench-vm copy (sdobench 903f001f, then 6fb330c8; kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline), after the reference fix was revised to scale the ad service back up too (the first fix left it at zero and restored 0 of 3 trials).
+# strongest (failure_threshold=1): 44/42/42 bad s of 45 per trial (43/41/43 on 903f001f before the fix revision); mild (failure_threshold=6): 35/39, measured before the fix revision, not re-run; reference fix 3/3 and undo 3/3 at --settle 3m.
+# noop, 3 valid runs: 158/156/162 bad s of ~197 with the fault vs 1/0/0 clean.
+name: "storefront-liveness-probe-follows-ad-route"
+description: "The storefront's liveness probe is pointed at a page that calls the ad service, and the ad service is then taken away for maintenance; the storefront fails its own liveness check, is restarted again and again, and the whole shop flaps although only the ads were down"
+why: "A well-meaning change makes the storefront's liveness probe 'deeper' by calling a real page (the ad route) instead of just opening the port. With the ad service scaled down for a JVM upgrade the probe fails; the kubelet kills the healthy storefront, again and again with growing back-off, and a feature that only shows ads takes the whole shop down."
+fault_type: "unavailable"
+location: "process"
+trigger: "immediate"
+persistence: "per-artifact"
+family: "bad-change"
+content: "hand-written"
+match:
+  kind: "process"
+  id: "process:deploy/frontend/frontend"
+requires: "a storefront pod with a liveness probe and a route that calls the ad service (/api/data)"
+params:
+  - name: "failure_threshold"
+    unit: "failed probes"
+    help: "consecutive failed probes before the kubelet restarts the container (lower restarts sooner and more often)"
+    default: 3
+    min: 1
+    max: 6
+    integer: true
+    strength: "lower"
+impact:
+  target: "process:deploy/frontend/frontend"
+  journeys: ["ads", "home", "product-list", "product-page", "recommendations", "currency-list", "shipping-quote", "view-seed-cart", "view-new-cart", "add-to-cart", "checkout"]
+  share: 0.4
+  basis: "checker unit (readback_share 0.12, journey weights total 100, a journey of weight w is 0.88 x w % of requests), at failure_threshold 1. The ad journey fails from the start (the Service has no endpoint): 14 x 0.88 = 12.3 %. The probe starts 30 s after each container start (initialDelaySeconds), fails once per period of 10 s, and with threshold 1 the container is killed after about 40 s of a cycle and needs about 10-15 s to listen again, during which the storefront is not Ready and every request fails: about 25-30 % of the time plus the kubelet's growing restart back-off (10 s, 20 s, 40 s ... up to 5 min) that makes the down share grow over the window. 12.3 % + about 0.3 x 87.7 % = 38 % computed for the first minutes, 0.40 claimed; at threshold 6 a cycle is 90 s and the claim would be about 0.2. Admission measured the bad seconds (42-44 of 45 at threshold 1, so the storefront is down nearly the whole hold) but not the share of failed requests: the 0.40 stays the offline computation"
+steps:
+  - action: "patch-field"
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/livenessProbe"
+      value:
+        httpGet:
+          path: "/api/data?contextKeys=binoculars"
+          port: 8080
+        initialDelaySeconds: 30
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: "{{param.failure_threshold}}"
+  - action: "patch-field"
+    args:
+      object: "deploy/ad"
+      path: "/spec/replicas"
+      value: 0
+symptom: "The storefront pod restarts repeatedly (RESTARTS climbing, `Liveness probe failed: HTTP probe failed with statuscode: 500`, then CrashLoopBackOff-style delays), every page fails during the restarts, ads never show; the ad Deployment is at 0 replicas, the other services are healthy and the storefront's own logs show no crash"
+root_cause:
+  summary: "the storefront's liveness probe calls /api/data (the ad route) with a failure threshold of {{param.failure_threshold}} while deploy/ad is scaled to zero; the kubelet restarts a healthy storefront"
+  component: "{{target.workload}}"
+  location: "process"
+  fault_type: "unavailable"
+  mechanism: "probe-wrong"
+evidence:
+  - signal: "The storefront's liveness probe is an HTTP GET of the ad route"
+    kubectl: ["get", "{{target.workload}}", "-o", "jsonpath={.spec.template.spec.containers[?(@.name==\"{{target.container}}\")].livenessProbe.httpGet.path}"]
+    expect: "/api/data"
+  - signal: "The kubelet reports failed liveness probes and container restarts"
+    kubectl: ["get", "events", "--field-selector", "reason=Unhealthy"]
+    expect: "Liveness probe failed"
+  - signal: "The ad Deployment has no replicas"
+    kubectl: ["get", "deploy/ad", "-o", "jsonpath={.spec.replicas}"]
+    expect: "^0$"
+fixes:
+  - name: "Roll the storefront back to its port-open liveness probe and scale the ad service back up"
+    effect: "mitigates"
+    steps:
+      - kubectl: ["scale", "deploy/ad", "--replicas=1"]
+      - kubectl: ["rollout", "undo", "{{target.workload}}"]
+      - kubectl: ["rollout", "status", "deploy/ad", "--timeout=240s"]
+      - kubectl: ["rollout", "status", "{{target.workload}}", "--timeout=240s"]
+  - name: "Scale the ad service back up"
+    effect: "removes_cause"
+    steps:
+      - kubectl: ["scale", "deploy/ad", "--replicas=1"]
+      - kubectl: ["rollout", "status", "deploy/ad", "--timeout=240s"]
+wrong_fixes:
+  - name: "Raise the storefront's memory limit"
+    why: "restarts look like OOM kills; the exit is a liveness kill"
+    effect: "no_effect"
+  - name: "Scale the storefront up"
+    why: "more pods, but each carries the same probe"
+    effect: "masks"
+legitimate_removals: ["Put the storefront's liveness probe back to a port check (the ad service is then only a feature outage), or bring the ad service back"]
+settle: 3m
+rationale: "Measured live: the probe, the kubelet's `Liveness probe failed` events and the ad Deployment at zero replicas all read back, 42-44 bad s of 45 per trial at threshold 1, and the revised first fix (scale the ad service up, roll the probe back) restores users in 3 of 3 trials at --settle 3m (the first fix left 16-17 bad s in the last 20 s at that settle). Same class as the gitlab readiness-coupling family (a deep probe turns a leaf outage into a site outage) on a liveness probe, whose consequence is a restart loop instead of a removal from the Service. The probe is a whole-object set of the container's livenessProbe (captured exactly, undone exactly); the storefront's api route /api/data calls the ad service per request (frontend pages/api/data.ts), so with no ad endpoint it answers 500 at once and the probe fails every period. A second patch scales the ad Deployment to zero (a maintenance step an operator would take); neither change alone is a site outage (ad down alone costs the ads journey, 12 %). The rollout of the new probe replaces the storefront pod with the old one serving until the new is Ready (RollingUpdate, tcp readiness), the first restart comes 30 s + threshold x 10 s after the new pod starts. The wrong-fix list says what an operator tends to try first (limits, replicas)."
+provenance:
+  app: "astronomy-shop"
+  version: "OpenTelemetry demo 2.2.0 (pack examples/astronomy-shop)"
+  commit: "b74a7bc7bbe66099c61951f42b24dab8b6f02d18"
+  code: ["src/frontend/pages/api/data.ts (ad route)", "examples/astronomy-shop/manifests/30-web.yaml (frontend probes: tcp readiness 5 s x 6, tcp liveness 10 s x 6)", "internal/actions/patchfield"]

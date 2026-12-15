@@ -1,0 +1,42 @@
+name: process-fd-limit-low
+description: Lowers the open-files limit of one pod's container processes from the node; new files, accepts and connects fail with EMFILE while the pod stays Ready
+why: "A system limit on open files is set too low or inherited from a minimal base image. The process works until it needs one more file or connection than it may have."
+fault_type: intermittent
+location: process
+trigger: immediate
+persistence: per-instance
+family: environment
+content: none
+match:
+  kind: process
+  attrs: {workload: "*", container: "*"}
+params:
+  - {name: nofile, unit: files, help: the soft limit on open files written to the container's processes, default: 16, min: 4, max: 4096, integer: true, strength: lower}
+action: fd-limit
+args:
+  workload: "{{target.workload}}"
+  container: "{{target.container}}"
+  nofile: "{{param.nofile}}"
+  pods: 1
+symptom: The process cannot open files or sockets beyond what it already holds; new connections are refused or dropped and logs show "too many open files", while descriptors already open keep working
+root_cause:
+  summary: "The processes of one pod of {{target.workload}} may hold only {{param.nofile}} open files"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The container's init process in the first pod of {{target.workload}} has a tiny open-files limit"
+    exec:
+      workload: "{{target.workload}}"
+      container: "{{target.container}}"
+      command: [cat, /proc/1/limits]
+    expect: 'Max open files\s+{{param.nofile}}\s'
+  - signal: "Workload {{target.workload}} logs EMFILE errors"
+    log: {workload: "{{target.workload}}", pattern: 'too many open files|EMFILE|Too many open files'}
+fixes:
+  - name: "Restart {{target.workload}} (new containers start with the runtime's limit)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, restart, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Replace the pod]
+rationale: the limit is set on the running processes from the node, so only a replacement pod or container clears it; the log signal needs the app to log accept or dial errors, the limits file needs only cat

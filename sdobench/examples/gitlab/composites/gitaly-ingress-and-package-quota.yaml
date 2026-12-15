@@ -1,0 +1,12 @@
+name: gitaly-ingress-and-package-quota
+description: Repository and package requests both time out after independent network changes.
+composer: named
+members:
+  - name: bucket
+    template: objectstore-s3-port-metadata-drift
+    target: "process:sts/gitlab-objectstore/seaweedfs"
+  - name: ingress
+    template: datastore-ingress-policy-stale-allow-list
+    target: "entry:svc/gitlab-gitaly"
+    apart_from: [bucket]
+rationale: "A staging allow list blocks Gitaly ingress after pod replacement while an object-store rollout publishes the wrong named S3 container port. Gitaly disconnects and its replacement can distract from the separate package timeout. Compare the Gitaly namespace selector with the S3 listener and EndpointSlice port. Delete the Gitaly ingress policy and roll back the object-store StatefulSet. Undo restores the Gitaly policy first and then the captured S3 port."

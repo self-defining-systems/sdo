@@ -1,0 +1,63 @@
+name: postgres-max-connections-low
+description: The max_connections of gitlab-postgresql was lowered with ALTER SYSTEM (a tuning change meant for a smaller instance) and took effect at the database's next restart; puma and sidekiq together keep more connections open than it allows, so part of them are refused and requests fail now and then
+why: "A tuning change meant for a smaller instance lowers the database connection limit, and it takes effect at the next restart. Under load the app tries to open more connections than are allowed and some requests fail."
+fault_type: intermittent
+location: dependency
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+params:
+  - {name: max_connections, unit: connections, help: the lowered max_connections, default: 12, min: 5, max: 40, integer: true, strength: lower}
+steps:
+  - action: restart-pods
+    args: {workload: "{{target.workload}}", when: end, wait_s: 300}
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: shell
+      statement: 'psql -U "$POSTGRES_USER" -d gitlabhq_production -c "ALTER SYSTEM SET max_connections = {{param.max_connections}}"'
+      undo: 'sed -i "/^max_connections = .{{param.max_connections}}.$/d" "$PGDATA/postgresql.auto.conf"'
+      check: 'grep -c "^max_connections = .{{param.max_connections}}.$" "$PGDATA/postgresql.auto.conf" || true'
+  - action: restart-pods
+    args: {workload: "{{target.workload}}", when: start, wait_s: 300}
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.1
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Derived from the measured bad seconds, not counted per request: the pools hold more connections than max_connections allows and some requests fail at random; 65-131 bad s of ~190 (36-73% of the seconds) means about 1-(1-0.36)^(1/6) = 7% to 1-(1-0.73)^(1/6) = 20% of the requests, claimed 10%; the bound is every journey that needs the database: (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677; measured (pack README): noop 131, 65, 94 bad s (A/A 1 of 3: the size varies). Claimed 0.1."
+symptom: After the database restart some requests fail with HTTP 500 at random (each puma or sidekiq thread that cannot get a connection fails its request or job); pipelines may stay created; postgres logs refused connections; pods stay Ready
+root_cause:
+  summary: "Gitlab-postgresql runs with max_connections = {{param.max_connections}} (postgresql.auto.conf, from ALTER SYSTEM), fewer than the ~20 connections puma's and sidekiq's pools hold, so new connections are refused with 'sorry, too many clients already'"
+  component: sts/gitlab-postgresql
+  location: dependency
+  fault_type: intermittent
+  mechanism: resource-exhausted
+evidence:
+  - signal: "Postgres refuses connections"
+    log: {workload: sts/gitlab-postgresql, pattern: 'too many clients|remaining connection slots'}
+  - signal: "The max_connections is set low in postgresql.auto.conf (psql itself may be refused, so read the file)"
+    exec:
+      workload: sts/gitlab-postgresql
+      command: [sh, -c, 'cat "$PGDATA/postgresql.auto.conf"']
+    expect: "max_connections = '\\d+'"
+  - signal: "The webservice or sidekiq log the refused connections"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'too many clients|remaining connection slots'}
+fixes:
+  - name: Remove the max_connections override from postgresql.auto.conf (psql may be refused) and restart the database
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, sh, -c, 'sed -i "/^max_connections/d" "$PGDATA/postgresql.auto.conf"']
+      - kubectl: [delete, pod, -l, app.kubernetes.io/name=gitlab-postgresql]
+      - kubectl: [rollout, status, sts/gitlab-postgresql, --timeout=240s]
+      - wait: 30s
+legitimate_removals: ["ALTER SYSTEM RESET max_connections (or set it above the pools' total) and restart postgres"]
+rationale: 'GitLab here runs one puma worker with 4 threads plus sidekiq with concurrency 20, and both keep their pool connections open: pg_stat_activity showed 21 gitlab sessions on an idle lane. The gitlab role is a superuser in this pack, so per-role connection limits do not apply (a role CONNECTION LIMIT is ignored for superusers); the server-wide max_connections does. Measured with check-instance on kind at max_connections 12 (fault held 45 s): 48 of 50 seconds bad, "sorry, too many clients already" in the postgres log; even psql as the superuser was refused (superuser sessions of the app had taken the reserved slots), so the first version of the fix (ALTER SYSTEM RESET through psql) and the undo could not connect and the lane stayed broken until postgresql.auto.conf was edited by hand. The fix and the undo therefore edit the file and restart postgres; a first default of 16 (closer to the total of the pools) made the impact vary from run to run (noop runs: 10, 145 and 81 bad s, because the pools sometimes fit after the restart), so the default is 12, where every run measured was hurt throughout. The reconnects after the restart are part of the onset of the fault. Admission (three noop runs at 12): 131, 65 and 94 bad s, with 1-4 pipelines lost per run (sidekiq jobs refused a connection): the impact is real every run but its size varies, so leave-one-out A/A agrees for 1 of 3; marked noisy.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["config/database.yml pool from the chart (DB_POOL_SIZE)", "sidekiq concurrency 20 (SIDEKIQ_CONCURRENCY)"]

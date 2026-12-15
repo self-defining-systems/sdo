@@ -1,0 +1,4 @@
+name: two-rollouts
+why: 'two members roll out the same workload: one rollout carries both changes, so a rollback removes both and neither can be attributed'
+a: rollout
+b: rollout

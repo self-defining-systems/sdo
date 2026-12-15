@@ -1,0 +1,40 @@
+name: target-port-wrong
+description: Points a Service port at a pod port nothing listens on, the way a port renumbering that missed the Service does
+why: "The container port is renumbered, but the Service still points at the old one. Pods are healthy, but nothing reaches them through the Service."
+fault_type: unavailable
+location: entry
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: entry
+  ref: "svc/*"
+  attrs: {ports: "*", selector: "*", workloads: "*", headless: false}
+requires: a Service with a selector that has ready pods (not headless)
+params:
+  - {name: wrong_port, unit: port, help: the pod port the Service sends to (nothing listens there), default: 9, min: 1, max: 1023, integer: true}
+action: patch-field
+args:
+  object: "{{target.ref}}"
+  path: [spec, ports, "0", targetPort]
+  value: "{{param.wrong_port}}"
+symptom: Every new connection through the Service is refused by the pod; connections that were already open keep working for a while; pods stay Ready
+root_cause:
+  summary: "The first port of {{target.ref}} sends to pod port {{param.wrong_port}}, where nothing listens"
+  component: "{{target.ref}}"
+  mechanism: port-mismatch
+evidence:
+  - signal: "Service {{target.ref}} has targetPort {{param.wrong_port}} although its pods listen elsewhere"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.ports[0].targetPort}']
+    expect: '^{{param.wrong_port}}$'
+  - signal: "The endpoints of {{target.ref}} list port {{param.wrong_port}}"
+    kubectl: [get, endpoints, "{{target.ref_name}}", -o, 'jsonpath={.subsets[*].ports[*].port}']
+    expect: '(^|\s){{param.wrong_port}}(\s|$)'
+fixes:
+  - name: "Set the targetPort of {{target.ref}} back to the pods' port"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.ref}}", --type=json, -p, '[{"op":"replace","path":"/spec/ports/0/targetPort","value":{{target.ports.0.target_port}}}]']
+legitimate_removals: [Fix the targetPort of the Service (edit it back or re-apply the Service from source)]
+rationale: checked on a NodePort entry in two apps - about 38 of 40 s bad, evidence from kubectl get, fix restores users and the harness undo restores the field

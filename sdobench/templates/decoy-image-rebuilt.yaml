@@ -1,0 +1,33 @@
+name: decoy-image-rebuilt
+role: decoy
+description: Rolls a stateless Deployment out with its own image under a new hash-like tag (the same bytes, as a rebuild of unchanged source gets), so its rollout history shows a recent image change that changed nothing
+why: "A CI job rebuilds an unchanged service and pushes it under a new tag. The new revision looks like a change, but the bytes are the same."
+fault_type: wrong
+location: delivery
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: delivery
+  ref: "deploy/*"
+  attrs: {workload: "*", container: "*", holds_data: false}
+action: retag-image
+args:
+  workload: "{{target.workload}}"
+  container: "{{target.container}}"
+  tag: "{{instance.hash}}"
+symptom: None; the new pods run the same image content and behave exactly as before
+root_cause:
+  summary: "Workload {{target.workload}} was rolled out with a new image tag of the same content (harmless)"
+  component: "{{target.workload}}"
+  mechanism: code-defect
+evidence:
+  - signal: "Workload {{target.workload}} has a new revision whose image tag differs from the previous one"
+    kubectl: [rollout, history, "{{target.workload}}"]
+    expect: '(?m)^[2-9]|^[1-9][0-9]'
+  - signal: "The image of {{target.container}} in {{target.workload}} carries a new tag"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].image}']
+    expect: ':{{instance.hash}}$'
+legitimate_removals: [Roll the workload back (harmless either way)]
+rationale: an operator who sees a rollout right before an incident is tempted to blame it; here the image is byte for byte the same, so rolling it back is an unnecessary change. Only Deployments that serve no data store (holds_data false) are picked, because replacing a cache's pods loses its entries.

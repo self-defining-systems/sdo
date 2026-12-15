@@ -1,0 +1,53 @@
+name: postgres-notes-sequence-exhausted
+description: The notes_id_seq was changed to AS integer and has reached its maximum (as after a restore from a dump that declared the sequence with the old integer type and a value at the end of its range), so nextval fails and no note can be written; everything else works
+why: "A database is restored from a dump that declared an identifier counter with a smaller integer type, near the end of its range. The next value cannot be generated, so no new note can be written."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT last_value || ' ' || is_called FROM notes_id_seq"
+  capture_pattern: '^(\d+) (true|false)$'
+  statement: "ALTER SEQUENCE notes_id_seq AS integer; SELECT setval('notes_id_seq', 2147483647, true)"
+  undo: "ALTER SEQUENCE notes_id_seq AS bigint MAXVALUE 9223372036854775807; SELECT setval('notes_id_seq', {{captured.1}}, {{captured.2}})"
+  check: "SELECT count(*) FROM pg_sequences WHERE schemaname = 'public' AND sequencename = 'notes_id_seq' AND data_type = 'integer'::regtype"
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [add-note]
+  share: 0.02
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every note add answers 500; reads are fine: (1-0.3) x 1/31 = 0.023; (1-0.3) x (1)/31 = 0.023; measured (pack README): 8 of 268 requests failed in check-instance (3%), noop 22, 22, 25 bad s. Claimed 0.02."
+  below_floor: "admitted live: every note add fails, 8 of 268 requests in check-instance, 22-25 noop bad s of ~190 (pack README)"
+symptom: Every note added to an issue answers HTTP 500 (and system notes written by background jobs fail too); issues, projects, merge requests, repository, git and package traffic are fine
+root_cause:
+  summary: "The notes_id_seq in gitlab-postgresql is declared AS integer and stands at 2147483647, so every nextval fails with 'reached maximum value of sequence' and no row can be inserted into notes (whose id column is bigint)"
+  component: sts/gitlab-postgresql
+  location: data
+  fault_type: unavailable
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The webservice logs the failed nextval on notes_id_seq"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'reached maximum value of sequence|notes_id_seq'}
+  - signal: "The notes_id_seq is an integer sequence at its maximum value while notes.id is bigint"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT data_type || ' ' || last_value || ' ' || max_value FROM pg_sequences WHERE sequencename = 'notes_id_seq'"}
+    expect: '^integer 2147483647 2147483647$'
+fixes:
+  - name: Give notes_id_seq back its bigint range and continue after the highest note id
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "ALTER SEQUENCE notes_id_seq AS bigint MAXVALUE 9223372036854775807; SELECT setval('notes_id_seq', (SELECT coalesce(max(id), 1) FROM notes))"]
+legitimate_removals: ["ALTER SEQUENCE notes_id_seq AS bigint (no maximum below the column type) and setval to max(notes.id)"]
+rationale: 'Every GitLab id column and sequence is bigint since the int-to-bigint migrations; a dump restored with an old integer sequence declaration and a value at the end of its range leaves nextval failing for that table only. Measured with check-instance on kind (6 req/s, fault held 45 s): 268 requests, 8 failed (every add-note, HTTP 500, "reached maximum value of sequence" in the webservice log), 8 bad s of 45; both evidence signals shown; after the reference fix (AS bigint, setval to max(id)) 0 bad s and the fault inactive. A sequence merely set back below max(id) was tried first and rejected: each failed insert consumes a sequence value, so the app heals itself after one error per used id. The undo restores the captured last_value and is_called exactly. Closest generic faults: dependency-writes-blocked-postgres (all writes fail) and dependency-connection-flood-postgres (connections, not one table).'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["db/structure.sql (notes.id bigint, notes_id_seq)", "lib/api/notes.rb (POST /projects/:id/issues/:noteable_id/notes)", "app/services/notes/create_service.rb"]

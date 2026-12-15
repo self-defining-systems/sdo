@@ -1,0 +1,66 @@
+name: redis-branch-cache-stale
+description: "GitLab's cached branch lists in Redis are stale: they still hold the branches from before the default branch was renamed from master to main on the storage side (by a script that worked on the repositories directly, so GitLab never expired its caches); the repositories are fine, but every commit through the API is refused with \"You can only create or edit files when you are on a branch\", for two weeks unless the cache is cleared"
+why: "A script renames the default branch directly in the storage layer, so the application never expires its caches. The cache keeps the old branch list and every commit attempt is rejected."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-redis:6379"
+# Repository#branch_names is a Redis set per project (Gitlab::RepositorySetCache, two weeks); branch_exists? reads it.
+# The statement turns every cached branch list that has main into the list before the rename (main replaced by
+# master; other branches such as ci stay, so pipelines on ci still work); SREM/SADD keep each key's TTL. The undo
+# turns master back into main in every list that still lacks main, so the members and TTLs are as before; a cleared
+# cache (keys gone, refilled from gitaly) is left alone.
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  container: redis
+  protocol: redis
+  statement: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', 'cache:gitlab:branch_names:*:set')) do if redis.call('SISMEMBER', k, 'main') == 1 then redis.call('SREM', k, 'main') redis.call('SADD', k, 'master') n = n + 1 end end return n", "0"]
+  undo: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', 'cache:gitlab:branch_names:*:set')) do if redis.call('SISMEMBER', k, 'main') == 0 and redis.call('SISMEMBER', k, 'master') == 1 then redis.call('SREM', k, 'master') redis.call('SADD', k, 'main') n = n + 1 end end return n", "0"]
+  check: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', 'cache:gitlab:branch_names:*:set')) do if redis.call('SISMEMBER', k, 'main') == 0 and redis.call('SISMEMBER', k, 'master') == 1 then n = n + 1 end end return n", "0"]
+impact:
+  target: "dependency:sts/gitlab-redis:6379"
+  journeys: [commit-file]
+  share: 0.045
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every commit answers 400 \"not on a branch\"; reads and readbacks of earlier commits are fine: (1-0.3) x (2)/31 = 0.045; measured (pack README, admitted as a small impact): by hand 15 of 359 requests failed (4%), noop 59, 37, 23 bad s. Claimed 0.045."
+  below_floor: "admitted live: every commit fails, 15 of 359 requests by hand, 23-59 noop bad s of ~190 (pack README)"
+symptom: "Every commit through the repository files API answers HTTP 400 \"You can only create or edit files when you are on a branch\" for every project; reading files and trees, git over HTTP, the branches API (which asks gitaly) and every other path are fine; restarting pods changes nothing"
+root_cause:
+  summary: "The Redis cache keys cache:gitlab:branch_names:root/fuzz-N:N:set (one per project) hold a stale branch list without main (master instead), so Repository#branch_exists?('main') is false in rails and the commit service refuses every commit to main as not on a branch, although gitaly has the branch"
+  component: sts/gitlab-redis
+  location: data
+  fault_type: unavailable
+  mechanism: data-corrupt
+evidence:
+  - signal: "Cached branch lists in Redis lack the default branch main (master instead)"
+    exec:
+      workload: sts/gitlab-redis
+      container: redis
+      command: [sh, -c, 'export REDISCLI_AUTH=sdobench-redis-password; for k in $(redis-cli --scan --pattern "cache:gitlab:branch_names:*:set"); do echo "$k $(redis-cli smembers $k | sort | tr "\n" " ")"; done']
+    expect: ':set (ci )?master '
+fixes:
+  - name: Clear GitLab's Redis cache from the toolbox
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/gitlab-toolbox, -c, toolbox, --, gitlab-rake, cache:clear]
+wrong_fixes:
+  - name: Restart the webservice
+    why: the 400s come from rails
+    effect: no_effect
+  - name: Restart gitaly or check the repositories
+    why: the error talks about branches
+    effect: no_effect
+legitimate_removals: ["Clear the cache (gitlab-rake cache:clear in the toolbox)", "Expire the projects' repository caches (Repository#expire_branches_cache or expire_all_method_caches with gitlab-rails runner)", "Delete the stale branch_names keys in Redis"]
+procedures:
+  - {name: cache-clear, workload: deploy/gitlab-toolbox, container: toolbox, command: 'cache:clear|expire_branches_cache|expire_all_method_caches'}
+rationale: 'Grounded: Repository#branch_exists? reads the Redis set branch_names (two weeks), and Commits::CreateService refuses a commit to a branch it does not see (You can only create or edit files when you are on a branch); GitLab expires the set only when it changes branches itself, so a rename done on the repositories directly leaves it stale, and backup-utility runs cache:clear after every restore for this reason. By hand on gp1: every commit-file failed with that 400 (15 of 359 requests, 13 of 61 s bad), everything else fine; gitlab-rake cache:clear (25 s) fixed it at once. Only projects whose branch list is cached are hit (a fresh copy may not have all three yet); the evidence scans every list. Small impact: only commit-file sees it (2 of 33 weights). The settings cache the prompt suggested self-heals within a minute (admin-api-rate-limit-low), so the stale cache is the branch list. Admission (fault admit, 3 trials, hold 90 s): hurt 14, 27, 19 bad s, evidence 3 of 3, users clean after cache:clear 3 of 3, undo clean 3 of 3 (an earlier run with a 45 s hold saw 4 bad s once). check-instance (hold 60 s): 13 bad s of 62, fix 0 bad s, inactive. Noop: 59, 37, 23 bad s (the first at load 320); A/A 2 of 3 by bad seconds, no difference in the pack report. bench-host-1 is a shared CI host; during the first two admission runs its load average was 150-380 (other tenants), and every fix that missed the 20-s clean check fell in a host-wide stall (every journey of every lane timing out at the same seconds, seen by a side probe on three lanes); the third run, at load 80-120, is the one reported as admission.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["app/models/repository.rb (cache_method_as_redis_set :branch_names; branch_exists?; expire_branches_cache)", "lib/gitlab/repository_set_cache.rb (expires in 2 weeks)", "app/services/commits/create_service.rb (validate_on_branch!: You can only create or edit files when you are on a branch)", "lib/tasks/cache.rake (cache:clear)"]

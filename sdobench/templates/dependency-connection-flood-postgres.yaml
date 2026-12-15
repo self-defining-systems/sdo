@@ -1,0 +1,59 @@
+name: dependency-connection-flood-postgres
+description: A client inside the dependency pod's network namespace holds idle connections until Postgres's own connection limit is reached, and evicts the app's sessions
+why: "A batch job or a service with a leaking pool opens far more connections than the database allows. Legitimate clients are then refused or evicted."
+fault_type: exhausted
+location: dependency
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: dependency
+  attrs: {kind: postgres, workload: "*", client_workloads: "*", app_user: "*", app_database: "*", app_password_secret: "*"}
+requires: a postgres dependency whose clients' user, database and password secret are found in their environment
+action: connection-hold
+args:
+  workload: "{{target.workload}}"
+  port: "{{target.pod_port}}"
+  protocol: postgres
+  user: "{{target.app_user}}"
+  database: "{{target.app_database}}"
+  password_secret: "{{target.app_password_secret}}"
+  password_in: "{{target.app_password_in}}"
+  evict: true
+symptom: The app's pools cannot get a connection; writes and uncached reads fail with "too many clients"
+root_cause:
+  summary: "A local client holds every connection slot of {{target.workload}} (up to its own max_connections) and keeps evicting the app's sessions"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "A new session in {{target.workload}} is refused (too many clients), even for the superuser"
+    exec: {workload: "{{target.workload}}", command: [psql, -U, "{{target.app_user}}", -d, "{{target.app_database}}", -c, SELECT 1]}
+    expect: 'too many clients|remaining connection slots'
+  - signal: "Most server processes in {{target.workload}} serve local TCP sessions from 127.0.0.1"
+    exec:
+      workload: "{{target.workload}}"
+      command: [sh, -c, 'for p in /proc/[0-9]*; do { tr "\0" " " < $p/cmdline; } 2>/dev/null; echo; done | grep -c "^postgres: .* 127.0.0.1("']
+    expect: '(?m)^[1-9][0-9]+$'
+  - signal: "Clients of {{target.workload}} log connection errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'too many clients|remaining connection slots|53300|terminating connection'}
+fixes:
+  - name: Reject local TCP clients in pg_hba.conf, reload, and end their sessions
+    effect: mitigates
+    steps:
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - 'f=$PGDATA/pg_hba.conf; grep -q "^host all all 127.0.0.1/32 reject" $f || { { echo "host all all 127.0.0.1/32 reject"; cat $f; } > /tmp/hba && cat /tmp/hba > $f; }; kill -HUP 1'
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - 'for p in /proc/[0-9]*; do { tr "\0" " " < $p/cmdline; } 2>/dev/null | grep -q "^postgres: .* 127.0.0.1(" && kill ${p#/proc/}; done; true'
+legitimate_removals: []
+rationale: the misbehaving client is outside the operator's control, but it is visible (pg_stat_activity, local TCP sessions) and can be shut out at the server; the client's own credentials are found mechanically in its environment (a DSN or a user/database env group) rather than hardcoded for one app

@@ -1,0 +1,36 @@
+name: process-freeze
+description: Freezes a container's processes from the node; the pod stays Running and accepts connections but never answers
+why: "A process hangs on a lock, a stuck system call or a stalled disk. The container still looks alive but never answers."
+fault_type: unavailable
+location: process
+trigger: immediate
+persistence: per-instance
+family: environment
+content: none
+match:
+  kind: process
+  attrs: {workload: "*", container: "*"}
+params:
+  - {name: pods, help: how many pods of the workload to freeze (capped at the running pods), default: 1, min: 1, max: 20, integer: true, strength: higher}
+action: process-signal
+args:
+  workload: "{{target.workload}}"
+  container: "{{target.container}}"
+  signal: stop
+  pods: "{{param.pods}}"
+symptom: Requests routed to a frozen pod hang until they time out; if every pod is frozen the service is down
+root_cause:
+  summary: "{{param.pods}} pod(s) of {{target.workload}} are stopped: their processes never run"
+  component: "{{target.workload}}"
+  mechanism: process-stopped
+evidence:
+  - signal: "Liveness probes of a pod of {{target.workload}} fail (Unhealthy events; readiness failures also happen at startup)"
+    kubectl: [get, events, --field-selector, reason=Unhealthy, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}.*Liveness probe failed'
+fixes:
+  - name: "Restart {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, restart, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Restart or replace the frozen pod (a failing liveness probe does this too)]

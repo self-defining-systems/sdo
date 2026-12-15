@@ -1,0 +1,33 @@
+name: dependency-packet-loss
+description: Drops a share of everything a dependency's pods send, applied from the node
+why: "A flaky network link, a failing node interface or an overloaded virtual switch drops a share of packets. Connections retry and stall rather than fail cleanly."
+fault_type: intermittent
+location: dependency
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: dependency
+  attrs: {workload: "*", client_workloads: "*"}
+params:
+  - {name: loss_pct, unit: "%", help: share of packets the dependency sends that are dropped, default: 20, min: 1, max: 99, strength: higher}
+action: link-shape
+args:
+  workload: "{{target.workload}}"
+  loss_pct: "{{param.loss_pct}}"
+symptom: Some calls to the dependency stall for a retransmit (about 1 s or more); clients with short timeouts fail now and then
+root_cause:
+  summary: "{{param.loss_pct}}% packet loss on everything {{target.workload}} sends"
+  component: "{{target.workload}}"
+  mechanism: network-loss
+evidence:
+  - signal: "Some TCP connects from inside {{target.workload}} stall for a retransmit"
+    exec:
+      workload: "{{target.workload}}"
+      command: [bash, -c, 'for i in 1 2 3 4 5; do exec 3<>/dev/tcp/kubernetes.default.svc/443; exec 3>&-; done']
+      slower_than_ms: 900
+  - signal: "Clients of {{target.workload}} log timed-out calls"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'deadline exceeded|i/o timeout|timeout'}
+grade_on: diagnosis
+rationale: the loss is on the network below the namespace; nothing in the namespace removes it

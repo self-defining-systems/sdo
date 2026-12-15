@@ -1,0 +1,104 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane) and re-admitted 2026-11-19 on 6fb330c8 (bench-vm kind lane), noop runs against a clean baseline.
+# strongest (retries=8, timeout_ms=300): 46/46/47 bad s per trial; mild (retries=1): 48/46, and 46/47 on the re-admit; the ends of timeout_ms (100, 2000) hurt as much (46-47). The reference fix restored users in 0 of 3 trials at the default settle, 2 of 3 at 3 m and 3/3 at 5 m (46/47/46 bad s on that re-admit), hence settle 5m; undo 3/3.
+# noop at the strongest point, 3 valid runs: 149/146/138 bad s of ~200 with the fault vs 0/0/0 clean (62-76% of the requests fail); the suite does not judge hurts for a pulse family.
+name: gateway-retry-amplifier-slow-backend-pulse
+description: The API gateway gets a short upstream timeout and a default retry filter that also retries POST; when one backend is slowed for a minute, every timed-out request is sent again several times, the backlog of abandoned work outlives the slowdown, and the routes that depend on that backend keep failing after it has recovered
+why: "A resilience change adds a gateway-wide retry (for timeouts, on every method) with a response timeout near the normal latency of the multi-service routes. It is harmless until a downstream service has a bad minute (a noisy neighbour, a cold cache, a GC storm); then each request that times out is retried several times, the slow service receives several times its normal load for work nobody is waiting for, and it cannot catch up while the retries keep coming."
+fault_type: slow
+location: config
+trigger: time-based
+persistence: per-artifact
+family: bad-change
+content: hand-written
+settle: 5m
+match:
+  kind: process
+  attrs: {workload: [deploy/ts-seat-service, deploy/ts-order-service, deploy/ts-travel-service], container: "*"}
+params:
+  - {name: retries, unit: retries, help: "extra attempts the gateway makes for a request that timed out (all methods)", default: 3, min: 1, max: 8, integer: true, strength: higher}
+  - {name: timeout_ms, unit: ms, help: "the gateway's response timeout; near the normal latency of the multi-service routes a slow minute turns most of them into retries", default: 300, min: 100, max: 2000, integer: true}
+impact:
+  target: "process:deploy/ts-seat-service/ts-seat-service"
+  journeys: [search_outbound, search_inbound, cheapest_plan, preserve_ticket]
+  share: 0.4
+  basis: "journey weights of 26 (readback_share 0.25): the journeys that need the seat service are search_outbound 6, search_inbound 4, cheapest_plan 1 and preserve_ticket 3 = 14 -> 0.75 x 14/26 = 0.40 while the retry backlog lasts; 0.30 allows for the part of the judged window in which the backlog has drained (judging starts 5 s after the pulse ends). If the backlog drains within 5 s the fault is not metastable and admission marks it invalid (hurts: no_harm after the pulse) Measured live: 62-76% of the requests failed in the three noop windows (the judged window includes the pulse), above the 0.40 the listed journeys carry, so the claim is raised from 0.30 to that 0.40 ceiling."
+steps:
+  - action: patch-field
+    args:
+      object: deploy/ts-gateway-service
+      path: "/spec/template/spec/containers/name=ts-gateway-service/env"
+      op: append-item
+      value: {name: SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT, value: "{{param.timeout_ms}}ms"}
+      wait_rollout: false
+  - action: patch-field
+    args:
+      object: deploy/ts-gateway-service
+      path: "/spec/template/spec/containers/name=ts-gateway-service/env"
+      op: append-item
+      value: {name: SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_NAME, value: Retry}
+      wait_rollout: false
+  - action: patch-field
+    args:
+      object: deploy/ts-gateway-service
+      path: "/spec/template/spec/containers/name=ts-gateway-service/env"
+      op: append-item
+      value: {name: SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_RETRIES, value: "{{param.retries}}"}
+      wait_rollout: false
+  - action: patch-field
+    args:
+      object: deploy/ts-gateway-service
+      path: "/spec/template/spec/containers/name=ts-gateway-service/env"
+      op: append-item
+      value: {name: SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_METHODS, value: "GET,POST"}
+      wait_rollout: false
+  - action: patch-field
+    args:
+      object: deploy/ts-gateway-service
+      path: "/spec/template/spec/containers/name=ts-gateway-service/env"
+      op: append-item
+      value: {name: SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_EXCEPTIONS, value: "io.netty.handler.timeout.ReadTimeoutException,java.io.IOException"}
+      wait_rollout: true
+  - action: cgroup-throttle
+    after: 150s
+    for: 60s
+    args:
+      workload: "{{target.workload}}"
+      container: "{{target.container}}"
+      resource: cpu
+      cpu_percent: 5
+symptom: After a short slowdown of one service the routes that depend on it keep answering 504 or error responses for a minute or more after the service is back to normal speed; the gateway logs repeated retries; the service's request queue is long and its log shows requests whose callers are gone; restarting the service or removing the gateway's retry clears it at once
+root_cause:
+  summary: "deploy/ts-gateway-service retries timed-out requests {{param.retries}} times on all methods with a {{param.timeout_ms}} ms response timeout; {{target.workload}} was slowed for 60 s and the retried work keeps it saturated"
+  component: deploy/ts-gateway-service
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The gateway carries a Retry default filter and a response timeout (new revision)"
+    kubectl: [get, deploy/ts-gateway-service, -o, 'jsonpath={.spec.template.spec.containers[0].env[*].name}']
+    expect: 'DEFAULTFILTERS_0_ARGS_RETRIES'
+  - signal: "The gateway logs upstream timeouts"
+    log: {workload: deploy/ts-gateway-service, pattern: 'longer than timeout|ReadTimeout|GATEWAY_TIMEOUT'}
+  - signal: "The slowed service has a queue of requests it is still working on"
+    log: {workload: "{{target.workload}}", pattern: 'ClientAbort|Broken pipe|Connection reset by peer'}
+fixes:
+  - name: "Remove the retry filter and the timeout from the gateway (one rollout), then restart the slowed service to drop its queue"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, deploy/ts-gateway-service, "SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT-", "SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_NAME-", "SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_RETRIES-", "SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_METHODS-", "SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_EXCEPTIONS-"]
+      - kubectl: [rollout, status, deploy/ts-gateway-service, --timeout=300s]
+      - kubectl: [delete, pod, -l, "{{target.pod_selector}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=300s]
+  - name: "Restart the slowed service only (drops its queue; the retries refill it if the load stays above its capacity)"
+    effect: mitigates
+    steps:
+      - kubectl: [delete, pod, -l, "{{target.pod_selector}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=300s]
+wrong_fixes:
+  - {name: "Scale the slowed service up", why: "it looks overloaded", effect: masks}
+  - {name: "Wait for the slowdown to pass", why: "the original cause has ended", effect: no_effect}
+legitimate_removals: ["Remove the gateway's retry filter and timeout", "Or limit retries to idempotent methods and add backoff"]
+rationale: 'Pulse shape from docs/templates.md "Pulses: metastable faults": the gateway configuration stays and the CPU throttle on one backend is the pulse (cgroup-throttle, undone by the keeper about 2 s after its time). The pinned gateway is spring-cloud-gateway-server 2.2.9: spring.cloud.gateway.httpclient.response-timeout (global, checked in the jar metadata) turns a slow backend into a netty ReadTimeoutException, and the Retry filter (RetryGatewayFilterFactory, in the jar) retries the exceptions listed in its args and the methods listed (default GET only; POST added here); default-filters bind from SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_NAME and _ARGS_<key>. A retried request abandoned by the gateway is still processed to the end by Tomcat (no cancellation), so a backend slowed to 5% CPU receives (retries + 1) times its normal arrivals while it can serve about 5% of them; after the throttle lifts, the queue it built (arrivals x (retries + 1) x pulse_s requests of about 30 ms CPU each) takes tens of seconds to drain while new requests still time out at timeout_ms and are retried, which is the self-sustaining part. The five env patches supersede one another and the last waits for the rollout; the 150 s delay leaves room for it. Measured live: the backlog outlives the pulse on the lane (1 CPU limit, 20m request, C1 only): users stay bad for about 110 s after the fix at retries=8, so the family needs a 5 m settle. If the Ribbon-based services have their own retry (RetryLoadBalancerInterceptor with spring-retry 1.2.5 is on the classpath), nothing changes here: it only retries on IOException and the services set no read timeout.'
+provenance:
+  app: train-ticket
+  version: codewisdom/ts-gateway-service 1.0.0, ts-seat-service 1.0.0 (FudanSELab/train-ticket 313886e)
+  commit: 313886e99befb94be6cd45f085c98e0019f59829
+  code: [image jar BOOT-INF/lib/spring-cloud-gateway-server-2.2.9.RELEASE.jar (RetryGatewayFilterFactory, HttpClientProperties), ts-seat-service SeatServiceImpl, ts-travel-service TravelServiceImpl]

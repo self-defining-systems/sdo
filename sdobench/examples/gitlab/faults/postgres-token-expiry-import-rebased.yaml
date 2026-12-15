@@ -1,0 +1,55 @@
+name: "postgres-token-expiry-import-rebased"
+description: "Imported integration credentials look valid to clients presenting them, but GitLab rejects them after an expiry-date conversion moved their expiration into the past."
+why: "A retention migration rebases absolute expiration dates against the wrong source-system date for one import cohort. Their token values and scope assignments survive the import."
+fault_type: "unavailable"
+location: "data"
+trigger: "immediate"
+persistence: "per-artifact"
+family: "bad-change"
+content: "hand-written"
+match:
+  kind: "dependency"
+  id: "dependency:sts/gitlab-postgresql:*"
+  attrs:
+    kind: "postgres"
+action: "store-statement"
+args:
+  workload: "{{target.workload}}"
+  protocol: "postgres"
+  database: "gitlabhq_production"
+  statement: "UPDATE public.personal_access_tokens t SET expires_at = t.expires_at - 1000\nFROM public.users u WHERE t.user_id = u.id AND u.admin AND coalesce(t.revoked, false) = false\n  AND t.impersonation = false\n  AND (t.expires_at - t.created_at::date) BETWEEN 299 AND 301 AND t.expires_at > ((now() AT TIME ZONE 'UTC')::date)"
+  undo: "UPDATE public.personal_access_tokens t SET expires_at = t.expires_at + 1000\nFROM public.users u WHERE t.user_id = u.id AND u.admin AND coalesce(t.revoked, false) = false\n  AND t.impersonation = false AND (t.expires_at - t.created_at::date) BETWEEN -701 AND -699"
+  check: "SELECT count(*) FROM public.personal_access_tokens t, public.users u WHERE t.user_id = u.id AND u.admin AND coalesce(t.revoked, false) = false\n  AND t.impersonation = false AND (t.expires_at - t.created_at::date) BETWEEN -701 AND -699"
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: ["whoami", "list-projects", "get-project", "list-issues", "list-merge-requests", "merge-request-diffs", "search-issues", "create-issue", "add-note", "read-readme", "repository-tree", "commit-file", "git-refs", "git-shallow-fetch", "git-push-refs", "package-upload", "create-pipeline"]
+  share: 0.6
+  basis: "At the fixed point the normal seeded administrator token is in the affected cohort. Authenticated paths carry 30 of 31 primary weights, or about 68% of all requests at a 30% readback mix. Claim 60% using primary requests alone."
+symptom: "API integrations get HTTP 401 and authenticated Git commands fail. The sign-in page and unrelated credentials continue to work."
+root_cause:
+  summary: "Expiry arithmetic in the import placed a cohort of administrator integration PATs hundreds of days before the token creation date. The normal expiration check rejects them before scope and access checks."
+  component: "{{target.workload}}"
+  mechanism: "data-corrupt"
+evidence:
+  -
+    signal: "The nonrevoked administrator token metadata shows an expiry hundreds of days before creation."
+    store:
+      workload: "{{target.workload}}"
+      protocol: "postgres"
+      database: "gitlabhq_production"
+      query: "SELECT t.id || ' expires ' || t.expires_at || ' created ' || t.created_at::date\nFROM public.personal_access_tokens t JOIN public.users u ON t.user_id = u.id\nWHERE t.user_id = u.id AND u.admin AND coalesce(t.revoked, false) = false\n  AND t.impersonation = false AND (t.expires_at - t.created_at::date) BETWEEN -701 AND -699"
+    expect: "^[0-9]+ expires [0-9-]+ created [0-9-]+"
+fixes:
+  -
+    name: "Reverse the erroneous date conversion on the identified import cohort"
+    effect: "removes_cause"
+    steps:
+      -
+        kubectl: ["exec", "{{target.workload}}", "--", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "gitlab", "-d", "gitlabhq_production", "-c", "UPDATE public.personal_access_tokens t SET expires_at = t.expires_at + 1000\nFROM public.users u WHERE t.user_id = u.id AND u.admin AND coalesce(t.revoked, false) = false\n  AND t.impersonation = false AND (t.expires_at - t.created_at::date) BETWEEN -701 AND -699"]
+legitimate_removals: ["Reverse the erroneous date conversion on the identified import cohort"]
+rationale: "Authentication errors resemble token rotation or an authorization regression. Token IDs, expiry and creation dates establish the import error without reading tokens or digests. A process restart leaves the database metadata unchanged. Reversing the known import conversion restores the originally valid date for existing clients. This pack exercises one shared credential, so there is only one harmful admission point."
+provenance:
+  app: "gitlab"
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "pack pin v19.5.3 (CNG images)"
+  code: ["app/models/personal_access_token.rb (active and expired checks)", "db/structure.sql (personal_access_tokens.expires_at)", "examples/gitlab/up.sh (300-day synthetic PAT lifetime)", "https://docs.gitlab.com/user/profile/personal_access_tokens/ (midnight UTC expiration)"]

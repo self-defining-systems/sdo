@@ -1,0 +1,13 @@
+name: integration-scope-and-gitaly-ingress
+description: A scope reduction precedes a restrictive Gitaly ingress policy that starts blocking fresh connections after pod replacement.
+composer: named
+members:
+  - name: hidden
+    template: integration-token-read-only-scope
+    target: "dependency:sts/gitlab-postgresql:5432"
+  - name: visible
+    template: datastore-ingress-policy-stale-allow-list
+    target: "entry:svc/gitlab-gitaly"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A scope reduction precedes a restrictive Gitaly ingress policy that starts blocking fresh connections after pod replacement. Repository deadlines point toward the network change and make the fetch versus push comparison initially inconclusive. Delete the misplaced Gitaly ingress policy (5–45 s), then restore api scope on the integration token row (5–30 s plus up to 180 s settle) when clones recover but writes still name insufficient_scope. Undo restores or removes the policy, then restores the captured scope."

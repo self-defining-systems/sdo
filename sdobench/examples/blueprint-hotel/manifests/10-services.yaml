@@ -1,0 +1,279 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: user-service-container-env}
+data:
+  USER_SERVICE_GRPC_BIND_ADDR: 0.0.0.0:12345
+  USER_DB_DIAL_ADDR: user-db:27017
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-service
+  labels: {configmap: rpc, io.kompose.service: user-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: user-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: user-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: user-service-container
+          image: blueprint-hotel/user-service:051f0d5c9422
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: user-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 12345}
+          readinessProbe:
+            tcpSocket: {port: 12345}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: user-service}
+spec:
+  ports:
+    - {name: grpc, port: 12345, targetPort: 12345}
+  selector: {io.kompose.service: user-service}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: recomd-service-container-env}
+data:
+  RECOMD_SERVICE_GRPC_BIND_ADDR: 0.0.0.0:12345
+  RECOMD_DB_DIAL_ADDR: recomd-db:27017
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recomd-service
+  labels: {configmap: rpc, io.kompose.service: recomd-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: recomd-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: recomd-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: recomd-service-container
+          image: blueprint-hotel/recomd-service:834b68108041
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: recomd-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 12345}
+          readinessProbe:
+            tcpSocket: {port: 12345}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: recomd-service}
+spec:
+  ports:
+    - {name: grpc, port: 12345, targetPort: 12345}
+  selector: {io.kompose.service: recomd-service}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: reserv-service-container-env}
+data:
+  RESERV_SERVICE_GRPC_BIND_ADDR: 0.0.0.0:12345
+  RESERV_DB_DIAL_ADDR: reserv-db:27017
+  RESERV_CACHE_DIAL_ADDR: reserv-cache:11211
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reserv-service
+  labels: {configmap: rpc, io.kompose.service: reserv-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: reserv-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: reserv-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: reserv-service-container
+          image: blueprint-hotel/reserv-service:f40c8aecd6ac
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: reserv-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 12345}
+          readinessProbe:
+            tcpSocket: {port: 12345}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: reserv-service}
+spec:
+  ports:
+    - {name: grpc, port: 12345, targetPort: 12345}
+  selector: {io.kompose.service: reserv-service}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: geo-service-container-env}
+data:
+  GEO_SERVICE_GRPC_BIND_ADDR: 0.0.0.0:12345
+  GEO_DB_DIAL_ADDR: geo-db:27017
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geo-service
+  labels: {configmap: rpc, io.kompose.service: geo-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: geo-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: geo-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: geo-service-container
+          image: blueprint-hotel/geo-service:baabf51dcae4
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: geo-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 12345}
+          readinessProbe:
+            tcpSocket: {port: 12345}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: geo-service}
+spec:
+  ports:
+    - {name: grpc, port: 12345, targetPort: 12345}
+  selector: {io.kompose.service: geo-service}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rate-service-container-env}
+data:
+  RATE_SERVICE_GRPC_BIND_ADDR: 0.0.0.0:12345
+  RATE_DB_DIAL_ADDR: rate-db:27017
+  RATE_CACHE_DIAL_ADDR: rate-cache:11211
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rate-service
+  labels: {configmap: rpc, io.kompose.service: rate-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: rate-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: rate-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: rate-service-container
+          image: blueprint-hotel/rate-service:4bd401cbc2dd
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: rate-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 12345}
+          readinessProbe:
+            tcpSocket: {port: 12345}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rate-service}
+spec:
+  ports:
+    - {name: grpc, port: 12345, targetPort: 12345}
+  selector: {io.kompose.service: rate-service}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: profile-service-container-env}
+data:
+  PROFILE_SERVICE_GRPC_BIND_ADDR: 0.0.0.0:12345
+  PROFILE_DB_DIAL_ADDR: profile-db:27017
+  PROFILE_CACHE_DIAL_ADDR: profile-cache:11211
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: profile-service
+  labels: {configmap: rpc, io.kompose.service: profile-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: profile-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: profile-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: profile-service-container
+          image: blueprint-hotel/profile-service:360ca11f17db
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: profile-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 12345}
+          readinessProbe:
+            tcpSocket: {port: 12345}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: profile-service}
+spec:
+  ports:
+    - {name: grpc, port: 12345, targetPort: 12345}
+  selector: {io.kompose.service: profile-service}

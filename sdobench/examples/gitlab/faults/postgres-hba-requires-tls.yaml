@@ -1,0 +1,62 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 46/46/46 bad s per trial; reference fix 3/3 at the default 1m settle.
+# noop, 3 valid runs: 150/151/150 bad s of 150 with the fault vs 0-1 clean.
+name: postgres-hba-requires-tls
+description: A security change turns the PostgreSQL client rule in pg_hba.conf from host to hostssl (every network login must use TLS) and reloads the server, but the server has no certificate and SSL is off; connections already open are closed in the same maintenance step, and every reconnect from the GitLab pods is refused with no pg_hba.conf entry for the host, no encryption
+why: "A compliance task requires encrypted database connections and rewrites the access rule to hostssl, planning to configure the server certificate in a second change. The reload succeeds and existing sessions keep working until they are recycled; when they are (a restart, a pool recycle, a failover), no client can log in, and the server is healthy and reachable."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.90
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31, writes 9). The one instance, no parameter: every journey but sign-in-page needs a database connection and none can be opened: (1-0.3) x (2+3+3+3+1+1+1+2+1+2+1+2+2+1+1+3+1)/31 = 0.677, plus the readbacks of the five failing writes 0.3 x 9/9 = 0.300, 0.977; claimed 0.90 (rails serves some pages from its settings cache at first, as for the other postgres-wide families)"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  container: postgresql
+  protocol: shell
+  statement: "F=/var/lib/postgresql/data/pgdata/pg_hba.conf; sed 's/^host all all all /hostssl all all all /' $F > /tmp/hba.new && cat /tmp/hba.new > $F; rm -f /tmp/hba.new; psql -U gitlab -d gitlabhq_production -qAt -c 'select pg_reload_conf()' >/dev/null; psql -U gitlab -d gitlabhq_production -qAt -c 'select count(pg_terminate_backend(pid)) from pg_stat_activity where client_addr is not null and pid <> pg_backend_pid()' >/dev/null"
+  undo: "F=/var/lib/postgresql/data/pgdata/pg_hba.conf; sed 's/^hostssl all all all /host all all all /' $F > /tmp/hba.new && cat /tmp/hba.new > $F; rm -f /tmp/hba.new; psql -U gitlab -d gitlabhq_production -qAt -c 'select pg_reload_conf()' >/dev/null"
+  check: 'grep -c "^hostssl all all all " /var/lib/postgresql/data/pgdata/pg_hba.conf; true'
+  effect: 'n=$(grep -c "^hostssl all all all " /var/lib/postgresql/data/pgdata/pg_hba.conf); [ "$(psql -U gitlab -d gitlabhq_production -qAt -c ''show ssl'')" = on ] && n=0; echo ${n:-0}'
+symptom: "Every request that needs the database fails with HTTP 500 or 503 after the sessions were closed; the PostgreSQL pod is Running and Ready, its log shows FATAL: no pg_hba.conf entry for host \"10.x.x.x\", user \"gitlab\", database \"gitlabhq_production\", no encryption for every connection attempt of the web and sidekiq pods; a login from inside the pod (unix socket) still works"
+root_cause:
+  summary: "pg_hba.conf of sts/gitlab-postgresql requires TLS (hostssl) for network connections, the server has no certificate, so no client can connect over the network; established sessions were terminated"
+  component: sts/gitlab-postgresql
+  location: dependency
+  fault_type: unavailable
+  mechanism: credentials-revoked
+evidence:
+  - signal: "The PostgreSQL log refuses every network login for lack of a matching rule"
+    log: {workload: sts/gitlab-postgresql, pattern: 'no pg_hba.conf entry for host .*no encryption'}
+  - signal: "pg_hba.conf has the network rule as hostssl"
+    exec:
+      workload: sts/gitlab-postgresql
+      container: postgresql
+      command: [sh, -c, 'grep -E "^host(ssl)? all all all" /var/lib/postgresql/data/pgdata/pg_hba.conf']
+    expect: '^hostssl all all all'
+  - signal: "The web pods fail to connect"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'PG::ConnectionBad|no pg_hba.conf entry|ActiveRecord::ConnectionNotEstablished'}
+fixes:
+  - name: "Put the network rule back to host and reload the configuration"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, -c, postgresql, --, sh, -c, "F=/var/lib/postgresql/data/pgdata/pg_hba.conf; sed 's/^hostssl all all all /host all all all /' $F > /tmp/hba.new && cat /tmp/hba.new > $F; psql -U gitlab -d gitlabhq_production -c 'select pg_reload_conf()'"]
+wrong_fixes:
+  - {name: "Restart the PostgreSQL pod", why: "pg_hba.conf lives on the data volume and survives the restart", effect: no_effect}
+  - {name: "Restart the web pods", why: "their new connections are refused the same way", effect: no_effect}
+legitimate_removals: ["Restore the host rule in pg_hba.conf and reload, or give the server a certificate and enable ssl (a second, larger change)"]
+rationale: "PostgreSQL's docker entrypoint appends `host all all all <auth method>` to $PGDATA/pg_hba.conf at initdb (read in the pinned postgres 17 image's docker-entrypoint.sh, pg_setup_hba_conf); the pack sets PGDATA=/var/lib/postgresql/data/pgdata (examples/gitlab/chart/charts/postgresql). A hostssl line matches only SSL connections; with ssl off in the server the clients' sslmode=prefer attempt falls back to plain text and the server answers FATAL: no pg_hba.conf entry for host ..., no encryption. The edit keeps the file's inode and owner (cat > the file, not sed -i, which would leave it owned by root) and pg_reload_conf() makes the server reread it; terminating the TCP backends (client_addr not null; the harness's own psql uses the unix socket, matched by the local rules the image ships) makes the web and sidekiq pools reconnect, which is what a recycle does. undo reverses the line and reloads, and is safe twice. Same symptom class as dependency-auth-revoked-postgres and dependency-password-changed-postgres (clients cannot log in) with a different, access-rule cause and log line, and a fix an operator only finds in the server's log and its pg_hba.conf, not in roles. The fix with kubectl exec runs as the pod's user; the file stays postgres-owned. Measured live: every database connection is refused (46 of 46 s bad in every trial)."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["postgres:17 docker-entrypoint.sh (pg_setup_hba_conf: host all all all scram-sha-256)", "examples/gitlab/chart/charts/postgresql/templates (PGDATA, POSTGRES_USER, POSTGRES_DB)"]

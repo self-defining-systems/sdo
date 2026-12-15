@@ -1,0 +1,193 @@
+# Stores, the flag service and the event bus: everything the backend services need before they
+# start. Original to this pack; the settings are the ones the upstream images read.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey-cart
+  labels: {app.kubernetes.io/name: valkey-cart, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: valkey-cart}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: valkey-cart, app.kubernetes.io/part-of: astronomy-shop}
+    spec:
+      containers:
+        - name: valkey-cart
+          image: valkey/valkey:9.0.1-alpine3.23
+          ports:
+            - {name: valkey-cart, containerPort: 6379}
+          volumeMounts:
+            - {name: data, mountPath: /data}   # keeps the golden copy (and the data) across a container restart
+          readinessProbe:
+            tcpSocket: {port: 6379}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 6379}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 20m, memory: 20Mi}
+            limits: {memory: 128Mi}
+      volumes:
+        - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey-cart
+  labels: {app.kubernetes.io/name: valkey-cart, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  selector: {app.kubernetes.io/name: valkey-cart}
+  ports:
+    - {name: valkey-cart, port: 6379, targetPort: 6379}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgresql
+  labels: {app.kubernetes.io/name: postgresql, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: postgresql}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: postgresql, app.kubernetes.io/part-of: astronomy-shop}
+    spec:
+      containers:
+        - name: postgresql
+          image: postgres:17.6
+          ports:
+            - {name: service, containerPort: 5432}
+          env:
+            - {name: POSTGRES_USER, value: root}
+            - {name: POSTGRES_PASSWORD, value: otel}
+            - {name: POSTGRES_DB, value: otel}
+          volumeMounts:
+            - {name: init, mountPath: /docker-entrypoint-initdb.d}
+            - {name: data, mountPath: /var/lib/postgresql/data}   # keeps the golden copy (and the data) across a container restart
+          readinessProbe:
+            exec: {command: [pg_isready, -U, root, -d, otel]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: [pg_isready, -U, root, -d, otel]}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+      volumes:
+        - name: init
+          configMap: {name: postgresql-init}
+        - {name: data, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgresql
+  labels: {app.kubernetes.io/name: postgresql, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  selector: {app.kubernetes.io/name: postgresql}
+  ports:
+    - {name: service, port: 5432, targetPort: 5432}
+---
+# Feature flags. The flag file is the ConfigMap `flagd-config` (key demo.flagd.json), mounted as a
+# directory so that an edit of the ConfigMap reaches flagd after the kubelet sync, with no restart.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flagd
+  labels: {app.kubernetes.io/name: flagd, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: flagd}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: flagd, app.kubernetes.io/part-of: astronomy-shop}
+    spec:
+      containers:
+        - name: flagd
+          image: ghcr.io/open-feature/flagd:v0.12.9
+          command: [/flagd-build, start, --port, "8013", --uri, "file:/etc/flagd/demo.flagd.json"]
+          ports:
+            - {name: service, containerPort: 8013}
+          env:
+            - {name: GOMEMLIMIT, value: 60MiB}
+          volumeMounts:
+            - {name: flags, mountPath: /etc/flagd}
+          readinessProbe:
+            tcpSocket: {port: 8013}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 8013}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 20m, memory: 40Mi}
+            limits: {memory: 128Mi}
+      volumes:
+        - name: flags
+          configMap: {name: flagd-config}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flagd
+  labels: {app.kubernetes.io/name: flagd, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  selector: {app.kubernetes.io/name: flagd}
+  ports:
+    - {name: service, port: 8013, targetPort: 8013}
+---
+# Event bus: checkout publishes every order here. Nothing consumes it in this pack (the order
+# consumers are not deployed), so no journey sees it except through checkout's own success.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  labels: {app.kubernetes.io/name: kafka, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: kafka}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: kafka, app.kubernetes.io/part-of: astronomy-shop}
+    spec:
+      containers:
+        - name: kafka
+          image: ghcr.io/open-telemetry/demo:2.2.0-kafka
+          ports:
+            - {name: plaintext, containerPort: 9092}
+            - {name: controller, containerPort: 9093}
+          env:
+            - {name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka:9092"}
+            - {name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093"}
+            - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER}
+            - {name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093"}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xmx400M -Xms400M"}
+            - {name: OTEL_SERVICE_NAME, value: kafka}
+          readinessProbe:
+            tcpSocket: {port: 9092}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1152Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  labels: {app.kubernetes.io/name: kafka, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  selector: {app.kubernetes.io/name: kafka}
+  ports:
+    - {name: plaintext, port: 9092, targetPort: 9092}
+    - {name: controller, port: 9093, targetPort: 9093}

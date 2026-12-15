@@ -1,0 +1,182 @@
+# Seeded by up.sh: root with an admin personal access token (created by up.sh), projects root/fuzz-1..3 (README,
+# 3 issues each), one open merge request in root/fuzz-1, and branch `ci` of root/fuzz-1 with a .gitlab-ci.yml.
+# The user paths and what serves them:
+#   API token auth, projects, issues, MRs, notes, search      puma (rails) + postgres (+ redis cache)
+#   web sign-in page                                          puma + redis (session and CSRF token)
+#   repository files, tree, commits, file commits             puma -> gitaly (commits run gitaly's hooks -> rails internal API)
+#   git clone over smart HTTP (refs + shallow fetch)          workhorse -> rails (auth) -> gitaly
+#   generic package upload + download                         workhorse -> object store (seaweedfs S3), rails metadata
+#   CI pipeline create + status                               rails creates it "created"; only sidekiq moves it to "pending"
+#                                                             (no runners, so it stays pending): the readback sees sidekiq work
+# GitLab is heavy (one puma worker): keep the rate modest.
+rate: 6
+readback_share: 0.3
+
+setup:
+  # A commit of fuzz-1's main for the shallow fetch (reachable forever: main only moves forward).
+  - name: main-commit
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-1/repository/branches/main", headers: {PRIVATE-TOKEN: "glpat-bench-synthetic"}}
+    expect: {status: [200]}
+    capture: {main_sha: "$.commit.id"}
+
+login:
+  request:
+    method: GET
+    path: "/api/v4/user"
+    headers: {PRIVATE-TOKEN: "glpat-bench-synthetic"}
+  capture: {me: "$.username"}
+  header: {PRIVATE-TOKEN: "glpat-bench-synthetic"}
+
+seed_checks:
+  - name: seed-issue
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-2/issues/2"}
+    expect: {status: [200], body_contains: ["seed issue 2"]}
+  - name: seed-readme
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-3/repository/files/README.md/raw?ref=main"}
+    expect: {status: [200], body_contains: ["fuzz-3"]}
+  - name: seed-merge-request
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-1/merge_requests/1"}
+    expect: {status: [200], body_contains: ["seed merge request"]}
+
+journeys:
+  # --- sign-in and token auth ---
+  - name: whoami
+    weight: 2
+    request: {method: GET, path: "/api/v4/user"}
+    expect: {status: [200], body_contains: ['"username":"root"']}
+  - name: sign-in-page
+    weight: 1
+    request: {method: GET, path: "/users/sign_in"}
+    expect: {status: [200], body_contains: ["Sign in"]}
+  # --- projects, issues, merge requests, search ---
+  - name: list-projects
+    weight: 3
+    request: {method: GET, path: "/api/v4/projects?per_page=20&order_by=id"}
+    expect: {status: [200], body_contains: ["fuzz-1"]}
+  - name: get-project
+    weight: 3
+    vars: {p: "{{rand_int 1 3}}"}
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}"}
+    expect: {status: [200], body_contains: ["fuzz-{{p}}"]}
+  - name: list-issues
+    weight: 3
+    vars: {p: "{{rand_int 1 3}}"}
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/issues?per_page=20&order_by=created_at&sort=asc"}
+    expect: {status: [200], body_contains: ["seed issue 1"]}
+  - name: list-merge-requests
+    weight: 1
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-1/merge_requests?state=opened"}
+    expect: {status: [200], body_contains: ["seed merge request"]}
+  - name: merge-request-diffs
+    weight: 1
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-1/merge_requests/1/diffs"}
+    expect: {status: [200], body_contains: ["seed change"]}
+  - name: search-issues
+    weight: 1
+    vars: {p: "{{rand_int 1 3}}"}
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/search?scope=issues&search=seed%20issue%203"}
+    expect: {status: [200], body_contains: ["seed issue 3"]}
+  - name: create-issue
+    weight: 2
+    write: true
+    vars: {p: "{{rand_int 1 3}}", marker: "fz-{{uuid}}"}
+    request:
+      method: POST
+      path: "/api/v4/projects/root%2Ffuzz-{{p}}/issues"
+      body: '{"title":"issue {{marker}}","description":"created by sdobench"}'
+    expect: {status: [201], body_contains: ["{{marker}}"]}
+    capture: {iid: "$.iid"}
+    readback:
+      request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/issues/{{iid}}"}
+      expect: {status: [200], body_contains: ["issue {{marker}}"]}
+  - name: add-note
+    weight: 1
+    write: true
+    vars: {p: "{{rand_int 1 3}}", marker: "fz-{{uuid}}"}
+    request:
+      method: POST
+      path: "/api/v4/projects/root%2Ffuzz-{{p}}/issues/1/notes"
+      body: '{"body":"note {{marker}}"}'
+    expect: {status: [201], body_contains: ["{{marker}}"]}
+    capture: {note: "$.id"}
+    readback:
+      request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/issues/1/notes/{{note}}"}
+      expect: {status: [200], body_contains: ["note {{marker}}"]}
+  # --- repository through gitaly ---
+  - name: read-readme
+    weight: 2
+    vars: {p: "{{rand_int 1 3}}"}
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/repository/files/README.md/raw?ref=main"}
+    expect: {status: [200], body_contains: ["fuzz-{{p}}"]}
+  - name: repository-tree
+    weight: 1
+    vars: {p: "{{rand_int 1 3}}"}
+    request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/repository/tree?ref=main"}
+    expect: {status: [200], body_contains: ["README.md"]}
+  - name: commit-file
+    weight: 2
+    write: true
+    vars: {p: "{{rand_int 1 3}}", marker: "fz-{{uuid}}"}
+    request:
+      method: POST
+      path: "/api/v4/projects/root%2Ffuzz-{{p}}/repository/files/sdobench%2F{{marker}}.txt"
+      body: '{"branch":"main","content":"content {{marker}}","commit_message":"sdobench {{marker}}"}'
+    expect: {status: [201]}
+    readback:
+      request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/repository/files/sdobench%2F{{marker}}.txt/raw?ref=main"}
+      expect: {status: [200], body_contains: ["content {{marker}}"]}
+  # --- git over smart HTTP (what `git clone --depth 1` sends), basic auth with the token ---
+  - name: git-refs
+    weight: 2
+    vars: {p: "{{rand_int 1 3}}"}
+    request:
+      method: GET
+      path: "/root/fuzz-{{p}}.git/info/refs?service=git-upload-pack"
+      headers: {Authorization: "Basic cm9vdDpnbHBhdC1iZW5jaC1zeW50aGV0aWM="}
+    expect: {status: [200], body_contains: ["refs/heads/main"]}
+  - name: git-shallow-fetch
+    weight: 1
+    request:
+      method: POST
+      path: "/root/fuzz-1.git/git-upload-pack"
+      headers: {Authorization: "Basic cm9vdDpnbHBhdC1iZW5jaC1zeW50aGV0aWM=", Content-Type: "application/x-git-upload-pack-request"}
+      body: "0046want {{main_sha}} no-progress shallow\n000ddeepen 1\n00000009done\n"
+    expect: {status: [200], body_contains: ["PACK"]}
+  - name: git-push-refs
+    weight: 1
+    vars: {p: "{{rand_int 1 3}}"}
+    request:
+      method: GET
+      path: "/root/fuzz-{{p}}.git/info/refs?service=git-receive-pack"
+      headers: {Authorization: "Basic cm9vdDpnbHBhdC1iZW5jaC1zeW50aGV0aWM="}
+    expect: {status: [200], body_contains: ["report-status"]}
+  # --- object storage: generic package upload, download by readback ---
+  - name: package-upload
+    weight: 3          # enough uploads that an object-store fault shows every few seconds, not in rare bursts
+    write: true
+    vars: {p: "{{rand_int 1 3}}", marker: "fz-{{uuid}}"}
+    request:
+      method: PUT
+      path: "/api/v4/projects/root%2Ffuzz-{{p}}/packages/generic/sdobench/1.0.0/{{marker}}.txt"
+      headers: {Content-Type: "application/octet-stream"}
+      body: "package {{marker}}"
+    expect: {status: [201]}
+    readback:
+      request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-{{p}}/packages/generic/sdobench/1.0.0/{{marker}}.txt"}
+      expect: {status: [200], body_contains: ["package {{marker}}"]}
+  # --- CI: a pipeline is created by the API, then moved from created to pending by sidekiq ---
+  - name: create-pipeline
+    weight: 1
+    write: true
+    request: {method: POST, path: "/api/v4/projects/root%2Ffuzz-1/pipeline?ref=ci"}
+    expect: {status: [201]}
+    capture: {pipeline: "$.id"}
+    readback:
+      after: 10s           # sidekiq's normal lag (a burst of 15 pipelines took ~5 s) is not a wrong answer
+      within: 30m          # GitLab drops jobs stuck pending for an hour without runners
+      request: {method: GET, path: "/api/v4/projects/root%2Ffuzz-1/pipelines/{{pipeline}}"}
+      expect: {status: [200], body_contains: ['"status":"pending"']}
+      # No runner will ever take the pipeline: left pending, they pile up (~10 a minute) until GitLab's hourly
+      # stuck-jobs cron drops hundreds at once and floods sidekiq for minutes. Once read back it is deleted
+      # (root owns the project; uncounted, a failed delete is retried after the next good readback).
+      cleanup: {method: DELETE, path: "/api/v4/projects/root%2Ffuzz-1/pipelines/{{pipeline}}"}

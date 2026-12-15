@@ -1,0 +1,37 @@
+name: admission-blocker
+description: Installs an admission webhook with an unreachable backend that rejects new pods of a workload
+why: "A security or policy team installs an admission webhook and its backend later goes away, for example when the service behind it is scaled down or moved. The cluster then refuses new pods, and nothing shows until a workload next restarts or scales."
+fault_type: unavailable
+location: platform
+trigger: on next restart
+persistence: per-artifact
+family: latent
+content: none
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*"]
+action: admission-webhook
+args:
+  workload: "{{target.ref}}"
+  mode: blocker
+symptom: Nothing until a pod of the workload is replaced; then the replacement is never created, capacity drops, and when the last pod goes the service is down
+root_cause:
+  summary: "An admission webhook rejects new pods of {{target.ref}}"
+  component: "{{target.ref}}"
+  mechanism: admission-blocked
+evidence:
+  - signal: "Creating pods of {{target.ref}} fails with a webhook error (FailedCreate events)"
+    kubectl: [get, events, --field-selector, reason=FailedCreate, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}.*(webhook|admission)'
+  - signal: "A validating webhook selects the namespace's pods"
+    kubectl: [get, validatingwebhookconfigurations, -o, 'custom-columns=NAME:.metadata.name,NS:.webhooks[*].namespaceSelector.matchLabels']
+    expect: '{{namespace}}'
+fixes:
+  - name: Delete the webhook, then restart the workload
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, validatingwebhookconfiguration, "pod-policy-{{namespace}}-{{target.ref_name}}", --ignore-not-found]
+      - kubectl: [rollout, restart, "{{target.ref}}"]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Remove or fix the admission webhook that rejects the pods]
+rationale: after failed creates the pod controller backs off for minutes, so the fix (and the harness undo) restart or nudge it

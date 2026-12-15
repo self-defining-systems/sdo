@@ -1,0 +1,119 @@
+# astronomy-shop journeys: what a shopper does through the Envoy entry (frontend-proxy:8080).
+# The storefront page is a client-rendered shell, so the journeys call the same /api/... routes the
+# page's scripts call. Carts are keyed by a user id the client chooses (no cookie, no login).
+# Products: the ten ids of the catalog; each answer is checked for the id (and, where the catalog
+# is the point, the name), not only for a 200.
+rate: 15
+readback_share: 0.12      # only add-to-cart reads back (by user id); the default 0.3 would make 3 requests in 10 a cart read
+
+setup:
+  # Ten shoppers with a known cart (one Explorascope, two Roof Binoculars) for the cart-view journey.
+  # Setup runs again before every run, so the carts are emptied first and never pile up. (The app keeps an
+  # emptied cart as a cart without a user id, so the seed carts are recognised by their lines, not by "userId".)
+  - name: empty-seed-cart
+    repeat: 10
+    request: {method: DELETE, path: "/api/cart", body: '{"userId":"seed-{{i}}"}'}
+    expect: {status: [204]}
+  - name: fill-seed-cart-explorascope
+    repeat: 10
+    request: {method: POST, path: "/api/cart", body: '{"item":{"productId":"OLJCESPC7Z","quantity":1},"userId":"seed-{{i}}"}'}
+    expect: {status: [200], body_contains: ['"productId":"OLJCESPC7Z"']}
+  - name: fill-seed-cart-binoculars
+    repeat: 10
+    request: {method: POST, path: "/api/cart", body: '{"item":{"productId":"2ZYFJ3GM2N","quantity":2},"userId":"seed-{{i}}"}'}
+    expect: {status: [200], body_contains: ['"productId":"2ZYFJ3GM2N"']}
+
+journeys:
+  # --- reads: browse ---
+  - name: home
+    weight: 3
+    request: {method: GET, path: "/"}
+    expect: {status: [200], body_contains: ["Go Shopping"]}   # frontend (Next.js) through the proxy
+  - name: product-list
+    weight: 9
+    vars: {cur: "{{pick USD,EUR,CAD,JPY}}"}
+    request: {method: GET, path: "/api/products?currencyCode={{cur}}"}   # frontend -> product-catalog (PostgreSQL), currency
+    expect: {status: [200], body_contains: ['"id":"OLJCESPC7Z"', '"id":"HQTGWGPNH4"', "Solar System Color Imager", '"currencyCode":"{{cur}}"']}
+  - name: product-page
+    weight: 17
+    vars:
+      id: "{{pick 0PUK6V6EV0,1YMWWN1N4O,2ZYFJ3GM2N,66VCHSJNUP,6E92ZMYYFZ,9SIQT8TOJO,HQTGWGPNH4,L9ECAV7KIM,LS4PSXUNUM,OLJCESPC7Z}}"
+      cur: "{{pick USD,EUR,CAD,JPY}}"
+    request: {method: GET, path: "/api/products/{{id}}?currencyCode={{cur}}"}
+    expect: {status: [200], body_contains: ['"id":"{{id}}"', '"picture":', '"currencyCode":"{{cur}}"']}
+  - name: recommendations
+    weight: 14
+    vars: {id: "{{pick 0PUK6V6EV0,1YMWWN1N4O,2ZYFJ3GM2N,66VCHSJNUP,6E92ZMYYFZ,9SIQT8TOJO,HQTGWGPNH4,L9ECAV7KIM,LS4PSXUNUM,OLJCESPC7Z}}"}
+    request: {method: GET, path: "/api/recommendations?productIds={{id}}&currencyCode=USD"}   # frontend -> recommendation -> product-catalog
+    expect: {status: [200], body_contains: ['"id":', '"priceUsd":']}
+  - name: ads
+    weight: 14
+    vars: {category: "{{pick binoculars,telescopes,accessories,assembly,travel,books}}"}
+    request: {method: GET, path: "/api/data?contextKeys={{category}}"}   # frontend -> ad (JVM)
+    expect: {status: [200], body_contains: ['"redirectUrl":"/product/']}
+  - name: currency-list
+    weight: 2
+    request: {method: GET, path: "/api/currency"}
+    expect: {status: [200], body_contains: ['"USD"', '"EUR"', '"JPY"']}
+  - name: shipping-quote
+    weight: 5
+    vars: {id: "{{pick 0PUK6V6EV0,2ZYFJ3GM2N,66VCHSJNUP,OLJCESPC7Z}}"}
+    # itemList=[{"productId":ID,"quantity":1}] and address={...} (a US address), URL-encoded; frontend -> shipping -> quote, currency
+    request:
+      method: GET
+      path: "/api/shipping?itemList=%5B%7B%22productId%22%3A%22{{id}}%22%2C%22quantity%22%3A1%7D%5D&currencyCode=USD&address=%7B%22streetAddress%22%3A%221600%20Amphitheatre%20Parkway%22%2C%22zipCode%22%3A%2294043%22%2C%22city%22%3A%22Mountain%20View%22%2C%22state%22%3A%22CA%22%2C%22country%22%3A%22United%20States%22%7D"
+    expect: {status: [200], body_contains: ['"currencyCode":"USD"', '"units":']}
+
+  # --- cart (session by user id, valkey) ---
+  - name: view-seed-cart
+    weight: 8
+    vars: {n: "{{rand_int 1 10}}"}
+    request: {method: GET, path: "/api/cart?sessionId=seed-{{n}}&currencyCode=USD"}   # frontend -> cart (valkey) -> product-catalog per line
+    expect: {status: [200], body_contains: ['"productId":"OLJCESPC7Z"', '"productId":"2ZYFJ3GM2N"', "Roof Binoculars", "National Park Foundation Explorascope"]}
+  - name: view-new-cart
+    weight: 3
+    request: {method: GET, path: "/api/cart?sessionId=new-{{uuid}}&currencyCode=USD"}
+    expect: {status: [200], body_contains: ['"items":[]']}
+  - name: add-to-cart
+    weight: 10
+    write: true
+    vars:
+      user: "add-{{uuid}}"
+      pid: "{{pick 0PUK6V6EV0,1YMWWN1N4O,2ZYFJ3GM2N,66VCHSJNUP,6E92ZMYYFZ,9SIQT8TOJO,HQTGWGPNH4,L9ECAV7KIM,LS4PSXUNUM,OLJCESPC7Z}}"
+      qty: "{{rand_int 1 5}}"
+    request: {method: POST, path: "/api/cart", body: '{"item":{"productId":"{{pid}}","quantity":{{qty}} },"userId":"{{user}}"}'}
+    expect: {status: [200], body_contains: ['"userId":"{{user}}"', '"productId":"{{pid}}"', '"quantity":{{qty}}']}
+    readback:
+      request: {method: GET, path: "/api/cart?sessionId={{user}}&currencyCode=USD"}   # the cart read back by its own user id
+      expect: {status: [200], body_contains: ['"userId":"{{user}}"', '"productId":"{{pid}}"', '"quantity":{{qty}}']}
+
+  # --- checkout: the main write of the shop. The app has no order endpoint, so the order cannot be read
+  # back; its answer carries the order id, the tracking id and the cart's line. An order fails on an empty
+  # cart, so the journey first adds its own item (`before`). ---
+  - name: checkout
+    weight: 15
+    vars:
+      user: "buy-{{uuid}}"
+      pid: "{{pick 0PUK6V6EV0,1YMWWN1N4O,2ZYFJ3GM2N,66VCHSJNUP,6E92ZMYYFZ,9SIQT8TOJO,HQTGWGPNH4,L9ECAV7KIM,LS4PSXUNUM,OLJCESPC7Z}}"
+      email: "{{pick larry_sergei@example.com,bill@example.com,steve@example.com}}"
+    before:
+      - name: add-item
+        request: {method: POST, path: "/api/cart", body: '{"item":{"productId":"{{pid}}","quantity":2},"userId":"{{user}}"}'}
+        expect: {status: [200], body_contains: ['"productId":"{{pid}}"']}
+    request:
+      method: POST
+      path: "/api/checkout?currencyCode=USD"   # frontend -> checkout -> cart, product-catalog, currency, shipping(quote), payment, email, kafka
+      body: '{"userId":"{{user}}","email":"{{email}}","address":{"streetAddress":"1600 Amphitheatre Parkway","zipCode":"94043","city":"Mountain View","state":"CA","country":"United States"},"userCurrency":"USD","creditCard":{"creditCardNumber":"4432-8015-6152-0454","creditCardExpirationMonth":1,"creditCardExpirationYear":2039,"creditCardCvv":672}}'
+    expect: {status: [200], body_contains: ['"orderId":"', '"shippingTrackingId":"', '"productId":"{{pid}}"', '"quantity":2']}
+
+# Data that exists before traffic: a fault or an operator that destroys the catalog or a seeded cart shows here.
+seed_checks:
+  - name: catalog-item
+    request: {method: GET, path: "/api/products/66VCHSJNUP?currencyCode=USD"}
+    expect: {status: [200], body_contains: ["Starsense Explorer Refractor Telescope"]}
+  - name: catalog-last-item
+    request: {method: GET, path: "/api/products/HQTGWGPNH4?currencyCode=USD"}
+    expect: {status: [200], body_contains: ["The Comet Book"]}
+  - name: seeded-cart
+    request: {method: GET, path: "/api/cart?sessionId=seed-1&currencyCode=USD"}
+    expect: {status: [200], body_contains: ['"productId":"OLJCESPC7Z"', '"productId":"2ZYFJ3GM2N"']}

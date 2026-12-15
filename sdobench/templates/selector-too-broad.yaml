@@ -1,0 +1,35 @@
+name: selector-too-broad
+description: Widens a Service selector to one label that other workloads' pods carry too, so a share of requests reaches pods of the wrong component
+why: "A Service selector is simplified to a single label that other workloads also use. Part of the traffic then lands on pods of the wrong component."
+fault_type: wrong
+location: entry
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: entry
+  ref: "svc/*"
+  attrs: {selector: "*", workloads: "*", broad_selector: "*", broad_workloads: "*"}
+requires: pods of the Service share a label (other than the controller-assigned ones) with pods of at least one other workload
+action: patch-field
+args:
+  object: "{{target.ref}}"
+  path: [spec, selector]
+  value: "{{target.broad_selector}}"
+symptom: The Service also routes to pods of other workloads; a share of requests fail or get wrong answers (the other pods speak another protocol or port), while its own pods stay Ready
+root_cause:
+  summary: "The selector of {{target.ref}} was reduced to {{target.broad_selector}}, which pods of {{target.broad_workloads}} also carry"
+  component: "{{target.ref}}"
+  mechanism: selector-wrong
+evidence:
+  - signal: "The selector of {{target.ref}} is only the label shared with other workloads"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.selector}']
+    expect: '^{{target.broad_selector}}$'
+fixes:
+  - name: "Set the selector of {{target.ref}} back to its workload's labels"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.ref}}", --type=json, -p, '[{"op":"replace","path":"/spec/selector","value":{{target.selector}}}]']
+legitimate_removals: [Fix the Service selector (edit it back or re-apply the Service from source)]
+rationale: checked only on a namespace where the pods were labelled part-of by hand (26 of 40 s bad, fix restores); neither bundled app labels pods with a label shared across workloads, so it does not apply to them

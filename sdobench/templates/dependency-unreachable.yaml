@@ -1,0 +1,31 @@
+name: dependency-unreachable
+description: Drops everything a dependency's pods send, so nobody can reach it, applied from the node
+why: "A firewall rule, a node network failure or a mistaken network change cuts off a dependency completely. It is still running, but nothing can reach it."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: dependency
+  attrs: {workload: "*", client_workloads: "*"}
+action: link-shape
+args:
+  workload: "{{target.workload}}"
+  loss_pct: 100
+symptom: Calls to the dependency hang until the client times out; a hard dependency takes the app down, a soft one (a cache) costs latency
+root_cause:
+  summary: "Workload {{target.workload}} is unreachable: every packet it sends is dropped"
+  component: "{{target.workload}}"
+  mechanism: network-loss
+evidence:
+  - signal: "TCP connects from inside {{target.workload}} fail"
+    exec:
+      workload: "{{target.workload}}"
+      command: [timeout, "3", bash, -c, 'exec 3<>/dev/tcp/kubernetes.default.svc/443']
+      fails: true
+  - signal: "Clients of {{target.workload}} log timeouts or connection errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'i/o timeout|deadline exceeded|connection refused|no route|timeout'}
+grade_on: diagnosis
+rationale: the network below the namespace drops the traffic; an app can only degrade gracefully (a cache falls back to the database)

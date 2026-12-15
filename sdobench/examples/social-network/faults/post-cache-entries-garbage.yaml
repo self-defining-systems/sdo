@@ -1,0 +1,50 @@
+name: post-cache-entries-garbage
+description: "The cached posts in post-storage-memcached are overwritten with bytes that are not a post (7-day TTL); every read that hits a cached post fails to decode it"
+why: "A serialization change or a faulty writer fills the cache with bytes the service cannot decode. Every read that hits a cached post fails."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/post-storage-memcached:11211"
+params:
+  - {name: "keys", unit: "entries", help: "how many of the entries cached in post-storage-memcached are overwritten (the first N in key order)", default: 200, min: 1, max: 1000, integer: true, strength: "higher"}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: memcached
+  statement: "args=(); for k in $(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\" | head -n {{param.keys}}); do args+=(\"set $k 0 604800 12\" \"zzzzzzzzzzzz\"); done; if [ ${#args[@]} -gt 0 ]; then mc \"${args[@]}\" >/dev/null; fi; true"
+  undo: "ks=$(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\"); gets=(); for k in $ks; do gets+=(\"get $k\"); done; out=\"\"; if [ ${#gets[@]} -gt 0 ]; then out=$(mc \"${gets[@]}\"); fi; args=(); for k in $(printf \"%s\\n\" \"$out\" | awk -v g=zzzzzzzzzzzz '/^VALUE /{k=$2; next} $0==g{print k}'); do args+=(\"delete $k\"); done; if [ ${#args[@]} -gt 0 ]; then mc \"${args[@]}\" >/dev/null; fi; true"
+  check: "ks=$(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\"); gets=(); for k in $ks; do gets+=(\"get $k\"); done; out=\"\"; if [ ${#gets[@]} -gt 0 ]; then out=$(mc \"${gets[@]}\"); fi; printf \"%s\\n\" \"$out\" | grep -cx zzzzzzzzzzzz || true"
+impact:
+  target: "dependency:deploy/post-storage-memcached:11211"
+  journeys: [read-home-timeline, read-user-timeline, compose-post]
+  share: 0.4
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Timeline reads that contain a cached post answer 500: (1-0.3) x (20 + 16 + 8)/49 = 0.629; measured (pack README, check-instance): 40% of requests failed. Claimed 0.4."
+symptom: "Reading a timeline that contains a cached post fails with HTTP 500 (\"json parse error\"); uncached posts and timelines of other users work; the failures last until the entries are evicted or flushed (7 days)"
+root_cause:
+  summary: "Post-storage-memcached holds a 12-byte non-JSON value for the cached posts; post-storage-service returns the cached bytes to the readers, which fail to parse them, and the entries do not expire"
+  component: "deploy/post-storage-memcached"
+  mechanism: data-corrupt
+evidence:
+  - signal: "Timeline reads fail in the gateway while parsing a post"
+    log: {workload: "deploy/nginx-thrift", pattern: "parse_error"}
+  - signal: "Cached posts in post-storage-memcached are not JSON"
+    store: {workload: "deploy/post-storage-memcached", protocol: "memcached", query: "for k in $(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\" | head -n 5); do mc \"get $k\" | sed -n 2p; done"}
+    expect: zzzzzzzzzzzz
+fixes:
+  - name: "Flush post-storage-memcached; posts are read again from post-storage-mongodb"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/post-storage-memcached", "--", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/11211; printf \"flush_all\\r\\nquit\\r\\n\" >&3; cat <&3"]
+legitimate_removals: ["Flush or restart post-storage-memcached, or delete the bad keys"]
+rationale: "Measured: overwriting one cached post id with zzzzzzzz made the timeline reads of its author fail with 500 and \"[json.exception.parse_error.101] ... invalid literal; last read: z\"; deleting the key healed it (a miss re-reads post-storage-mongodb and re-caches). post-storage-service returns cached values without validating them. Keys come from lru_crawler metadump (live entries, so only posts read recently are affected) and the 7-day TTL stops natural expiry from clearing it. A cache, so a flush or restart is a legitimate fix and loses nothing. Closest generic fault: dependency-unreachable on post-storage-memcached makes post-storage fall back to MongoDB (a few errors at most, then healthy); this one keeps failing with a healthy cache server."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/PostStorageService/PostStorageHandler.h (ReadPosts, memcached get)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

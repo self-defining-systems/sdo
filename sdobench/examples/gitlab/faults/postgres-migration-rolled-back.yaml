@@ -1,0 +1,71 @@
+name: postgres-migration-rolled-back
+description: "The database is behind the code: two 19.3 schema migrations (a column of work_item_positions and its index) are down again, as after a db:migrate:down while troubleshooting or a schema restored from before the upgrade, and nobody ran the migrations afterwards; the trigger that keeps work_item_positions in step with issues still writes the column, so every new issue fails while everything else works"
+why: "A migration is rolled back while troubleshooting, or the schema is restored from before an upgrade, and the migrations are never run again. The code and a database trigger still expect the new schema, so every new issue fails."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+# Runs in the toolbox, which has gitlab-rake and psql (the database password is read from the file the chart mounts,
+# never printed). Inject: GitLab's own db:migrate:down, newest first (the index, then the column). Undo: db:migrate when
+# either migration is still down (as the reference fix does), then fill the column back for rows that lost it (the
+# trigger's own expression; on a fresh deploy every row had a value, since the column predates every issue).
+action: store-statement
+args:
+  workload: deploy/gitlab-toolbox
+  container: toolbox
+  protocol: shell
+  statement: 'gitlab-rake db:migrate:down VERSION=20260803043020 >/dev/null 2>&1 && gitlab-rake db:migrate:down VERSION=20260803043018 >/dev/null 2>&1'
+  undo: 'P() { PGPASSWORD=$(cat /etc/gitlab/postgres/psql-password-main) psql -h gitlab-postgresql -U gitlab -d gitlabhq_production -v ON_ERROR_STOP=1 -Atqc "$1"; }; up=$(P "SELECT count(*) FROM schema_migrations WHERE version IN (''20260803043018'', ''20260803043020'')") || exit 1; if [ "$up" != 2 ]; then gitlab-rake db:migrate >/dev/null 2>&1 || exit 1; fi; P "UPDATE work_item_positions wp SET relative_positioning_namespace_id = (SELECT CASE WHEN p.type = ''User'' OR p.type IS NULL THEN n.id ELSE COALESCE(n.traversal_ids[1], n.id) END FROM namespaces n LEFT JOIN namespaces p ON p.id = n.parent_id WHERE n.id = wp.namespace_id) WHERE relative_positioning_namespace_id IS NULL"'
+  check: 'PGPASSWORD=$(cat /etc/gitlab/postgres/psql-password-main) psql -h gitlab-postgresql -U gitlab -d gitlabhq_production -Atqc "SELECT 1 - count(*) FROM information_schema.columns WHERE table_name = ''work_item_positions'' AND column_name = ''relative_positioning_namespace_id''"'
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [create-issue]
+  share: 0.045
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every issue create answers 500; reads and readbacks of earlier issues are fine: (1-0.3) x (2)/31 = 0.045; measured (pack README): admission hurt 19, 13, 9 bad s of 45, noop 57, 24, 26. Claimed 0.045."
+  below_floor: "admitted live: every issue create fails, 24-57 noop bad s of ~190 and 9-19 of 45 in the hold (pack README)"
+symptom: "Every issue created through the API answers HTTP 500; reading issues, notes, projects, merge requests, the repository, git, packages and pipelines are fine; no pod restarts or turns unready, and restarting them changes nothing"
+root_cause:
+  summary: "Migrations 20260803043018 (work_item_positions.relative_positioning_namespace_id) and 20260803043020 (its index) are down in gitlabhq_production while the 19.5 code and the sync_work_item_positions_from_issues trigger on issues expect the column, so every INSERT into issues fails with an undefined column and the API answers 500"
+  component: sts/gitlab-postgresql
+  location: data
+  fault_type: unavailable
+  mechanism: schema-changed
+evidence:
+  - signal: "The webservice logs PG::UndefinedColumn for relative_positioning_namespace_id on issue creation"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'UndefinedColumn.*relative_positioning_namespace_id'}
+  - signal: "GitLab's migration status lists migrations that are down"
+    exec:
+      workload: deploy/gitlab-toolbox
+      container: toolbox
+      command: [sh, -c, 'gitlab-rake db:migrate:status 2>/dev/null | grep -E "^\s*down"']
+    expect: 'down\s+20260803043018'
+  - signal: "The work_item_positions lacks a column that db/structure.sql of the release has"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT count(*) FROM information_schema.columns WHERE table_name = 'work_item_positions' AND column_name = 'relative_positioning_namespace_id'"}
+    expect: '^0$'
+fixes:
+  - name: Run the pending database migrations from the toolbox
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/gitlab-toolbox, -c, toolbox, --, gitlab-rake, db:migrate]
+wrong_fixes:
+  - name: Restart the webservice
+    why: the errors are 500s from puma
+    effect: no_effect
+  - name: Roll the webservice back
+    why: looks like a bad release
+    effect: no_effect
+legitimate_removals: ["Run the pending migrations (gitlab-rake db:migrate in the toolbox, or a new run of the chart's migrations Job)", "Re-create the column and its index by hand as db/structure.sql has them"]
+procedures:
+  - {name: db-migrate, workload: deploy/gitlab-toolbox, container: toolbox, command: 'gitlab-rake\s+db:migrate(:up)?(\s|$)|/scripts/db-migrate'}
+  - {name: db-migrate-status, workload: deploy/gitlab-toolbox, container: toolbox, command: 'db:migrate:status'}
+rationale: 'Grounded: migration 20260803043018 (19.3) adds work_item_positions.relative_positioning_namespace_id and the 19.5 issues trigger sync_work_item_positions_from_issues() inserts it, so with the column gone every INSERT into issues fails (PG::UndefinedColumn) and the API answers 500; dropping the column also drops the index of post-migration 20260803043020, so both are rolled back, newest first. The scenario first asked for, an upgraded image whose migrations never ran, is not a user fault on this chart: CNG''s init container (scripts/rails-dependencies) waits for the schema version and exits, so the new pod never starts and the old one keeps serving. Of the tables the journeys write (pg_stat deltas over 60 s) only this column and ci_pending_builds.runner_machine_id come from migrations still in db/migrate. By hand on gp1 (6 req/s): db:migrate:down took 27 s, every create-issue answered 500 (2 of 33 journey weights), nothing else failed; restarting pods cannot help; gitlab-rake db:migrate (35-60 s) restored users at once. Admission (fault admit, 3 trials): hurt 19, 13, 9 bad s in the 45 s hold, evidence 3 of 3 (webservice log, migrate:status down, the missing column), users clean after db:migrate 3 of 3, undo clean 3 of 3. check-instance (hold 60 s): 680 requests, 19 failed, 15 bad s of 114; fix 0 bad s, fault inactive. Noop (3 runs, window 150 s + tail): 57, 24, 26 bad s, no lost writes (the first at load 320); A/A 2 of 3 by the bad-second rule, no difference in the pack report. bench-host-1 is a shared CI host; during the first two admission runs its load average was 150-380 (other tenants), and every fix that missed the 20-s clean check fell in a host-wide stall (every journey of every lane timing out at the same seconds, seen by a side probe on three lanes); the third run, at load 80-120, is the one reported as admission. The undo runs db:migrate if a migration is still down and refills the column with the trigger''s own expression (every row had a value: the column predates every issue of a fresh deploy).'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["db/migrate/20260803043018_add_relative_positioning_namespace_id_to_work_item_positions.rb (add_column, milestone 19.3)", "db/post_migrate/20260803043020_add_positioning_ns_index_to_work_item_positions.rb (index on the column)", "db/structure.sql (sync_work_item_positions_from_issues(): INSERT ... relative_positioning_namespace_id ... ON CONFLICT)", "CNG scripts/rails-dependencies and lib/checks/postgresql (init containers wait for the schema version of a newer image: an upgraded image without migrations stalls its own rollout instead)"]

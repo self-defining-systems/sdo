@@ -1,0 +1,44 @@
+name: process-shm-full
+description: Fills the /dev/shm tmpfs of one pod from the node, as a leaked shared-memory segment would
+why: "A leaked shared-memory segment, or a library that never cleans up after itself, slowly fills the shared-memory area. Programs that need it start failing while the pod looks healthy."
+fault_type: exhausted
+location: process
+trigger: immediate
+persistence: per-instance
+family: environment
+content: none
+match:
+  kind: process
+  attrs: {workload: "*", container: "*"}
+params:
+  - {name: percent, unit: "% of /dev/shm", help: how much of the pod's shared-memory tmpfs to fill, default: 100, min: 10, max: 100, integer: true, strength: higher}
+action: shm-fill
+args:
+  workload: "{{target.workload}}"
+  container: "{{target.container}}"
+  percent: "{{param.percent}}"
+  pods: 1
+symptom: Anything that needs shared memory in the pod (browsers, databases with parallel workers, IPC libraries) fails with "No space left on device"
+root_cause:
+  summary: "The /dev/shm of one pod of {{target.workload}} is {{param.percent}}% full of a leaked segment"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "/dev/shm in the first pod of {{target.workload}} holds a large file and has little free space"
+    exec:
+      workload: "{{target.workload}}"
+      container: "{{target.container}}"
+      command: [ls, -la, /dev/shm]
+    expect: 'shm_leaked_segment'
+fixes:
+  - name: "Remove the leaked segment in the pod"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, rm, -f, /dev/shm/shm_leaked_segment]
+  - name: "Restart {{target.workload}} (new pods get an empty /dev/shm)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, restart, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Delete the file, Replace the pod]
+rationale: a tmpfs file written from the node appears inside the container as an ordinary file in /dev/shm; an app that never uses shared memory shows no symptom, so this fits workloads that do. The exec fix needs rm in the image; the restart does not

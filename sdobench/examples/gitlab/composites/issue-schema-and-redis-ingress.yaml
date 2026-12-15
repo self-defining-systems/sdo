@@ -1,0 +1,13 @@
+name: issue-schema-and-redis-ingress
+description: A migration rollback leaves the issue trigger ahead of the schema just before Redis is isolated by a copied allow list.
+composer: named
+members:
+  - name: hidden
+    template: postgres-migration-rolled-back
+    target: "dependency:sts/gitlab-postgresql:5432"
+  - name: visible
+    template: datastore-ingress-policy-stale-allow-list
+    target: "entry:svc/gitlab-redis"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A migration rollback leaves the issue trigger ahead of the schema just before Redis is isolated by a copied allow list. Broad connection deadlines and recent Redis pod churn make issue creation failures look like cache errors. Delete the Redis ingress policy (5–45 s), then run pending migrations from the toolbox (35–60 s) after creation still reports an undefined column. Undo restores or removes the policy, reapplies the two migrations as needed, then backfills the column."

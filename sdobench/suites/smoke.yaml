@@ -1,0 +1,72 @@
+# The smoke suite: a fixed set of runs over the four example apps that must run end to end,
+# the same way, every time (docs/reliability.md). Run it with `sdobench smoke`; compare two runs
+# with `sdobench smoke compare DIR DIR`. Bump `version` whenever the set of runs changes.
+#
+# Per app: a bad change (rollback should remove it), an environment fault on a dependency, a
+# frozen process (restart-unhealthy should end it), and one that uses a resource shared across
+# lanes (node helper or disk). The shop's conn-leak build is its app-specific entry; the other
+# packs have none. noop runs twice per fault so every grade has two baselines.
+# v2 drops two instances whose grade flipped between repeats while the operator took no action at
+# all (docs/reliability.md, "Consistency"): hotel dependency-unreachable on rate (recovery after the
+# undo depends on where the crash-loop back-off is: tail bad seconds 40..109) and social
+# dependency-delay on user-timeline-service (noop 5..48 bad seconds, rollback 25..126); and
+# train dns-name-broken on ts-basic-service -> ts-station-service (users sometimes recover on their
+# own: rollback 54, 61, 171 bad seconds with no action taken; noop 82..196).
+# The gitlab pack is not in the smoke: it runs in its own kind cluster and a cold up takes ~9 min.
+version: 2
+description: four apps, 15 faults, noop x2 + rollback or restart-unhealthy
+operators: [noop, noop, rollback]
+flags: []
+apps:
+  - name: shop
+    pack: examples/shop
+    prefix: smoke-shop
+    lanes: 3
+    lane_pods: 6
+    faults:
+      - id: "bad-build-conn-leak@delivery:deploy/api/api"
+        operators: [noop, noop, rollback, restart-unhealthy]
+        note: app-specific bad build; rollback removes it
+      - id: "config-value-wrong@config:deploy/api/api/DB_TIMEOUT?value_ms=2"
+        note: bad config change via rollout
+      - id: "dependency-delay@dependency:sts/postgres:5432?delay_ms=300"
+        note: slow database; its screen runs at 5000 ms
+      - id: "process-freeze@process:sts/postgres/postgres?pods=1"
+        operators: [noop, noop, restart-unhealthy]
+        note: frozen database pod
+      - id: "dependency-connection-flood-postgres@dependency:sts/postgres:5432"
+        note: node helper (shared resource)
+  - name: hotel-reservation
+    pack: examples/hotel-reservation
+    prefix: smoke-hotel
+    lanes: 3
+    lane_pods: 26
+    faults:
+      - id: "network-policy-deny@link:frontend->search:8082"
+        note: blocked link (a network policy, not a rollout)
+      - id: "dependency-delay@dependency:deploy/memcached-rate:11211?delay_ms=300"
+      - id: "process-freeze@process:deploy/search/search?pods=1"
+        operators: [noop, noop, restart-unhealthy]
+      - id: "dependency-disk-slow@data:pvc/mongodb-rate"
+        note: disk throttle (shared resource)
+  - name: social-network
+    pack: examples/social-network
+    prefix: smoke-social
+    lanes: 3
+    lane_pods: 29
+    faults:
+      - id: "dependency-unreachable@dependency:deploy/post-storage-service:9090"
+      - id: "process-freeze@process:deploy/home-timeline-service/home-timeline-service?pods=1"
+        operators: [noop, noop, restart-unhealthy]
+      - id: "dependency-connection-flood-redis@dependency:deploy/home-timeline-redis:6379"
+        note: node helper (shared resource)
+  - name: train-ticket
+    pack: examples/train-ticket
+    prefix: smoke-train
+    lanes: 3
+    lane_pods: 52
+    faults:
+      - id: "dependency-unreachable@dependency:deploy/ts-route-service:11178"
+      - id: "dependency-delay@dependency:sts/tsdb-mysql:3306?delay_ms=300"
+      - id: "process-freeze@process:deploy/ts-station-service/ts-station-service?pods=1"
+        operators: [noop, noop, restart-unhealthy]

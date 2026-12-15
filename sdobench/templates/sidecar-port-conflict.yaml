@@ -1,0 +1,39 @@
+name: sidecar-port-conflict
+description: Rolls a workload out with a copy of its container added to the pod (a copy-pasted container block); both bind the same port in the shared network namespace and one keeps crashing
+why: "A container block is copy-pasted into a pod without changing its port. Both bind the same port and one keeps crashing."
+fault_type: intermittent
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*", ports: "*", container_copy: "*"}
+requires: a container that listens on a port
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: [spec, template, spec, containers]
+  op: append-item
+  value: "{{target.container_copy}}"
+symptom: The new pods have two containers on one port; the one that binds second crashes with "address already in use" and restarts in a back-off loop, so the pod is never fully Ready; a Deployment that rolls gradually keeps its old pods serving
+root_cause:
+  summary: "The pod template of {{target.workload}} has a second container ({{target.container}}-sidecar, a copy of {{target.container}}) that listens on the same port"
+  component: "{{target.workload}}"
+  mechanism: sidecar-conflict
+evidence:
+  - signal: "The pod template of {{target.workload}} has a {{target.container}}-sidecar container"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[*].name}']
+    expect: '{{target.container}}-sidecar'
+  - signal: "A container of {{target.workload}} fails to bind its port"
+    log: {workload: "{{target.workload}}", pattern: 'address already in use|EADDRINUSE|Address already in use|already in use'}
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Remove the duplicate container (or roll the workload back)]
+rationale: a Deployment with the default rolling update shows no user impact (0 bad s); the copy keeps the container image, command, args, env and ports, its probes are dropped so only the conflict shows

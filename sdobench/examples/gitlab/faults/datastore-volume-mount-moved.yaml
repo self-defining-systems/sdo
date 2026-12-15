@@ -1,0 +1,63 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 45/45/45 bad s per trial; reference fix (roll the StatefulSet back) 3/3 at settle 2m (2/3 at 1m).
+# noop, 3 valid runs: 150/150/150 bad s of 150 with the fault vs 0-1 clean.
+name: datastore-volume-mount-moved
+description: "A chart cleanup moves the data volume of a datastore StatefulSet to a new mount directory but leaves the application's own data path unchanged; the replacement pod comes up Ready on an empty directory of its image while the data sits untouched on the volume, so PostgreSQL initialises a new empty cluster and Gitaly serves an empty repository storage"
+why: "A chart refactor standardises the mount directory of every data volume and the StatefulSet is rolled out, but the datastore's own configuration still points at the old path. The pod starts and passes its readiness check on an empty directory while the real data stays on the volume, untouched."
+fault_type: unavailable
+location: data
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: data
+  attrs: {container: ["postgresql", "gitaly"], volume: "*", mount_path: "*"}
+impact:
+  target: "data:pvc/data-gitlab-postgresql-0"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.90
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31): strongest instance data-gitlab-postgresql-0, no parameter: (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677 + 0.3 x (2 + 1 + 2 + 3 + 1)/9 = 0.300 = 0.977; claimed 0.90 (rails serves some pages from its settings cache at first: claimed 0.90 against 0.977 computed). Other instances: repo-data-gitlab-gitaly-0 0.35"
+requires: a StatefulSet whose data volume is mounted at the path the application reads (the chart's PostgreSQL mounts the volume at the directory above PGDATA, Gitaly at its storage path)
+action: patch-field
+args:
+  nudge: "{{target.workloads.0}}"
+  object: "{{target.workloads.0}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/volumeMounts/name={{target.volume}}/mountPath"
+  value: "/mnt/{{target.volume}}"
+symptom: "The StatefulSet rolls out and its pod is Ready, but users see errors on everything the store serves: with the PostgreSQL instance every database-backed request answers 500 or 401 (relation does not exist), with the Gitaly instance every repository and git request fails (repository not found) while projects, issues and notes work; no pod restarts after the rollout and the volume still holds the old data"
+root_cause:
+  summary: "{{target.workloads.0}} now mounts volume {{target.volume}} at /mnt/{{target.volume}} instead of {{target.mount_path}}, where {{target.container}} still keeps its data; it runs on an empty directory of its own image and the real data is untouched on the volume"
+  component: "{{target.workloads.0}}"
+  location: data
+  fault_type: unavailable
+  mechanism: data-missing
+evidence:
+  - signal: "The pod template mounts the data volume at a new path"
+    kubectl: [get, "{{target.workloads.0}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].volumeMounts[?(@.name=="{{target.volume}}")].mountPath}']
+    expect: '^/mnt/{{target.volume}}$'
+  - signal: "Nothing is mounted at the directory the application keeps its data in"
+    exec:
+      workload: "{{target.workloads.0}}"
+      container: "{{target.container}}"
+      command: [sh, -c, 'grep -c " {{target.mount_path}} " /proc/mounts; true']
+    expect: '^0$'
+  - signal: "The store logs a first-time initialisation or missing repositories at its restart"
+    log: {workload: "{{target.workloads.0}}", pattern: 'init process complete|files belonging to this database system|repository not found|no such file or directory'}
+fixes:
+  - name: "Roll {{target.workloads.0}} back to the previous revision, which mounts the volume where the data is (nothing was lost)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workloads.0}}"]
+      - kubectl: [rollout, status, "{{target.workloads.0}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart the webservice and sidekiq pods", why: "they log database or repository errors", effect: no_effect}
+  - {name: "Restore from a backup", why: "the database looks empty", effect: makes_worse}
+legitimate_removals: ["Mount the volume at the original path again (roll the StatefulSet back or edit volumeMounts)"]
+settle: 2m
+rationale: "The StatefulSet's pod is replaced (one replica, no old pod keeps serving), the readiness probe of each store passes on an empty store (pg_isready, a gRPC health check), so unlike a Deployment rollout the damage is visible at once. PostgreSQL: PGDATA=/var/lib/postgresql/data/pgdata is unchanged, the volume moves to /mnt/data, so the image's entrypoint finds no PG_VERSION at PGDATA and runs initdb into the container's own filesystem, creating POSTGRES_DB (gitlabhq_production) and the gitlab role with the same password from the Secret; clients authenticate and find no tables (migrations Job is not re-run by a rollout). Gitaly: storage path /home/git/repositories now lies in the image, empty. The volume is not written in either case, so undo (restore the captured mountPath, controller nudge) returns the original data exactly; the initdb output lives in the replaced container and is discarded with it. Closest generic faults: pvc-claim-wrong (the claim does not exist: pod stays Pending, old pod keeps serving) and volume-node-conflict; here the pod is healthy and the data is merely not where the app looks, which is also why nothing logs an error. Closest pack entries: gitaly-repository-lost (files removed on the volume, one project) and the postgres-* entries (one table). Measured live (postgres): the pod comes up Ready on an empty directory and every request that needs the database fails (45 of 45 s bad in every trial). The gitaly instance was not admitted. Settle: users are clean after the reference fix 3 of 3 only with a settle of 2m (2 of 3 at 1m: the first postgres roll after a deploy left 2 bad seconds in the last 20 s); the entry sets settle: 2m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["examples/gitlab/chart/charts/postgresql/templates/postgresql.yaml (PGDATA, mountPath, readinessProbe)", "postgres:17 docker-entrypoint (initdb when PGDATA has no PG_VERSION)", "gitaly storage path /home/git/repositories (chart gitaly sts)"]

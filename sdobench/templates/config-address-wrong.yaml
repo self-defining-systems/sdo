@@ -1,0 +1,38 @@
+name: config-address-wrong
+description: Points an address-like env literal (host:port, URL) at a host that does not exist and rolls it out
+why: "A config change points the app at a host name from another environment, or one with a typo. The new pods start, but every call to that address fails."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: config
+  attrs: {looks_like: address, source: literal, wrong_value: "*", workload: "*", container: "*", name: "*"}
+requires: an env literal whose value looks like an address (host:port, a URL, a DSN with host=)
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env/name={{target.name}}/value"
+  value: "{{target.wrong_value}}"
+  wait_rollout: false
+symptom: Every call the address is used for fails at once (the name does not resolve); a soft dependency such as a cache costs latency or falls back, a hard one takes the feature down
+root_cause:
+  summary: "Setting {{target.name}} of {{target.workload}} was changed to {{target.wrong_value}}, a host that does not exist, in a rollout"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Workload {{target.workload}} runs with {{target.name}} pointing at a host that is not a Service of the namespace"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[?(@.name=="{{target.name}}")].value}']
+    expect: '-old|192\.0\.2\.1'
+  - signal: "Workload {{target.workload}} logs name lookups or connects failing"
+    log: {workload: "{{target.workload}}", pattern: 'no such host|lookup|connection refused|i/o timeout|dial'}
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Restore the address (set it back or roll back the workload)]
+rationale: the rollout is not waited for (a bad address often makes the new pods exit at start, so the rollout never completes and the old pods keep serving); the new value is the old one with the host replaced by a name that no longer exists (a service renamed without updating its clients); the new pods start and only the calls that use the address fail

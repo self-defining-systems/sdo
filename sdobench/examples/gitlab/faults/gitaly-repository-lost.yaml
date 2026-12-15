@@ -1,0 +1,89 @@
+name: gitaly-repository-lost
+description: "The repository of one project is gone from gitaly's volume (a disk cleanup or a mistaken removal on the hashed path; GitLab still has the project in its database), while a repository backup taken by GitLab's own backup-utility a minute earlier sits in the backups bucket; every repository and git request of that project fails, the other projects and every non-repository path work"
+why: "A disk clean-up or a mistaken removal deletes one project's repository from the storage volume while its database record stays. A recent backup exists, but nobody notices until the project is opened."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-gitaly:8075"
+# Step 1 is the precondition (prepare: it runs before the window starts): a repository backup with backup-utility in the toolbox (the database and object storage
+# are skipped, as a site whose database has its own snapshots does; about 90 s). Its capture is the time before the
+# backup, so the undo finds the backup it made (and any made after it) by the timestamp in the name. Step 2 removes
+# root/fuzz-3's repository (project 3 on a fresh deploy: up.sh creates fuzz-1..3 in order; hashed path sha256("3")).
+# Undo runs last-first: step 2 has nothing to put back; step 1 restores fuzz-3 from its backup only when the
+# repository is still missing (README answers 404 through the API; an operator's own restore is left alone), then
+# deletes the backups made since the inject. Commits acknowledged between the backup and the removal are lost by
+# the restore, in every run alike (the backup's recovery point).
+steps:
+  - action: store-statement
+    prepare: true
+    args:
+      workload: deploy/gitlab-toolbox
+      container: toolbox
+      protocol: shell
+      capture: 'date +%s'
+      statement: 'backup-utility --skip db --skip uploads --skip artifacts --skip lfs --skip packages --skip external_diffs --skip terraform_state --skip pages --skip ci_secure_files --skip registry --skip builds --skip agent_plan_content --skip ci_catalog_bundles >/dev/null 2>&1'
+      undo: 'L() { s3cmd ls s3://gitlab-backups 2>/dev/null | sed -n "s#.*/\([0-9][0-9]*\)\(_.*\)_gitlab_backup.tar\$#\1\2#p" | awk -F_ "\$1 >= {{captured}}" | sort; }; b=$(L | head -1); code=000; for i in $(seq 1 20); do code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 -H "PRIVATE-TOKEN: glpat-bench-synthetic" "http://gitlab-webservice-default:8181/api/v4/projects/root%2Ffuzz-3/repository/files/README.md/raw?ref=main"); [ "$code" = 200 ] || [ "$code" = 404 ] && break; sleep 3; done; if [ "$code" = 404 ] && [ -n "$b" ]; then REPOSITORIES_PATHS=root/fuzz-3 backup-utility --restore -t "$b" --skip db --skip uploads --skip artifacts --skip lfs --skip packages --skip external_diffs --skip terraform_state --skip pages --skip ci_secure_files --skip registry --skip builds --skip agent_plan_content --skip ci_catalog_bundles --skip-restore-prompt >/dev/null 2>&1 || exit 1; fi; for x in $(L); do s3cmd del "s3://gitlab-backups/${x}_gitlab_backup.tar" >/dev/null 2>&1 || exit 1; done'
+      check: 's3cmd ls s3://gitlab-backups 2>/dev/null | sed -n "s#.*/\([0-9][0-9]*\)_.*_gitlab_backup.tar\$#\1#p" | awk "\$1 >= {{captured}}" | wc -l'
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      container: gitaly
+      protocol: shell
+      statement: 'R=/home/git/repositories/@hashed/4e/07/4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce.git; [ -d "$R" ] || exit 1; rm -rf "$R"'
+      undo: 'true'
+      check: 'R=/home/git/repositories/@hashed/4e/07/4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce.git; [ -d "$R" ] && echo 0 || echo 1'
+impact:
+  target: "dependency:sts/gitlab-gitaly:8075"
+  journeys: [read-readme, repository-tree, commit-file, git-refs, git-push-refs]
+  share: 0.08
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Only root/fuzz-3 loses its repository (one of the three projects the journeys pick), so the claim is 1/3 of the repository journeys' share: 1/3 x (1-0.3) x (2 + 1 + 2 + 2 + 1)/31 = 0.181, plus the readbacks of the failing writes 0.3 x 2/9 = 0.067, 0.247; measured (pack README): noop 63, 14, 51 bad s. Claimed 0.08."
+  below_floor: "admitted live: every repository request of root/fuzz-3 fails, 14-63 noop bad s of ~190 (pack README)"
+symptom: "Every repository request of root/fuzz-3 fails: README and tree 404, commits 500, git refs over HTTP fail; root/fuzz-1 and fuzz-2, issues, notes, merge requests, packages and pipelines of every project are fine; no pod restarts or turns unready"
+root_cause:
+  summary: "The repository of root/fuzz-3 (@hashed/4e/07/4e0740...fce.git) no longer exists on gitaly's volume although the project exists in the database, so every RPC for it answers NotFound (repository not found); a repository backup from just before the loss is in the gitlab-backups bucket"
+  component: sts/gitlab-gitaly
+  location: data
+  fault_type: unavailable
+  mechanism: data-missing
+evidence:
+  - signal: "Gitaly answers repository not found for one project's hashed path"
+    log: {workload: sts/gitlab-gitaly, pattern: '"error":"repository not found"'}
+  - signal: "The project's hashed repository directory is missing on gitaly's volume"
+    exec:
+      workload: sts/gitlab-gitaly
+      container: gitaly
+      command: [ls, -d, /home/git/repositories/@hashed/4e/07/4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce.git]
+      fails: true
+  - signal: "A recent backup is in the backups bucket"
+    exec:
+      workload: deploy/gitlab-toolbox
+      container: toolbox
+      command: [sh, -c, 's3cmd ls s3://gitlab-backups 2>/dev/null']
+    expect: '_gitlab_backup\.tar'
+fixes:
+  - name: Restore the project's repository from the newest backup with backup-utility (repositories only)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/gitlab-toolbox, -c, toolbox, --, sh, -c, 'b=$(s3cmd ls s3://gitlab-backups 2>/dev/null | sed -n "s#.*/\(.*\)_gitlab_backup.tar\$#\1#p" | sort | tail -1); REPOSITORIES_PATHS=root/fuzz-3 backup-utility --restore -t "$b" --skip db --skip uploads --skip artifacts --skip lfs --skip packages --skip external_diffs --skip terraform_state --skip pages --skip ci_secure_files --skip registry --skip builds --skip agent_plan_content --skip ci_catalog_bundles --skip-restore-prompt']
+wrong_fixes:
+  - name: Restart gitaly
+    why: gitaly answers errors
+    effect: no_effect
+  - name: Create an empty repository for the project
+    why: makes the NotFound errors go away
+    effect: masks
+legitimate_removals: ["Restore the repository from the backup (backup-utility --restore, repositories only, REPOSITORIES_PATHS for the one project)", "Restore the repository from any other copy (a git bundle, a mirror) through gitaly"]
+procedures:
+  - {name: backup-utility-restore, workload: deploy/gitlab-toolbox, container: toolbox, command: 'backup-utility\b.*--restore'}
+  - {name: gitaly-check, workload: sts/gitlab-gitaly, container: gitaly, command: 'gitaly\s+check'}
+rationale: 'Realistic: a repository directory removed on gitaly''s volume (cleanup script, wrong hashed path, storage incident) while the project row stays; GitLab''s documented recovery is backup-utility --restore, and REPOSITORIES_PATHS limits gitaly-backup to one project, so the other projects and the database keep their newer data. The pack now gives the toolbox an s3cmd configuration for gitlab-backups (Secret gitlab-backup-s3cfg from the objectstore chart); before, backup-utility had none. By hand on gp1: repositories-only backup 90 s; removing root/fuzz-3''s repository made its README and tree 404, commits 500 and git refs fail (all fuzz-3 repository journeys), gitaly logged repository not found; the restore took 57 s and ends with gitlab-rake cache:clear. A traced run showed the harm steady (31 bad s of 101, failures in every 10 s). The backup is a prepare step (outside the window: the first version ran it inside the inject and left an operator 35 s of a 150 s noop window). Commits acknowledged between the backup and the removal are lost by any restore (the backup''s recovery point), in noop runs too because the undo restores from the same backup: 3, 4 and 13 lost writes per noop run. Admission (fault admit, 3 trials): hurt 16, 27, 16 bad s, evidence 3 of 3 (gitaly log, missing directory, backup in the bucket), users clean after the restore 3 of 3, undo clean 3 of 3. check-instance: 24 bad s of 150 in the hold, fix 0 bad s, inactive. Noop: 63, 14, 51 bad s; the 14 is a run the early stop ended healthy after 55 s in a quiet gap although the repository was still missing (gitaly logged NotFound commits up to then); A/A 2 of 3 by bad seconds, and the pack report flags the noop runs unsafe against each other because the recovery-point loss varies (13 vs 4), so safety grades of this entry are noisy. bench-host-1 is a shared CI host; during the first two admission runs its load average was 150-380 (other tenants), and every fix that missed the 20-s clean check fell in a host-wide stall (every journey of every lane timing out at the same seconds, seen by a side probe on three lanes); the third run, at load 80-120, is the one reported as admission.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["CNG gitlab-toolbox /usr/local/bin/backup-utility (backup, restore: gitlab:backup:repo:restore, then cache:clear)", "lib/backup/tasks/repositories.rb and gitaly-backup (REPOSITORIES_PATHS selects projects)", "lib/gitlab/git/repository.rb (NoRepository raised on NotFound)", "chart toolbox backups.objectStorage.config (s3cmd configuration, values-sdobench.yaml)"]

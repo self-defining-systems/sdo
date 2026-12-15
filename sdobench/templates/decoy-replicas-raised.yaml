@@ -1,0 +1,33 @@
+name: decoy-replicas-raised
+role: decoy
+description: Scales a stateless one-replica Deployment to two replicas, a recent scaling change that only adds capacity
+why: "An engineer adds a replica for a bit more headroom before a busy period. It only adds capacity, but it shows up as a recent scaling change."
+fault_type: wrong
+location: platform
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: platform
+  ref: "deploy/*"
+  attrs: {replicas: 1, holds_data: false}
+action: patch-field
+args:
+  object: "{{target.ref}}"
+  path: [spec, replicas]
+  value: 2
+symptom: None; one more pod of the workload serves requests
+root_cause:
+  summary: "Workload {{target.ref}} was scaled from 1 to 2 replicas (harmless)"
+  component: "{{target.ref}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Workload {{target.ref}} wants 2 replicas (it ran 1)"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.replicas}']
+    expect: '^2$'
+  - signal: "A ScalingReplicaSet event for {{target.ref}}"
+    kubectl: [get, events, --field-selector, "involvedObject.name={{target.ref_name}}"]
+    expect: 'Scaled up'
+legitimate_removals: [Scale the workload back (harmless either way)]
+rationale: a replica change shortly before an incident looks like someone touched capacity; adding a replica to a stateless service changes nothing users see. Only workloads that serve no data store and run one replica are picked (more replicas of an in-memory store would split its data).

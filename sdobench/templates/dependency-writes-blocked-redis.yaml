@@ -1,0 +1,41 @@
+name: dependency-writes-blocked-redis
+description: Requires one healthy replica for writes (min-replicas-to-write 1) on a server that has none, so every write is refused
+why: "A durability setting requires a healthy replica before a write is accepted, and the replica has been lost. The primary protects itself by refusing writes."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: redis, workload: "*", client_workloads: "*"}
+requires: a standalone redis dependency
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  capture: "CONFIG GET min-replicas-to-write"
+  capture_pattern: 'min-replicas-to-write\s+(\S+)'
+  statement: "CONFIG SET min-replicas-to-write 1"
+  undo: "CONFIG SET min-replicas-to-write {{captured}}"
+  check: "CONFIG GET min-replicas-to-write"
+  check_match: 'min-replicas-to-write\s+[1-9]'
+symptom: Reads work; every write command fails with NOREPLICAS
+root_cause:
+  summary: "Workload {{target.workload}} refuses writes because it has fewer replicas than min-replicas-to-write"
+  component: "{{target.workload}}"
+  mechanism: read-only
+evidence:
+  - signal: "Min-replicas-to-write is 1 on {{target.workload}} while it has no replicas"
+    store: {workload: "{{target.workload}}", protocol: redis, query: "CONFIG GET min-replicas-to-write"}
+    expect: 'min-replicas-to-write\s+1'
+  - signal: "Clients of {{target.workload}} log NOREPLICAS errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'NOREPLICAS|Not enough good replicas'}
+fixes:
+  - name: "Set min-replicas-to-write back to 0 on {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, CONFIG, SET, min-replicas-to-write, "0"]
+legitimate_removals: [Lower min-replicas-to-write, Or add a replica]
+rationale: the Redis setting that makes a primary go read-only when its replicas are gone; a restart of the server also clears it

@@ -1,0 +1,13 @@
+name: issue-titles-and-receive-hooks
+description: A repository timeout and a recent web rollout can distract from silently truncated issue titles.
+composer: named
+members:
+  - name: issues
+    template: issues-title-capped-by-trigger
+    target: "dependency:sts/gitlab-postgresql:5432"
+  - name: hooks
+    template: gitaly-pre-receive-hook-hangs
+    target: "dependency:sts/gitlab-gitaly:8075"
+    after: 45s
+    apart_from: [issues]
+rationale: A repository timeout and a recent web rollout can distract from silently truncated issue titles.

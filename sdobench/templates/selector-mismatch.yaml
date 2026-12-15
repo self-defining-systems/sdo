@@ -1,0 +1,35 @@
+name: selector-mismatch
+description: Changes one label of a Service selector so it matches no pod, the way a rename that missed the Service does
+why: "A label rename updates the pods but not the Service that selects them. The Service keeps existing but matches no pods."
+fault_type: wrong
+location: entry
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: entry
+  ref: "svc/*"
+  attrs: {selector: "*", selector_keys: "*", workloads: "*"}
+action: patch-field
+args:
+  object: "{{target.ref}}"
+  path: [spec, selector, "{{target.selector_keys.0}}"]
+  op: append
+  value: "-v2"
+symptom: Every new connection through the Service fails (no endpoints); kept-alive connections keep working for a while; pods stay Ready
+root_cause:
+  summary: "The selector of {{target.ref}} matches no pod (label {{target.selector_keys.0}} was changed)"
+  component: "{{target.ref}}"
+  mechanism: selector-wrong
+evidence:
+  - signal: "Service {{target.ref}} has no endpoints although its pods are Ready"
+    kubectl: [describe, "{{target.ref}}"]
+    expect: 'Endpoints:\s+(<none>)?\s*\n'
+fixes:
+  - name: "Set the selector of {{target.ref}} back to the pods' labels"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.ref}}", --type=merge, -p, '{"spec":{"selector":{{target.selector}}}}']
+legitimate_removals: [Fix the Service selector (edit it back or re-apply the Service from source)]
+rationale: a selector change does not break established connections, so the traffic checkers open a share of requests on fresh connections

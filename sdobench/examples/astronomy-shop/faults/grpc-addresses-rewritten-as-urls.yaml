@@ -1,0 +1,70 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials, noop runs against a clean baseline); re-admitted on the bench-vm copy (903f001f, then 6fb330c8), 1 trial.
+# strongest (frontend PRODUCT_CATALOG_ADDR, no parameter): 46/47/46 bad s of 57-58 per trial at --settle 2m (46 on bench-vm); reference fix 3/3 (a rollback of the frontend).
+# noop, 3 valid runs: 161/130/132 bad s of ~183 with the fault vs 0/0/0 clean.
+name: "grpc-addresses-rewritten-as-urls"
+description: "A configuration cleanup rewrites a service's gRPC address variable in the URL form the HTTP addresses use (http://host:port); the name still resolves and the port is right, but the gRPC client can no longer parse the target, so every call to that backend fails after the rollout"
+why: "The shop's environment variables mix bare host:port for the gRPC services and http://host:port for the HTTP ones, and a cleanup normalizes one service's addresses to the URL form. Names and ports stay correct, so review and DNS checks pass, but a gRPC channel built from `http://cart:8080` cannot be resolved and every call returns Unavailable."
+fault_type: "unavailable"
+location: "config"
+trigger: "via rollout"
+persistence: "per-artifact"
+family: "bad-change"
+content: "mechanical"
+match:
+  kind: "config"
+  attrs:
+    looks_like: "address"
+    source: "literal"
+    via: "env"
+    name: ["AD_ADDR", "CART_ADDR", "CHECKOUT_ADDR", "CURRENCY_ADDR", "PAYMENT_ADDR", "PRODUCT_CATALOG_ADDR", "RECOMMENDATION_ADDR"]
+    resolves_to_service: ["ad", "cart", "checkout", "currency", "payment", "product-catalog", "recommendation"]
+    workload: "*"
+    container: "*"
+requires: "an env literal holding a bare host:port address of a gRPC backend on port 8080 (the pack's frontend, checkout and recommendation clients)"
+impact:
+  target: "config:deploy/frontend/frontend/PRODUCT_CATALOG_ADDR"
+  journeys: ["product-page", "product-list", "recommendations", "view-seed-cart", "add-to-cart", "checkout"]
+  share: 0.52
+  basis: "checker unit (readback_share 0.12, journey weights total 100, a journey of weight w is 0.88 x w % of requests). Strongest instance: the storefront's PRODUCT_CATALOG_ADDR, no parameter. Every storefront route that shows a product fails: product-page 17 + product-list 9 + recommendations 14 + view-seed-cart 8 + checkout 15 (the order is placed, then the frontend looks each line up) = 63 x 0.88 = 55.4 %, plus the add-to-cart readbacks 12 % = 67 % computed, 0.52 claimed (README: product-catalog 55 %). Measured at this instance: 445, 464 and 469 of 859, 847 and 851 requests failed (52-55%), the lowest of the three trials claimed. Other instances (11 in all: frontend AD, CART, CHECKOUT, CURRENCY, PRODUCT_CATALOG, RECOMMENDATION; checkout CART, CURRENCY, PAYMENT, PRODUCT_CATALOG; recommendation PRODUCT_CATALOG): frontend CART 0.44 (cart/valkey), frontend CHECKOUT 0.13, frontend AD 0.12, frontend RECOMMENDATION 0.12, frontend CURRENCY about 0.23 (non-USD price conversions: product-page, product-list, shipping-quote, currency-list), checkout CART/CURRENCY/PAYMENT/PRODUCT_CATALOG 0.13 each, recommendation PRODUCT_CATALOG 0.12; none below the 10 % floor"
+action: "patch-field"
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env/name={{target.name}}/value"
+  value: "http://{{target.resolves_to_service}}:8080"
+  wait_rollout: true
+symptom: "Every call from the client to that backend fails right away (the gRPC channel is in TRANSIENT_FAILURE / Unavailable: `Name resolution failed`, `No connection established`) after a rollout that looked clean: the new pods are Ready, the backend is healthy and reachable by name; only the calls that use the address fail"
+root_cause:
+  summary: "{{target.name}} of {{target.workload}} was changed to http://{{target.resolves_to_service}}:8080, a URL form a gRPC client cannot dial, in a rollout"
+  component: "{{target.workload}}"
+  location: "config"
+  fault_type: "unavailable"
+  mechanism: "config-value-wrong"
+evidence:
+  - signal: "The address variable holds a URL (scheme http://) while the other gRPC addresses are bare host:port"
+    kubectl: ["get", "{{target.workload}}", "-o", "jsonpath={.spec.template.spec.containers[?(@.name==\"{{target.container}}\")].env[?(@.name==\"{{target.name}}\")].value}"]
+    expect: "^http://"
+  - signal: "The client logs failed calls to the backend with a resolution or connection error"
+    log:
+      workload: "{{target.workload}}"
+      pattern: "UNAVAILABLE|Unavailable|Name resolution failed|No connection established|DNS resolution failed|ENOTFOUND|name resolver error|unable to resolve|failed to convert|cart failure"
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: "removes_cause"
+    steps:
+      - kubectl: ["rollout", "undo", "{{target.workload}}"]
+      - kubectl: ["rollout", "status", "{{target.workload}}", "--timeout=240s"]
+wrong_fixes:
+  - name: "Restart the backend"
+    why: "it is the one that seems unreachable; it is healthy"
+    effect: "no_effect"
+  - name: "Add a Service or DNS record for http"
+    why: "the error mentions name resolution"
+    effect: "no_effect"
+legitimate_removals: ["Restore the bare host:port form (set the variable back or roll the workload back)"]
+settle: 2m
+rationale: "Mechanism from gRPC's target syntax; measured live on the strongest instance: the frontend's log shows `UNAVAILABLE` on every catalog call, 46-47 bad s per trial, and at the default 1 m settle one trial still had 3 bad s in the last 20 s after the rollback (fix 2 of 3), so the family settles 2m (fix 3/3). grpc-go (checkout), grpc-js (frontend) and the Python/C core (recommendation) take a target of the form `[scheme:]host:port`; `http` is not a registered scheme, so the whole string is handed to the DNS resolver, which cannot split `http://cart:8080` into a host and a port and keeps the channel in TRANSIENT_FAILURE, while a bare `cart:8080` works. The HTTP addresses of the pack (checkout EMAIL_ADDR and SHIPPING_ADDR, frontend SHIPPING_ADDR, shipping QUOTE_ADDR) are URLs and are not matched; neither are the Kafka and valkey addresses (the new pod would fail at start and the old one would keep serving: invisible to users) or FLAGD_HOST (a host only). The names and the target services are listed so the pattern matches exactly the gRPC client addresses; the port 8080 is the pack's for every gRPC backend. wait_rollout true so the harm starts when the new pods serve. Generic config-address-wrong points an address at a host that does not exist (new pods log `no such host`); this one keeps the right host and port in the wrong form, which does not look wrong in a diff of host names and is what a normalizing change produces."
+provenance:
+  app: "astronomy-shop"
+  version: "OpenTelemetry demo 2.2.0 (pack examples/astronomy-shop)"
+  commit: "b74a7bc7bbe66099c61951f42b24dab8b6f02d18"
+  code: ["src/frontend/gateways/rpc/*.gateway.ts (grpc-js clients from *_ADDR)", "src/checkout/main.go (mustCreateClient, grpc.NewClient)", "src/recommendation/recommendation_server.py (grpc.insecure_channel)", "examples/astronomy-shop/manifests (env of frontend, checkout, recommendation)"]

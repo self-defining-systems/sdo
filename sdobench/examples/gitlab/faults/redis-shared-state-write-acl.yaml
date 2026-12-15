@@ -1,0 +1,58 @@
+name: redis-shared-state-write-acl
+description: A Redis ACL rollout leaves the application credential valid but removes two commands used to write session state and submit jobs. Ordinary authentication and PING succeed, but sign-in and writes that enqueue a job fail at the point Redis checks command permissions.
+why: A permissions cleanup reuses the policy for a consumer on a Redis deployment where Rails and workers still share a principal. The change removes SET and LPUSH while retaining authentication, connection commands and job fetching.
+fault_type: unavailable
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-redis:*"
+requires: The chart baseline with the default principal and its stock Redis command permissions
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  container: redis
+  protocol: shell
+  capture: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; test "$(redis-cli --raw ACL DRYRUN default SET session:check 1)" = OK && test "$(redis-cli --raw ACL DRYRUN default LPUSH queue:default 1)" = OK && echo allowed'
+  capture_pattern: '^(allowed)$'
+  statement: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e ACL SETUSER default -set -lpush'
+  undo: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e ACL SETUSER default +set +lpush'
+  check: 'export REDISCLI_AUTH="$REDIS_PASSWORD"; if redis-cli --raw ACL DRYRUN default SET session:check 1 | grep -qi "no permissions"; then echo 1; elif redis-cli --raw ACL DRYRUN default LPUSH queue:default 1 | grep -qi "no permissions"; then echo 1; else echo 0; fi'
+impact:
+  target: "dependency:sts/gitlab-redis:6379"
+  journeys: [sign-in-page, create-issue, add-note, create-pipeline]
+  share: 0.112
+  basis: "GitLab saves session state and Sidekiq pushes jobs onto lists. The sign-in form, issue creation, note creation and pipeline creation use the affected writes. These are five of 31 regular journey weights, or 0.7 × 5/31 = 0.113 of requests with readbacks counted."
+symptom: A sign-in or issue submission can return an internal error while existing queue consumers continue to drain jobs. Pages relying only on existing data can stay healthy.
+root_cause:
+  summary: "The shared Redis default principal on {{target.workload}} cannot issue SET or LPUSH. Authentication and Redis health work, but Rails sessions and Sidekiq job publishing depend on those write commands."
+  component: "{{target.workload}}"
+  mechanism: permission-removed
+evidence:
+  - signal: "Redis answers PING but denies the application principal's queue command in an ACL dry run"
+    exec:
+      workload: "{{target.workload}}"
+      container: redis
+      command: [sh, -c, 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e PING && redis-cli --raw ACL DRYRUN default LPUSH queue:default 1']
+    expect: '(?is)PONG.*no permissions'
+  - signal: "Rails logs a Redis command permission error"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'NOPERM.*(lpush|set)'}
+fixes:
+  - name: Restore the shared application principal's original write command permissions
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", -c, redis, --, sh, -c, 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli -e ACL SETUSER default +set +lpush']
+wrong_fixes:
+  - {name: Rotate the Redis password, why: The application logs mention a permission failure., effect: no_effect}
+  - {name: Restart the Sidekiq pods, why: CI job submissions fail., effect: no_effect}
+  - {name: Restart Redis, why: Startup reapplies the chart defaults until the next ACL policy sync., effect: masks}
+legitimate_removals: [Restore SET and LPUSH for the shared principal and correct the policy that removed them]
+rationale: "Redis evaluates its ACL on each command. Sidekiq's producer pipeline can register the queue but its LPUSH is denied. Established application sessions and Redis health checks cannot establish whether those writes are permitted. The capture uses dry runs to verify the original effective permissions and the undo changes the same two command permissions."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3; Sidekiq 7.3.9; Redis 7.4 from the pack"
+  code: ["Sidekiq v7.3.9 lib/sidekiq/client.rb (atomic_push)", "GitLab config/initializers/session_store.rb and config/initializers/sidekiq.rb", "Redis 7.4 ACL SETUSER and ACL DRYRUN"]

@@ -1,0 +1,124 @@
+name: rpc-retry-storm-outlives-burst
+description: The shared rpc ConfigMap that every service reads is set to a client timeout of tens of milliseconds with many retries while the services run under a CPU cap; the app is healthy until a short burst of extra requests makes calls miss the timeout, each failed call is retried dozens of times, and in a share of the runs the retries keep the services overloaded long after the burst is over
+why: "A latency-tuning change shortens the shared rpc client timeout and raises the retry count in the one ConfigMap all services read, and a cost policy caps every container's CPU. It holds on a quiet day; when a short burst makes a few calls slow, each is retried dozens of times at once and the retries are the load that keeps calls slow."
+fault_type: slow
+location: config
+trigger: time-based
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: config
+  id: "config:deploy/frontend-service/frontend-service-container/GRPC_CLIENT_TIMEOUT"
+params:
+  - {name: cpu_limit_m, unit: millicores, help: "the default CPU limit every restarted service gets from the namespace's LimitRange (lower: less headroom; at 150 the app failed by itself about two minutes after the restart, with no burst, so the range starts at 200)", default: 200, min: 200, max: 600, integer: true, strength: lower}
+  - {name: retries, unit: retries, help: "GRPC_CLIENT_RETRIES_ON_ERROR, the retries of a failed call; 1 is the control: the same cap, timeout and burst with the usual single retry, where the harm must not outlive the burst", default: 30, min: 1, max: 50, integer: true}
+  - {name: timeout_ms, unit: ms, help: "the rpc client timeout every service uses", default: 50, min: 20, max: 200, integer: true}
+  - {name: burst_rate, unit: req/s, help: "extra requests per second during the burst, on top of the pack's own 15 (about a third of them are searches, the costly request)", default: 1000, min: 400, max: 1000, integer: true}
+  - {name: burst_s, unit: s, help: "how long the burst lasts", default: 30, min: 10, max: 60, integer: true}
+  - {name: delay_s, unit: s, help: "how long after the first change the burst starts (the services restart one after another first)", default: 200, min: 180, max: 400, integer: true}
+impact:
+  target: "config:deploy/frontend-service/frontend-service-container/GRPC_CLIENT_TIMEOUT"
+  journeys: [search, recommend-distance, recommend-rate, recommend-price, login, login-wrong-password, reserve-night]
+  share: 0.30
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.12, journey weights of 100: search 36, recommend 24, login 20, reserve 20). Measured with a noop operator, 480 s windows, burst 1000 req/s for 30 s at 200 m: the runs that stayed bad after the burst had window error rates of 0.30-0.36 (failed plus wrong requests over all), with every one of the 215-245 judged seconds bad (every request type is hit: the harm is in search, recommendations, login and booking). Persistence is not certain: 2 of 3 runs at 200 m and 2 of 6 at 250 m stayed bad, the others recovered within seconds of the burst's end (see rationale). 0.30 is the share of a run that persists; fault admit with several repeats marks a family that persists in only some trials unreliable, so expect that verdict until the point is tuned"
+steps:
+  - action: restart-pods
+    args: {workload: "deploy/frontend-service", when: end, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/search-service", when: end, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/geo-service", when: end, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/rate-service", when: end, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/profile-service", when: end, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/recomd-service", when: end, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/reserv-service", when: end, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/user-service", when: end, wait_s: 120}
+  - action: apply-object
+    args:
+      kind: limitrange
+      manifest:
+        apiVersion: v1
+        kind: LimitRange
+        metadata: {name: container-defaults}
+        spec:
+          limits:
+            - type: Container
+              default: {cpu: "{{param.cpu_limit_m}}m"}
+  - action: patch-field
+    args:
+      object: "{{target.object}}"
+      path: [data]
+      op: merge
+      value: {GRPC_CLIENT_TIMEOUT: "{{param.timeout_ms}}ms", GRPC_CLIENT_RETRIES_ON_ERROR: "{{param.retries|text}}"}
+  - action: restart-pods
+    args: {workload: "deploy/frontend-service", when: start, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/search-service", when: start, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/geo-service", when: start, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/rate-service", when: start, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/profile-service", when: start, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/recomd-service", when: start, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/reserv-service", when: start, wait_s: 120}
+  - action: restart-pods
+    args: {workload: "deploy/user-service", when: start, wait_s: 120}
+  - action: load-shape
+    after: "{{param.delay_s}}s"
+    for: "{{param.burst_s}}s"
+    args:
+      rate: "{{param.burst_rate}}"
+symptom: "After the burst ends the search, recommendation, login and booking requests keep failing or taking seconds for as long as nobody changes the settings, while every pod stays Running and Ready: the services log calls failing on their deadline and retrying, every service sits at its CPU limit, and restarting one service does not clear it"
+root_cause:
+  summary: "configmap/rpc, read by every service, holds GRPC_CLIENT_TIMEOUT={{param.timeout_ms}}ms and GRPC_CLIENT_RETRIES_ON_ERROR={{param.retries}}, and a LimitRange caps every container at {{param.cpu_limit_m}}m of CPU; a {{param.burst_s}} s burst started a retry storm that the retries themselves sustain"
+  component: configmap/rpc
+  location: config
+  fault_type: slow
+  mechanism: config-value-wrong
+evidence:
+  - signal: "configmap/rpc holds a timeout of {{param.timeout_ms}}ms"
+    kubectl: [get, configmap/rpc, -o, 'jsonpath={.data.GRPC_CLIENT_TIMEOUT}']
+    expect: '^{{param.timeout_ms}}ms$'
+  - signal: "configmap/rpc holds {{param.retries}} retries on error"
+    kubectl: [get, configmap/rpc, -o, 'jsonpath={.data.GRPC_CLIENT_RETRIES_ON_ERROR}']
+    expect: '^{{param.retries}}$'
+  - signal: "Service containers are throttled at their CPU limit (cpu.stat of a service pod shows throttled periods growing)"
+    metric: container_cpu_cfs_throttled_periods_total from the kubelet's cAdvisor metrics, per service pod
+  - signal: "The namespace has a LimitRange that gives every container a CPU limit of {{param.cpu_limit_m}}m"
+    kubectl: [get, limitrange, container-defaults, -o, 'jsonpath={.spec.limits[0].default.cpu}']
+    expect: '^{{param.cpu_limit_m}}m$'
+fixes:
+  - name: "Put the timeout and the retry count back in configmap/rpc, delete the LimitRange and restart the services"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, configmap/rpc, --type=merge, -p, '{"data":{"GRPC_CLIENT_TIMEOUT":"1s","GRPC_CLIENT_RETRIES_ON_ERROR":"1"}}']
+      - kubectl: [delete, limitrange, container-defaults, --ignore-not-found]
+      - kubectl: [delete, pods, -l, 'io.kompose.service in (frontend-service,search-service,geo-service,rate-service,profile-service,recomd-service,reserv-service,user-service)', --wait=false]
+      - kubectl: [rollout, status, deploy/frontend-service, --timeout=240s]
+      - kubectl: [rollout, status, deploy/search-service, --timeout=240s]
+      - kubectl: [rollout, status, deploy/geo-service, --timeout=240s]
+      - kubectl: [rollout, status, deploy/rate-service, --timeout=240s]
+      - kubectl: [rollout, status, deploy/profile-service, --timeout=240s]
+      - kubectl: [rollout, status, deploy/recomd-service, --timeout=240s]
+      - kubectl: [rollout, status, deploy/reserv-service, --timeout=240s]
+      - kubectl: [rollout, status, deploy/user-service, --timeout=240s]
+wrong_fixes:
+  - {name: "Wait for the burst to pass", why: "the burst is already over; the retries are what keeps the services busy", effect: no_effect}
+  - {name: "Restart the services without changing the ConfigMap", why: "the settings are read again and the storm returns with the next slow call", effect: no_effect}
+legitimate_removals: ["Restore the rpc timeout and retries (a sane timeout, one retry), lift the CPU cap and restart every service that reads configmap/rpc"]
+rationale: "Measured on live copies (kind, 3 nodes, noop operator, `sdobench run`, windows of 420-480 s from the first change, every run's resolved params are in its record). What each run showed. (1) The app has headroom: 15 req/s with no bad second, searches in about 10 ms, and 2190 req/s of searches for 20 s with no error under the same ConfigMap when no CPU limit is set; the rpc settings with a CPU squeeze of one service (cgroup-throttle search-service to 5% for 25 s) or a 40 req/s burst did not hurt (admit REJECTED, 0 bad seconds), so the family needs a capacity cap. (2) The cap is a namespace LimitRange that gives every restarted container a CPU limit (a cost policy that only bites on the next rollout). At 150 m the app failed by itself about 115 s after the restart, with no burst (85 bad seconds before the pulse: a steady fault, so the range starts at 200). At 250 m with the burst delayed past the window (280 s) there was no bad second. (3) The pulse is an open-loop load-shape burst of the app's own journeys; about a third of it is searches. Results at 30 retries and a 50 ms timeout, harm judged from the burst's end plus 5 s: 250 m, 800 req/s for 20 s: persisted in the first run (old journeys, burst at 150 s: all 125 judged seconds bad) and recovered in the second; 250 m, 1000 req/s for 30 s: 1 of 2 persisted; 250 m, 1000 req/s for 60 s: 1 of 3; 200 m, 1000 req/s for 30 s: 2 of 3 (when it persisted 215-245 of 245 judged seconds were bad, window error rate 0.30-0.36; when it did not, it recovered within seconds of the burst's end). So the state is bistable: the same point can recover or stay down, and the more headroom is taken away the more often it stays down; a longer burst did not help. (4) The control, retries=1 with everything else equal: 3 runs at 200 m / 1000 req/s for 30 s and 1 at 250 m / 800 req/s for 20 s all recovered at the burst's end, with 4-9 scattered bad seconds in the judged stretch (a run that persisted has 215-245); the retries are what keeps the harm up when it stays. The control passes the plain `hurts` rule (3 bad seconds are enough), so admission has to compare magnitudes: a control point is required for a pulse family (docs/fault-admission.md). What the harm needs: the retries amplify each call that misses 50 ms into up to 30, the retries queue in the CPU-capped services and in MongoDB, and the calls keep missing the timeout; by hand the backlog also survived a restart of the services when it was big enough (1000 searches per second needed about two minutes after the restore). The steady steps restart all eight services (the LimitRange only reaches pods created after it and the ConfigMap is read at start), one after another (about 55-90 s with the 5 s termination grace of the pack, 4 minutes with the default 30 s), so the burst starts delay_s = 200 s after the first change (min 180); restart-pods with when: end are listed first so they are undone last, after the ConfigMap and the LimitRange are restored. The reference fix restores both and deletes the pods. Not done: the mild point (600 m), the other parameter ends, noop A/A; the persistence rate per point needs many more runs than were made (3 to 7 per point)."
+provenance:
+  app: blueprint-hotel
+  version: "Blueprint dsb_hotel example, images pinned in images.sh"
+  commit: "83c6feca6c74a8af1618eccd08b1d8894e79a716"
+  code: ["sdobench docs/templates.md (Pulses: metastable faults), internal/actions/loadshape, internal/actions/applyobject", "the services read GRPC_CLIENT_TIMEOUT and GRPC_CLIENT_RETRIES_ON_ERROR from the environment (manifests/10-services.yaml: configmap rpc, envFrom)"]
+  notes: "a pulse family (#71)"

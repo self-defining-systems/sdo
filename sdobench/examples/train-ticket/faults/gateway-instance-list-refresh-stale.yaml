@@ -1,0 +1,66 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials, --settle 3m) and re-admitted 2026-11-19 on 6fb330c8 (1 trial, --settle 3m), noop runs against a clean baseline.
+# strongest (no parameter): 64/65/64 bad s per trial (64 on the re-admit); 90 bad s with the fault held and no churn (not latent); reference fix 3/3 (a gateway rollout, a Java start: 17 bad s in the last 20 s at the default 1 m settle, hence settle 3m).
+# noop, 3 valid runs: 172/182/173 bad s of ~200 with the fault vs 0/0/0 clean (63-74% of the requests fail).
+name: gateway-instance-list-refresh-stale
+description: The gateway's client-side load balancer is told to refresh its list of service instances once an hour instead of every 30 seconds; when a service's pod is replaced the gateway keeps sending that service's traffic to the old pod address and every request for it fails until the gateway is restarted
+why: "To reduce load on the service registry, the refresh interval of the gateway's load balancer is raised from 30 seconds to an hour. Pods of the services behind the gateway are replaced all the time (a node drain, an OOM kill, a rollout), and the gateway never learns the new address, so the service stays unreachable through the gateway although it is Ready and registered."
+fault_type: unavailable
+location: config
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+settle: 3m
+match:
+  kind: process
+  attrs: {workload: [deploy/ts-order-service, deploy/ts-travel-service], container: "*"}
+impact:
+  target: "process:deploy/ts-order-service/ts-order-service"
+  journeys: [my_orders, book_order]
+  share: 0.45
+  basis: "journey weights of 26 (readback_share 0.25): after the gateway has the interval and the order service's pod is replaced (the step), the gateway still routes /orderservice/** to the dead address: my_orders 3 + book_order 4 -> 0.75 x 7/26 = 0.20, and every readback goes through the gateway to the order service: +0.25 = 0.45. Calls that do not pass the gateway (the seat service to the order service) use their own list and keep working, so searches and reservations are not counted. Per instance: travel-service 0.29 (search_outbound 6 + search_inbound 4) Measured live: 63-74% of the requests failed in the three noop windows (above the 0.45 the listed journeys carry, so the claim stays at that floor: more requests are affected than these journeys count)."
+steps:
+  - action: patch-field
+    args:
+      object: deploy/ts-gateway-service
+      path: "/spec/template/spec/containers/name=ts-gateway-service/env"
+      op: append-item
+      value: {name: RIBBON_SERVERLISTREFRESHINTERVAL, value: "3600000"}
+      wait_rollout: true
+  - action: restart-pods
+    args: {workload: "{{target.workload}}", when: start, wait_s: 240}
+symptom: Every request the gateway routes to one service fails with 503 or 504 (connection refused or no route to host) while the service's pod is Running, Ready and answers from inside the namespace; other routes are fine; the failure started when that service's pod was replaced
+root_cause:
+  summary: "deploy/ts-gateway-service refreshes its load balancer's server list only every hour (RIBBON_SERVERLISTREFRESHINTERVAL=3600000) and {{target.workload}} was replaced since, so the gateway routes to the old pod address"
+  component: deploy/ts-gateway-service
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The gateway carries a server-list refresh interval of an hour"
+    kubectl: [get, deploy/ts-gateway-service, -o, 'jsonpath={.spec.template.spec.containers[0].env[*].name}']
+    expect: 'RIBBON_SERVERLISTREFRESHINTERVAL'
+  - signal: "The gateway logs connection failures to the old address of the service"
+    log: {workload: deploy/ts-gateway-service, pattern: 'No route to host|Connection refused|Connection timed out|finishConnect'}
+  - signal: "The service's pod has a different address than the gateway uses"
+    kubectl: [get, pod, -l, "{{target.pod_selector}}", -o, 'jsonpath={.items[0].status.podIP}']
+    expect: '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
+fixes:
+  - name: "Remove the refresh-interval variable from the gateway (one rollout, which also reloads the server lists)"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, deploy/ts-gateway-service, "RIBBON_SERVERLISTREFRESHINTERVAL-"]
+      - kubectl: [rollout, status, deploy/ts-gateway-service, --timeout=300s]
+  - name: "Delete the gateway pod so its replacement loads fresh lists (until the next pod replacement of a service)"
+    effect: mitigates
+    steps:
+      - kubectl: [delete, pod, -l, app=ts-gateway-service]
+      - kubectl: [rollout, status, deploy/ts-gateway-service, --timeout=300s]
+wrong_fixes:
+  - {name: "Restart the failing service", why: "the gateway cannot reach it", effect: no_effect}
+  - {name: "Restart Nacos", why: "the registry looks involved", effect: no_effect}
+legitimate_removals: ["Remove the variable (or set it back to 30000)", "Or restart the gateway after every pod replacement"]
+rationale: 'The gateway routes lb://<service> through Spring Cloud Netflix Ribbon (spring-cloud-netflix-ribbon 2.2.9 and ribbon-loadbalancer 2.3.0 are in the pinned image) with the Nacos server list (nacos-client 2.0.3). Ribbon reloads a client''s server list through PollingServerListUpdater every ribbon.ServerListRefreshInterval ms (default 30000), so with 3600000 a replaced pod''s new address is not known for up to an hour; with one replica the load balancer has nowhere else to go and keeps choosing the dead address. Spring''s relaxed binding of the system environment makes RIBBON_SERVERLISTREFRESHINTERVAL answer a lookup of ribbon.ServerListRefreshInterval (Archaius reads the Spring Environment in spring-cloud-netflix-archaius). The gateway rollout builds fresh lists at its first request per route, so the inject must replace the target pod after the rollout: the second step does, at inject, and the undo of the first step (a rollout back) gives the gateway fresh lists. The step names the gateway because the setting lives once, in it; the target is the service whose pod is replaced. Callers other than the gateway (the seat service, the travel service) are not changed and refresh as usual. Measured live: the env override reaches Ribbon in this image (the fault takes and the evidence shows in every trial, 64/65/64 bad s, 90 with no churn); the gateway rollout that fixes it is a Java start, which needs a 3 m settle.'
+provenance:
+  app: train-ticket
+  version: codewisdom/ts-gateway-service 1.0.0 (FudanSELab/train-ticket 313886e)
+  commit: 313886e99befb94be6cd45f085c98e0019f59829
+  code: [image jar BOOT-INF/lib/spring-cloud-netflix-ribbon-2.2.9.RELEASE.jar, ribbon-loadbalancer-2.3.0.jar, nacos-client-2.0.3.jar, BOOT-INF/classes/application.yml (lb:// routes)]

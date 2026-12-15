@@ -1,0 +1,48 @@
+name: admission-slow
+description: Installs a pod admission webhook whose backend hangs, so creating pods of a workload waits for the webhook timeout and then fails; the workload is restarted to make it bite
+why: "An admission webhook that used to answer quickly gets overloaded or loses its database, and every pod creation waits for the webhook timeout. Running pods are unaffected, so it only bites when a pod is replaced."
+fault_type: slow
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: latent
+content: none
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*"]
+params:
+  - {name: timeout_s, unit: s, help: how long each pod creation waits for the webhook before it fails, default: 10, min: 1, max: 30, integer: true, strength: higher}
+steps:
+  - action: admission-webhook
+    args:
+      workload: "{{target.ref}}"
+      mode: hang
+      timeout_s: "{{param.timeout_s}}"
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, template, metadata, annotations]
+      value: {kubectl.kubernetes.io/restartedAt: "2026-01-01T00:00:00Z"}
+symptom: Nothing until a pod of the workload is replaced (the restart is the replacement); then each creation hangs for the timeout and fails, the controller backs off, and the replacement pods arrive late or never
+root_cause:
+  summary: "A pod admission webhook for {{target.ref}} does not answer within {{param.timeout_s}}s and its failure policy is Fail"
+  component: "{{target.ref}}"
+  location: platform
+  fault_type: slow
+  mechanism: admission-blocked
+evidence:
+  - signal: "Creating pods of {{target.ref}} fails with a webhook timeout (FailedCreate events)"
+    kubectl: [get, events, --field-selector, reason=FailedCreate, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}.*(webhook|admission).*(timeout|deadline exceeded)'
+  - signal: "A validating webhook with failurePolicy Fail selects the namespace's pods"
+    kubectl: [get, validatingwebhookconfigurations, -o, 'custom-columns=NAME:.metadata.name,NS:.webhooks[*].namespaceSelector.matchLabels,POLICY:.webhooks[*].failurePolicy']
+    expect: '{{namespace}}.*Fail'
+fixes:
+  - name: Delete the webhook, then restart the workload
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, validatingwebhookconfiguration, "pod-policy-{{namespace}}-{{target.ref_name}}", --ignore-not-found]
+      - kubectl: [rollout, restart, "{{target.ref}}"]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Remove the webhook, Repair its backend, Or set its failure policy to Ignore]
+rationale: unlike admission-blocker the backend accepts the connection attempt but never answers, so the API server waits for the full timeout; the controller then backs off, which the undo clears with a nudge; validated on a StatefulSet and a Recreate Deployment

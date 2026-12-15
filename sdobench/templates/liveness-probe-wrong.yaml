@@ -1,0 +1,42 @@
+name: liveness-probe-wrong
+description: Rolls a workload out with a liveness probe on a port nothing listens on, so the kubelet keeps killing the healthy new containers
+why: "A probe is copied from another service and checks a port this one does not listen on. The kubelet kills healthy containers on a loop."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*", ports: "*"}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/livenessProbe"
+  value:
+    tcpSocket: {port: 1}
+    initialDelaySeconds: 5
+    periodSeconds: 3
+    failureThreshold: 1
+symptom: The new containers are killed by the kubelet a few seconds after they start and restart in a back-off loop; a Deployment that rolls gradually keeps its old pods serving, a StatefulSet or a Recreate Deployment loses the pod it replaces first
+root_cause:
+  summary: "Container {{target.container}} of {{target.workload}} has a liveness probe on port 1, where nothing listens (it was: {{target.liveness}})"
+  component: "{{target.workload}}"
+  mechanism: probe-wrong
+evidence:
+  - signal: "The liveness probe of {{target.container}} in {{target.workload}} checks port 1"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].livenessProbe.tcpSocket.port}']
+    expect: '^1$'
+  - signal: "Liveness probes of a pod of {{target.workload}} fail on port 1"
+    kubectl: [get, events, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}-\S+\s+.*Liveness probe failed.*:1:'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Fix the liveness probe (or roll the workload back)]
+rationale: the kubelet kills the new containers but the old pods keep serving until the new one is Ready and the old one is gone - 18-28 of 40 s bad in the two apps

@@ -1,0 +1,4 @@
+name: same-field
+why: 'two members set the same field (or one sets a field inside the other''s): the later one overwrites the earlier, and an undo puts back the wrong value'
+a: field
+b: field

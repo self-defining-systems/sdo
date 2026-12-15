@@ -1,0 +1,12 @@
+GitLab example pack
+
+This pack deploys GitLab (https://gitlab.com/gitlab-org/gitlab, MIT license for the Community Edition
+sources) with the upstream GitLab Helm chart (https://gitlab.com/gitlab-org/charts/gitlab, MIT license),
+version 10.5.4. The chart is not included in this repository: up.sh downloads the pinned archive
+(URL and sha256 in pins.json), verifies it and uses it unmodified as a subchart. Container images are
+pulled from registry.gitlab.com and Docker Hub at deploy time (PostgreSQL, Redis and SeaweedFS images
+are pinned by digest in chart/charts/*/values.yaml).
+
+chart/ (the umbrella chart and the PostgreSQL, Redis and object-store subcharts), values-sdobench.yaml,
+up.sh, down.sh and journeys.yaml are original to this repository. All credentials in them are synthetic
+and valid only for a throwaway cluster.

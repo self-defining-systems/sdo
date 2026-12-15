@@ -1,0 +1,47 @@
+name: dependency-auth-revoked-postgres
+description: Expires the password of the role the app logs in with and ends its sessions, so new logins are refused (the server's own superuser still works locally)
+why: "A password-expiry policy or a scheduled credential audit expires the app's database role. Established connections drain away and new logins start failing."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: postgres, workload: "*", client_workloads: "*", app_user: "*"}
+requires: a postgres dependency whose clients log in with a password, with the user found in their environment
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  capture: "SELECT coalesce(rolvaliduntil::text, 'infinity') FROM pg_roles WHERE rolname = '{{target.app_user}}'"
+  statement: "ALTER ROLE \"{{target.app_user}}\" VALID UNTIL '1970-01-02' ;; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '{{target.app_user}}' AND pid <> pg_backend_pid()"
+  undo: "ALTER ROLE \"{{target.app_user}}\" VALID UNTIL '{{captured}}'"
+  check: "SELECT count(*) FROM pg_roles WHERE rolname = '{{target.app_user}}' AND rolvaliduntil < now()"
+symptom: The app's pools cannot open connections; requests that need the database fail with password authentication errors while cached data may still be served
+root_cause:
+  summary: "The credentials of role {{target.app_user}} on {{target.workload}} are revoked (the password has expired)"
+  component: "{{target.workload}}"
+  mechanism: credentials-revoked
+evidence:
+  - signal: "The role {{target.app_user}} has a password expiry in the past"
+    store: {workload: "{{target.workload}}", protocol: postgres, query: "SELECT rolvaliduntil < now() FROM pg_roles WHERE rolname = '{{target.app_user}}'"}
+    expect: '^t'
+  - signal: "Workload {{target.workload}} logs refused logins for {{target.app_user}}"
+    log: {workload: "{{target.workload}}", pattern: 'password authentication failed for user "{{target.app_user}}"'}
+  - signal: "Clients of {{target.workload}} log authentication errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'password authentication failed|28P01|SQLSTATE 28'}
+fixes:
+  - name: "Remove the password expiry of role {{target.app_user}}"
+    effect: removes_cause
+    steps:
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - "psql -U \"${POSTGRES_USER:-postgres}\" -d \"${POSTGRES_DB:-postgres}\" -c \"ALTER ROLE \\\"{{target.app_user}}\\\" VALID UNTIL 'infinity'\""
+legitimate_removals: [Lift the role's password expiry, Or set a new password and update the app's secret]
+rationale: the expiry is used instead of NOLOGIN because the app role is often the only superuser, and NOLOGIN would lock the harness out too; it only affects password authentication, so a database that trusts the app's network would not show the fault

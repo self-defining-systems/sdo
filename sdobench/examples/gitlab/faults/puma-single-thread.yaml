@@ -1,0 +1,66 @@
+name: puma-single-thread
+description: A rollout sets puma's thread pool of the webservice to one thread per worker (PUMA_THREADS_MIN and PUMA_THREADS_MAX 1); rails can serve only as many requests at once as it has workers, so requests queue in front of puma and get slow or time out
+why: "A rollout sets the thread count to one, for example to cut memory use or to debug a race. The server can only handle as many concurrent requests as it has workers, and under load requests queue and time out."
+fault_type: slow
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: config
+  id: "config:deploy/gitlab-webservice-default/webservice/PUMA_THREADS_MAX"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/env/name=PUMA_THREADS_MIN/value"
+      value: "1"
+      wait_rollout: true
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/env/name={{target.name}}/value"
+      value: "1"
+      wait_rollout: true
+impact:
+  target: "config:deploy/gitlab-webservice-default/webservice/PUMA_THREADS_MAX"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.01
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Weak on a quiet host: the noop runs show 4-9 bad s of ~190 (2-5% of the seconds, under 1% of the requests); on an overloaded host the same change failed 84-95% of requests (an upper bound the README does not rely on). Every journey served by puma is exposed: (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677; measured (pack README): noop 6, 9, 4 bad s. Claimed 0.01."
+  below_floor: "admitted live as weak: 4-9 noop bad s of ~190 on a quiet host (pack README)"
+symptom: Requests served by puma (API, sign-in page, repository files through rails, git ref advertisement auth) wait in puma's socket backlog; latency rises from about 100-300 ms to seconds and some requests exceed the client timeout; nothing errors in GitLab's logs and every pod is Running and Ready
+root_cause:
+  summary: "The last rollout of deploy/gitlab-webservice-default set PUMA_THREADS_MIN and PUMA_THREADS_MAX of the webservice container to 1, so puma serves one request per worker at a time and the rest queue"
+  component: deploy/gitlab-webservice-default
+  location: config
+  fault_type: slow
+  mechanism: config-value-wrong
+evidence:
+  - signal: The webservice container runs puma with one thread
+    kubectl: [get, deploy/gitlab-webservice-default, -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="webservice")].env[?(@.name=="PUMA_THREADS_MAX")].value}']
+    expect: '^1$'
+  - signal: Puma's control server reports one thread per worker
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'curl -s -m 5 localhost:${PUMA_CONTROL_PORT:-9293}/stats']
+    expect: '"max_threads":1[,}]'
+fixes:
+  - name: Give puma its threads back (4 per worker, the chart's webservice.puma.threads) in one rollout
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, deploy/gitlab-webservice-default, -c, webservice, PUMA_THREADS_MIN=4, PUMA_THREADS_MAX=4]
+      - kubectl: [rollout, status, deploy/gitlab-webservice-default, --timeout=300s]
+  - name: Roll the webservice back (the thread change came in two rollouts; one undo restores the maximum, which is enough)
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, deploy/gitlab-webservice-default]
+      - kubectl: [rollout, status, deploy/gitlab-webservice-default, --timeout=300s]
+legitimate_removals: [Roll back the webservice, Or set PUMA_THREADS_MAX (and MIN) back to 4 (the chart's webservice.puma.threads)]
+rationale: 'config/puma.rb reads threads from PUMA_THREADS_MIN/PUMA_THREADS_MAX and workers from WORKER_PROCESSES (the chart sets 2 workers x 4 threads here). MIN is lowered first because puma refuses a minimum above the maximum. Measured on kind (gl4, 6 req/s): with the change held, two 60 s runs after the rollouts saw 335 of 353 (95%) and 302 of 359 (84%) requests fail, nearly all by the 3 s client timeout (every journey served by puma: API, sign-in page, git ref advertisement, file commits, readbacks), 59/59 and 54/61 bad s; puma''s control server (/stats on PUMA_CONTROL_PORT) shows max_threads 1. Rails'' queue_duration_s stays small (at most 0.14 s), because the requests wait in front of puma (socket backlog and workhorse), not in a queue rails measures, so the rails log does not show the cause. check-instance (hold 60 s, after two rollouts of about 2 minutes each): 1671 requests, 283 failed, 52/279 bad s (the window includes the rollouts), evidence 1/1 of the kubectl signal (the puma stats signal was added after that run); after the reference fix (set env back to 4, one rollout) the last 20 s still failed (20/20 bad s): the fresh pod took over while its predecessor''s backlog was still timing out, and a 60 s check right after was back at the noise floor (7 bad s, fresh-pod warm-up). The harness undo restored both variables exactly (4 and 4). Closest generic faults: config-value-wrong only matches literal duration values; load-surge needs extra traffic; here ordinary traffic overloads a pool made too small by a config change, and nothing restarts or logs an error. Caveat: these runs shared the host with other clusters (load average about 500 at 14:49 PT, when even the unfaulted pack had 27 bad s per minute), so the failure shares are an upper bound; re-measure on a quiet host. Re-measured with check-instance on gl3 (fault held 60 s, settle 240 s): 1969 requests, 225 failed, 371 slow, 47 bad s over the hold including both rollouts; both evidence signals shown; after the reference fix 0 bad s in the last 20 s and the fault inactive. Admission (three noop runs, quieter host): 6, 9 and 4 bad s; one thread keeps up with 6 req/s when requests are fast, so the fault is weak at the pack rate unless the host is loaded.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: [config/puma.rb (threads from PUMA_THREADS_MIN/MAX, workers from WORKER_PROCESSES), "gitlab chart: webservice.puma.threads.min/max -> env"]

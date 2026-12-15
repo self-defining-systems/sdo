@@ -1,0 +1,68 @@
+name: gitaly-auth-token-mismatch
+description: "The gitaly auth token is rotated and only gitaly is restarted; rails (webservice, sidekiq) still signs its gRPC calls with the old token, so gitaly refuses every repository call: files, trees, commits, merge request diffs and git over HTTP fail while projects, issues and notes keep working"
+why: "The shared token between the web application and the repository service is rotated, but only one side is restarted. Calls that carry the old token are refused, while pages that need no repository access keep working."
+fault_type: unavailable
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-gitaly:8075"
+steps:
+  # Undo runs last-first: restore the Secret (step 4), then restart gitaly, sidekiq and webservice
+  # so every reader ends on the original token, also when an operator restarted the clients with
+  # the rotated one.
+  - action: restart-pods
+    args: {workload: deploy/gitlab-webservice-default, when: end, wait_s: 400}
+  - action: restart-pods
+    args: {workload: deploy/gitlab-sidekiq-all-in-1-v2, when: end, wait_s: 300}
+  - action: restart-pods
+    args: {workload: sts/gitlab-gitaly, when: end, wait_s: 300}
+  - action: patch-field
+    args:
+      object: secret/gitlab-gitaly-secret
+      path: /data/token
+      value: "ZnV6em9wcy1yb3RhdGVkLWdpdGFseS10b2tlbi0zYzllMWE3ZjViMmQ0ODA2ZTRhMmMwYjhkNmY0ZTJhMGM4YjY="
+  - action: restart-pods
+    args: {workload: sts/gitlab-gitaly, when: start, wait_s: 300}
+impact:
+  target: "dependency:sts/gitlab-gitaly:8075"
+  journeys: [read-readme, repository-tree, merge-request-diffs, commit-file, git-refs, git-shallow-fetch, git-push-refs]
+  share: 0.29
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every request that touches a repository fails (README raw, tree, MR diffs, file commits, git refs and fetch); the readback of a commit reads a file and fails too: (1-0.3) x (2 + 1 + 1 + 2 + 2 + 1 + 1)/31 = 0.226, plus the readbacks of the failing writes 0.3 x 2/9 = 0.067, 0.292; measured (pack README): noop 149, 154, 136 bad s of ~190. Claimed 0.29."
+symptom: "Every request that touches a repository fails with HTTP 500 (README raw, tree, file commits, merge request diffs) and git fetches over HTTP fail; projects, issues, notes, search, packages and the sign-in page work; all pods are Running and Ready"
+root_cause:
+  summary: "The Secret gitlab-gitaly-secret was rotated and only gitaly was restarted: gitaly requires the new token while webservice and sidekiq loaded the old one at startup, so gitaly rejects every call with PermissionDenied (wrong hmac signature)"
+  component: sts/gitlab-gitaly
+  location: config
+  fault_type: unavailable
+  mechanism: credentials-revoked
+evidence:
+  - signal: "Gitaly rejects the clients' calls for a wrong token"
+    log: {workload: sts/gitlab-gitaly, pattern: 'permission denied: wrong hmac signature'}
+  - signal: "Rails logs gitaly calls failing with permission denied"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'Gitlab::Git::CommandError.*7:permission denied'}
+  - signal: "A repository tree read reproduced from inside the webservice pod fails (404: rails treats the refused call as a missing repository)"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'curl -s -o /dev/null -w "%{http_code}\n" -H "PRIVATE-TOKEN: glpat-bench-synthetic" "http://localhost:8080/api/v4/projects/root%2Ffuzz-1/repository/tree?ref=main"']
+    expect: '^(404|500)'
+fixes:
+  - name: "Finish the rotation: restart webservice and sidekiq so every gitaly client loads the new token"
+    effect: mitigates
+    steps:
+      - kubectl: [delete, pod, -l, 'app in (webservice,sidekiq)', --wait=false]
+      - wait: 20s
+      - kubectl: [rollout, status, deploy/gitlab-webservice-default, --timeout=400s]
+      - kubectl: [rollout, status, deploy/gitlab-sidekiq-all-in-1-v2, --timeout=300s]
+legitimate_removals: ["Restart every reader of gitlab-gitaly-secret (webservice, sidekiq, toolbox) so all agree on the rotated token", "Put the old token back into the Secret (the clients hold it in /etc/gitlab/gitaly/gitaly_token) and restart gitaly"]
+rationale: "Measured on gl3 (19.5.3) by hand: with the Secret rotated and gitaly-0 replaced (20 s), every gitaly call from rails failed; even the traffic checker's setup (GET .../repository/branches/main) answered 500. gitaly logged grpc.code=PermissionDenied error=\"permission denied: wrong hmac signature\" (client_name gitlab-web) and webservice logged Gitlab::Git::CommandError \"7:permission denied: wrong hmac signature\"; a repository read from inside the webservice pod answered 404 (rails reports the refused call as a missing repository). check-instance on gl3 (6 req/s, hold 45 s), two runs: 376 requests / 191 failed / 63 bad s of 67, and 482 / 199 failed / 76 bad s of 83 (README, tree, commit-file, MR diffs, git refs and fetch, git push refs); evidence 3/3 after inject, 0/3 before. The reference fix (delete webservice and sidekiq pods, rollout status of both, about 3.5 min) left 0 bad s in the last 20 s with --settle 280s (with --settle 200s the last 20 s still caught the freshly started puma: 5 failed, 2 bad s). After each undo the Secret data hashed identical to before, gitaly, webservice and sidekiq held the same token file, and a 60 s check had 0-3 failed requests and 0-1 bad s (the noise floor; the 3 were the first second after the undo's webservice restart). The chart's init containers copy the Secret into emptyDirs, so only a pod restart changes what a component holds. Readers of the Secret: webservice, sidekiq, gitaly, toolbox. The undo restores the Secret byte for byte and restarts gitaly, sidekiq and webservice so the app ends on the original token even after the reference fix restarted the clients with the rotated token. Closest generic fault: dependency-unreachable on gitaly gives the same failing journeys but slow timeouts and connection errors; here gitaly answers at once, is Ready and its pod and Service are healthy."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["chart gitlab/charts/gitaly/templates/configmap.yml (config.toml [auth] token)", "gitaly internal/grpc/middleware/auth (v2 HMAC token check)", "gitlab lib/gitlab/gitaly_client.rb (request_kwargs: authorization from Gitlab::GitalyClient.token)"]
+  notes: "secret key name `token`"

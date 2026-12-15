@@ -1,0 +1,4 @@
+name: blocked-restart
+why: a member that stops new pods of a workload keeps the pods another member restarts from coming back; the two cannot be told apart
+a: blocks-pods
+b: restarts

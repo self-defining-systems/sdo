@@ -1,0 +1,66 @@
+name: integration-account-dormant
+description: An inactivity sweep uses browser sign-in timestamps to deactivate an automation account with live token traffic. The application stays ready, but the token can no longer access the API or Git HTTP.
+why: After a change to the dormant-account report, an administrator ran the inactivity sweep against automation users whose activity was recorded in API and Git logs but absent from the browser sign-in export.
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs:
+    kind: postgres
+    client_workloads: '*'
+impact:
+  target: dependency:sts/gitlab-postgresql:5432
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.65
+  basis: All token-authenticated primaries except the sign-in page are expected to fail, approximately 0.7 x 30/31 = 0.677 of total requests in the checker model before counting failed readbacks.
+requires: The seeded automation account is active and authenticates using a personal access token.
+action: store-statement
+args:
+  workload: '{{target.workload}}'
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT state FROM users WHERE username = 'root'"
+  capture_pattern: ^(active)$
+  statement: "UPDATE users SET state = 'deactivated' WHERE username = 'root' AND state = '{{captured.1}}'"
+  undo: "UPDATE users SET state = 'active' WHERE username = 'root' AND state = 'deactivated' AND '{{captured.1}}' = 'active'"
+  check: "SELECT count(*) FROM users WHERE username = 'root' AND state = 'deactivated'"
+symptom: REST and Git HTTP calls from the integration are denied. The sign-in page loads and the application pods stay ready. Ordinary browser sign-in can reactivate this kind of account.
+root_cause:
+  summary: The account is deactivated, so GitLab denies API and Git access independently of the token's expiry and scopes.
+  component: '{{target.workload}}'
+  location: data
+  fault_type: unavailable
+  mechanism: credentials-revoked
+evidence:
+  - signal: The persisted setting is present on the affected records
+    store:
+      workload: '{{target.workload}}'
+      protocol: postgres
+      database: gitlabhq_production
+      query: "SELECT count(*) FROM users WHERE username = 'root' AND state = 'deactivated'"
+    expect: ^[1-9][0-9]*$
+fixes:
+  - name: Reactivate the automation account after confirming it was swept by mistake
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, '{{target.workload}}', --, psql, -X, -v, ON_ERROR_STOP=1, -U, gitlab, -d, gitlabhq_production, -c, UPDATE users SET state = 'active' WHERE username = 'root' AND state = 'deactivated']
+wrong_fixes:
+  - name: Issue a replacement token
+    why: The owning account remains deactivated
+    effect: no_effect
+  - name: Restart Rails
+    why: The state is stored in users
+    effect: no_effect
+legitimate_removals:
+  - Reactivate the automation account after confirming it was swept by mistake
+settle: 2m
+rationale: GlobalPolicy denies access_api and access_git for deactivated users, while the access token row itself stays intact. The affected account serves the pack's token traffic, so the synthetic lane has a large blast radius even though the production mechanism is per user. Check user state alongside the token's expiry and scope metadata, without reading the token. Token rotation and restarts preserve the account state. The reference fix restores an active account; a supported administrator activation or an authorized sign-in has the same state effect. Use a two-minute post-fix settle, since in the first live check one of three trials had one failed user request of 118 in the window 40 to 60 s after the fix.
+provenance:
+  app: gitlab
+  version: 19.5.3 (chart 10.5.4)
+  commit: v19.5.3-ee
+  code: [app/policies/global_policy.rb (deactivated rule), lib/api/api_guard.rb (access_api enforcement), app/models/user.rb (deactivated state)]

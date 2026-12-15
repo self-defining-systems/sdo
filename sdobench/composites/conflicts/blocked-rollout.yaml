@@ -1,0 +1,4 @@
+name: blocked-rollout
+why: a member that stops new pods of a workload keeps another member's rollout of it from finishing, so that member never takes effect
+a: blocks-pods
+b: rollout

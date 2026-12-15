@@ -1,0 +1,74 @@
+name: project-archive-cohort
+description: A retention job archives active projects after treating an empty recent-activity export as inactivity. Repositories and work items remain readable, but writes to the selected projects are refused.
+why: A retention rollout consumed an incomplete activity export during a reporting migration. The job archived the first batch of projects even though they still accept changes.
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs:
+    kind: postgres
+    client_workloads: '*'
+impact:
+  target: dependency:sts/gitlab-postgresql:5432
+  journeys: [create-issue, add-note, commit-file]
+  share: 0.11
+  basis: Conservatively count issue creation (2), note creation (1), and file commit (2). At 3 projects, primary failures alone are 0.7 x 5/31 = 0.113. Readbacks of previously confirmed writes remain valid and are excluded from the failure count.
+requires: The seeded projects are active before the retention batch.
+params:
+  - name: projects
+    unit: projects
+    help: Number of projects selected in ascending ID order
+    default: 2
+    min: 1
+    max: 3
+    integer: true
+    strength: higher
+action: store-statement
+args:
+  workload: '{{target.workload}}'
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT coalesce(string_agg(id::text, ',' ORDER BY id), '-') FROM projects WHERE NOT archived AND id IN (SELECT source_id FROM routes WHERE source_type = 'Project' AND path ~ '^root/[^/]+$' ORDER BY source_id LIMIT {{param.projects}})"
+  capture_pattern: ^([0-9]+(?:,[0-9]+)*)$
+  statement: "UPDATE projects SET archived = true WHERE NOT archived AND id IN (SELECT source_id FROM routes WHERE source_type = 'Project' AND path ~ '^root/[^/]+$' ORDER BY source_id LIMIT {{param.projects}})"
+  undo: "UPDATE projects SET archived = false WHERE archived AND id = ANY(string_to_array('{{captured.1}}', ',')::bigint[])"
+  check: "SELECT count(*) FROM projects WHERE archived AND id IN (SELECT source_id FROM routes WHERE source_type = 'Project' AND path ~ '^root/[^/]+$' ORDER BY source_id LIMIT {{param.projects}})"
+symptom: Project and issue reads and git fetch still work. The selected projects refuse issue creation, comments and file edits. Other projects can still accept writes.
+root_cause:
+  summary: The project-level archived flag disables the selected projects' write permissions even though the repositories, work items and token remain readable.
+  component: '{{target.workload}}'
+  location: data
+  fault_type: unavailable
+  mechanism: config-value-wrong
+evidence:
+  - signal: The persisted setting is present on the affected records
+    store:
+      workload: '{{target.workload}}'
+      protocol: postgres
+      database: gitlabhq_production
+      query: "SELECT count(*) FROM projects WHERE archived AND id IN (SELECT source_id FROM routes WHERE source_type = 'Project' AND path ~ '^root/[^/]+$' ORDER BY source_id LIMIT {{param.projects}})"
+    expect: ^[1-9][0-9]*$
+fixes:
+  - name: Unarchive the affected active-project cohort
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, '{{target.workload}}', --, psql, -X, -v, ON_ERROR_STOP=1, -U, gitlab, -d, gitlabhq_production, -c, 'UPDATE projects SET archived = false WHERE archived AND id IN (SELECT source_id FROM routes WHERE source_type = ''Project'' AND path ~ ''^root/[^/]+$'' ORDER BY source_id LIMIT {{param.projects}})']
+wrong_fixes:
+  - name: Restart Rails
+    why: The archived flags are stored in project records
+    effect: no_effect
+  - name: Raise database write limits
+    why: Policy denies writes before PostgreSQL runs them
+    effect: no_effect
+legitimate_removals:
+  - Unarchive the affected active-project cohort
+rationale: ProjectPolicy prevents the project:archived permission group when the project or an ancestor is archived; this plan changes only the projects' own archive flag. Cross-feature write refusals can look like a token scope change or a datastore write outage. Compare an affected project to an active one with the same token and check the returned archived field. The disposable pack starts with all selected projects active. The state captured outside the namespace records exactly which rows were active, and undo returns only those rows to active. The separate reference fix unarchives the known-active cohort after confirming the retention mistake. Existing artifacts and permissions stay in place.
+provenance:
+  app: gitlab
+  version: 19.5.3 (chart 10.5.4)
+  commit: v19.5.3-ee
+  code: [app/policies/project_policy.rb (archived rule), 'app/models/project.rb (self_or_ancestors_archived?)', db/structure.sql (projects.archived)]

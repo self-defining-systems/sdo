@@ -1,0 +1,128 @@
+# Single-instance infrastructure replacing the upstream HA charts (3x radondb MySQL, 3x Nacos, rabbitmq).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: nacos}
+data:
+  NACOS_ADDRS: "nacos:8848"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rabbitmq}
+data:
+  rabbitmq_host: rabbitmq
+---
+apiVersion: v1
+kind: Service
+metadata: {name: nacos}
+spec:
+  ports:
+    - {name: server, port: 8848}
+    - {name: client-rpc, port: 9848}
+    - {name: raft-rpc, port: 9849}
+  selector: {app: nacos}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nacos}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: nacos}}
+  template:
+    metadata: {labels: {app: nacos}}
+    spec:
+      containers:
+        - name: nacos
+          image: nacos/nacos-server:2.0.1
+          env:
+            - {name: MODE, value: standalone}
+            - {name: PREFER_HOST_MODE, value: hostname}
+            - {name: JVM_XMS, value: 256m}
+            - {name: JVM_XMX, value: 512m}
+            - {name: JVM_XMN, value: 128m}
+            - {name: JAVA_TOOL_OPTIONS, value: "-XX:ActiveProcessorCount=2 -XX:+UseSerialGC"}
+          ports: [{containerPort: 8848}]
+          resources:
+            requests: {cpu: 200m, memory: 768Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          startupProbe:
+            tcpSocket: {port: 8848}
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            tcpSocket: {port: 8848}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: 8848}
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq}
+spec:
+  ports: [{port: 5672}]
+  selector: {app: rabbitmq}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: rabbitmq}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: rabbitmq}}
+  template:
+    metadata: {labels: {app: rabbitmq}}
+    spec:
+      containers:
+        - name: rabbitmq
+          image: codewisdom/rabbitmq:3
+          ports: [{containerPort: 5672}]
+          resources:
+            requests: {cpu: 50m, memory: 200Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            tcpSocket: {port: 5672}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+---
+# One MySQL for all services (upstream "all-in-one" mode: every service uses database ts).
+apiVersion: v1
+kind: Service
+metadata: {name: tsdb-mysql}
+spec:
+  ports: [{name: mysql, port: 3306}]
+  selector: {app: tsdb-mysql}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: tsdb-mysql}
+spec:
+  serviceName: tsdb-mysql
+  replicas: 1
+  selector: {matchLabels: {app: tsdb-mysql}}
+  template:
+    metadata: {labels: {app: tsdb-mysql}}
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:5.7
+          args: ["--max-connections=2000", "--character-set-server=utf8", "--default-storage-engine=InnoDB"]
+          env:
+            - {name: MYSQL_ROOT_PASSWORD, value: Root_123456}
+            - {name: MYSQL_DATABASE, value: ts}
+            - {name: MYSQL_USER, value: ts}
+            - {name: MYSQL_PASSWORD, value: Ts_123456}
+          ports: [{containerPort: 3306, name: mysql}]
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+            limits: {cpu: "4", memory: 3Gi}
+          readinessProbe:
+            exec: {command: ["sh", "-c", "mysqladmin ping -uroot -pRoot_123456"]}
+            initialDelaySeconds: 15
+            periodSeconds: 5
+          volumeMounts: [{name: data, mountPath: /var/lib/mysql}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}

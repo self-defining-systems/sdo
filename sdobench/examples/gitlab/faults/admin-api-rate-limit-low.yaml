@@ -1,0 +1,59 @@
+name: admin-api-rate-limit-low
+description: An admin turned on GitLab's authenticated API rate limit with a limit far below what the users send (60 requests per minute per user); every user past the limit gets HTTP 429 for the rest of each minute, the admin included, so the setting cannot be turned back off through the API while the admin is throttled
+why: "An administrator turns on API rate limiting to protect the instance and sets the number as if it were per hour instead of per minute. Ordinary users hit the limit within seconds, and the admin is throttled too, so the setting is hard to undo."
+fault_type: intermittent
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+params:
+  - {name: per_minute, unit: requests, help: authenticated API requests allowed per user per minute, default: 60, min: 10, max: 300, integer: true, strength: lower}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT throttle_authenticated_api_enabled || ' ' || throttle_authenticated_api_requests_per_period || ' ' || throttle_authenticated_api_period_in_seconds FROM application_settings ORDER BY id LIMIT 1"
+  capture_pattern: '^(true|false) (\d+) (\d+)$'
+  statement: "UPDATE application_settings SET throttle_authenticated_api_enabled = true, throttle_authenticated_api_requests_per_period = {{param.per_minute}}, throttle_authenticated_api_period_in_seconds = 60"
+  undo: "UPDATE application_settings SET throttle_authenticated_api_enabled = {{captured.1}}, throttle_authenticated_api_requests_per_period = {{captured.2}}, throttle_authenticated_api_period_in_seconds = {{captured.3}}"
+  check: "SELECT count(*) FROM application_settings WHERE throttle_authenticated_api_enabled AND throttle_authenticated_api_requests_per_period = {{param.per_minute}} AND throttle_authenticated_api_period_in_seconds = 60"
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.81
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every request with the token answers 429 for about five sixths of each minute (the sign-in page does not use the token), so the claim is 5/6 of the journeys: 5/6 x (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677, plus the readbacks of the failing writes 0.3 x 9/9 = 0.300, 0.977; measured (pack README): noop 100, 101, 134 bad s of ~190. Claimed 0.81."
+symptom: Within about 30 s (the settings cache) every API request with a token fails with HTTP 429 for part of each minute (about five sixths of the time at the default limit and the pack rate), git over HTTP with the token too; the web sign-in page (unauthenticated) is fine; pods are healthy; the API answer carries RateLimit-Name throttle_authenticated_api
+root_cause:
+  summary: "The application_settings has throttle_authenticated_api_enabled with {{param.per_minute}} requests per 60 s, far below the users' request rate, so Rack::Attack in the webservice answers 429 once a user's count for the minute passes the limit"
+  component: deploy/gitlab-webservice-default
+  location: config
+  fault_type: intermittent
+  mechanism: config-value-wrong
+evidence:
+  - signal: "API requests from inside the webservice pod are answered 429 with the throttle's name"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'for i in $(seq 1 30); do curl -s -o /dev/null -D - -H "PRIVATE-TOKEN: glpat-bench-synthetic" localhost:8080/api/v4/user | grep -i "ratelimit-name"; done | sort | uniq -c']
+    expect: 'throttle_authenticated_api'
+  - signal: "The application settings have the authenticated API throttle on with a small limit"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT throttle_authenticated_api_enabled || ' ' || throttle_authenticated_api_requests_per_period || ' ' || throttle_authenticated_api_period_in_seconds FROM application_settings"}
+    expect: '^true \d+ 60$'
+fixes:
+  - name: Turn the authenticated API throttle back off in the database (the API itself is throttled); takes effect within the settings cache time
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "UPDATE application_settings SET throttle_authenticated_api_enabled = false, throttle_authenticated_api_requests_per_period = 7200, throttle_authenticated_api_period_in_seconds = 3600"]
+      - wait: 60s
+legitimate_removals: ["Turn throttle_authenticated_api off or raise its limit (Admin area, the settings API once not throttled, gitlab-rails runner, or the application_settings row)"]
+rationale: 'GitLab reads its application settings through a cached ApplicationSetting.current (process memory and Redis, about a minute), and Rack::Attack applies throttle_authenticated_api to every user with a token, admins included. Measured on kind (gl1): the row changed to 10 per 60 s, requests from one token stayed 200 for ~25 s (cache), then 429 with RateLimit-Name throttle_authenticated_api and Retry-After; after the row was put back they turned 200 again about a minute later. At the pack rate (6 req/s, one token) a limit of 60 per minute passes the first ~10 s of each minute and refuses the rest; check-instance with 120 per minute showed only 2 bad s in a 45 s hold (the first ~30 s are the settings cache), hence 60. check-instance at 60 per minute (fault held 45 s): 14 of 45 seconds bad (from ~30 s on), both evidence signals shown; fix applied through psql, 2 bad s in the last 20 s of a 120 s settle (the settings cache), fault inactive. The settings API (PUT /application/settings) cannot repair it while the admin token is throttled, so the fix goes to the database (or gitlab-rails runner in the toolbox pod). The undo restores the three captured columns. Closest generic fault: none (no generic entry changes an app-level rate limit); a load surge makes requests slow, not 429. Admission (three noop runs): 100, 101 and 134 bad s (the tail varies with the settings cache after the undo); A/A 2 of 3.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["lib/gitlab/rack_attack.rb (throttle_authenticated_api)", "app/models/application_setting.rb (throttle_authenticated_api_* columns)", "lib/gitlab/current_settings.rb (cached settings)"]

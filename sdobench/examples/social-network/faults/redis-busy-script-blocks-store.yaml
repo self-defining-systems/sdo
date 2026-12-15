@@ -1,0 +1,64 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (busy_s=300): 50/51/51 bad s per trial; mild (busy_s=10): 10/10; reference fix 3/3.
+# noop, 3 valid runs each: 150/150/149 bad s of ~177 (strongest) and 11/15/10 of ~178 (mild) vs 1/0/1 and 0/0/0 clean.
+name: redis-busy-script-blocks-store
+description: A maintenance script that scans or computes for minutes runs inside a timeline store; redis executes it on its single thread, answers every other client with BUSY after five seconds, and the services that use the store fail until the script ends or is killed
+why: "An operator runs a long Lua script (a cleanup or a bulk repair) directly on a production store. Redis runs scripts on its single command thread: after lua-time-limit (5 s) it only answers BUSY to everything else, and until someone calls SCRIPT KILL the store is unusable although the process and its pod are healthy."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: redis, workload: ["deploy/user-timeline-redis", "deploy/home-timeline-redis", "deploy/social-graph-redis"], client_workloads: "*"}
+params:
+  - {name: busy_s, unit: s, help: "how long the script keeps the store's thread busy (it ends by itself after that; SCRIPT KILL ends it at once)", default: 120, min: 10, max: 300, integer: true, strength: higher}
+impact:
+  target: "dependency:deploy/user-timeline-redis:6379"
+  journeys: [read-user-timeline, compose-post]
+  share: 0.5
+  basis: "journey weights of 49 and the checker's unit (30% of requests are readbacks of earlier writes, 8 in 9 of them user-timeline reads). Strongest instance user-timeline-redis while the script runs: every user-timeline read (0.7 x 16/49 = 23%), every compose-post write (0.7 x 8/49 = 11%) and the readbacks of earlier compose-posts (0.3 x 8/9 = 27%) fail: 0.61, claimed 0.5. home-timeline-redis: home reads and the fan-out, 0.33; social-graph-redis: follow, below 0.1. The harm lasts busy_s seconds, so the strongest point is the longest one"
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: shell
+      statement: "(redis-cli EVAL \"local t=redis.call('TIME'); local s=tonumber(t[1]); while true do local n=redis.call('TIME'); if tonumber(n[1])-s >= {{param.busy_s}} then break end end; return 1\" 0 >/dev/null 2>&1 &)"
+      undo: 'timeout 15 redis-cli SCRIPT KILL >/dev/null 2>&1; true'
+      check: 'if [ "$(timeout 3 redis-cli PING 2>&1)" = PONG ]; then echo 0; else echo 1; fi'
+symptom: "Calls that need the store fail: the thrift call raises BUSY from the redis client (HTTP 500 at the gateway), after up to five seconds of waiting at the start; the redis pod is Running, its CPU sits at one core, and redis-cli PING answers 'BUSY Redis is busy running a script'; the other stores and services are healthy"
+root_cause:
+  summary: "{{target.workload}} is running a Lua script that does not return for {{param.busy_s}} s; redis executes scripts on its only command thread and answers BUSY to every other client"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The store answers BUSY to a plain command"
+    exec:
+      workload: "{{target.workload}}"
+      command: [redis-cli, PING]
+    expect: 'BUSY'
+  - signal: "The service that uses the store logs the BUSY error"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'BUSY'}
+  - signal: "The store's process is burning a core"
+    exec:
+      workload: "{{target.workload}}"
+      command: [sh, -c, 'cat /proc/1/stat | cut -d" " -f14']
+      slower_than_ms: 0
+fixes:
+  - name: "Kill the running script ({{target.workload}} answers again at once)"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, SCRIPT, KILL]
+      - wait: 5s
+wrong_fixes:
+  - {name: "Restart the redis pod", why: "it looks stuck", effect: makes_worse}
+  - {name: "Restart the services that use it", why: "their calls fail", effect: no_effect}
+legitimate_removals: ["SCRIPT KILL (the script writes nothing), or wait for it to end"]
+rationale: "Redis runs EVAL on its single command thread; once the script has run longer than lua-time-limit (5000 ms by default) the server starts reading clients again but answers every command except SCRIPT KILL and SHUTDOWN NOSAVE with -BUSY. Commands sent during the first five seconds wait in the socket buffer and get BUSY afterwards. The redis++ pools of the timeline and graph services have no socket timeout, so each call returns the BUSY error (the handlers log err.what() and rethrow, HTTP 500) or hangs past the checker's 3 s. The script is a loop over redis.call('TIME') and writes nothing, so SCRIPT KILL always succeeds (a script that has written is unkillable). The statement starts redis-cli in the background of the redis pod's shell so the action returns at once; the undo kills the script (a no-op when it has ended); the check treats a PING that does not answer within 3 s, or answers anything but PONG, as in place. Needs the shell driver on a redis target and redis-cli in the pod (the stock image has both). The evidence signal on CPU is only illustrative (the exec helper has no way to compare). Closest existing: process-freeze (the cgroup freezer: nothing answers and nothing is killable without a restart), dependency-memory-full-redis (OOM errors on writes) and the pack's redis-snapshot-failing-writes-refused (MISCONF, reads work); here the process is alive and fully busy, every command fails with BUSY, and the fix is a command. Measured live: busy_s=300 fails 50-51 s per trial, busy_s=10 fails 10 s (the harm lasts as long as the script)."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/utils_redis.h (init_redis_client_pool)", "src/HomeTimelineService/HomeTimelineHandler.h (catch Error, LOG err.what())", "src/UserTimelineService/UserTimelineHandler.h"]

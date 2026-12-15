@@ -1,0 +1,51 @@
+name: gitaly-internal-api-blocked
+description: "A NetworkPolicy restricting gitaly's egress leaves out the webservice port 8181 that gitaly's git hooks call back on (/api/v4/internal/allowed, pre-receive, post-receive); every commit and push hangs until the hook times out, while repository reads and git fetches, which need no callback, keep working"
+why: "Another team adds a network policy limiting the repository service's outbound traffic and does not know it calls back to the web service when someone pushes. Reads still work, but every push waits until it times out."
+fault_type: unavailable
+location: link
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-gitaly:8075"
+action: network-policy
+args:
+  workload: sts/gitlab-gitaly
+  port: 8181
+impact:
+  target: "dependency:sts/gitlab-gitaly:8075"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.12
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Derived from the measured bad seconds, not counted per request: file commits hang for about 19 s and hold puma's threads, so other requests time out too (commit-file alone would be (1-0.3) x 2/31 = 0.045). A second is bad when more than 5% of its ~6 requests fail, so 99-113 bad s of ~190 (52-59% of the seconds) means about 1-(1-0.55)^(1/6) = 12% of the requests; the bound is all journeys served by puma: (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677; measured (pack README): noop 113, 110, 99 bad s. Claimed 0.12."
+symptom: "Committing a file through the API fails (after the hook's timeout) and git pushes would be refused; README, tree, MR diffs, git refs and fetch, issues, projects and pipelines are fine; gitaly and webservice are Ready"
+root_cause:
+  summary: "A NetworkPolicy on sts/gitlab-gitaly blocks its TCP egress to port 8181 of webservice (workhorse), the GitLab internal API that gitaly's hooks must reach before any reference update"
+  component: sts/gitlab-gitaly
+  mechanism: network-blocked
+evidence:
+  - signal: "A NetworkPolicy selects the gitaly pods for egress"
+    kubectl: [get, networkpolicy, restrict-egress-gitlab-gitaly-8181, -o, 'jsonpath={.spec.policyTypes}']
+    expect: 'Egress'
+  - signal: "Gitaly's internal API calls to rails fail"
+    log: {workload: sts/gitlab-gitaly, pattern: 'Internal API unreachable'}
+  - signal: "Gitaly's own self-check cannot reach the GitLab internal API"
+    exec:
+      workload: sts/gitlab-gitaly
+      container: gitaly
+      command: [sh, -c, 'timeout 20 gitaly check /etc/gitaly/config.toml 2>&1; echo exit=$?']
+    expect: 'FAILED|exit=124|timeout|deadline'
+fixes:
+  - name: "Delete the egress NetworkPolicy of gitaly"
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, networkpolicy, restrict-egress-gitlab-gitaly-8181]
+legitimate_removals: ["Delete the policy, or allow gitaly's egress to the webservice pods on 8181"]
+rationale: "Measured on gl3 (19.5.3): check-instance (6 req/s, hold 45 s; the entry's trigger replaces gitaly-0 after the policy is in place, about 20 s in which every repository request fails): 267 requests, 67 failed, 108 slow, 37 bad s of 45. After the restart each commit-file waits about 19 s in gitaly's internal API client (retries) and then fails with \"GitLab: Internal API unreachable\" (gitaly logs msg=\"Internal API unreachable\" ... dial tcp ...:8181: connect: connection refused); while it waits the single puma worker is busy, so unrelated requests turn slow. Reads (README, tree, MR diffs, git refs and shallow fetch) do not call back and stay OK. Evidence after inject: the NetworkPolicy (Egress) and `gitaly check` timing out (exit 124) were shown; the log line appears with the first commit after the restart (it was not yet in the log at the 45 s evidence check, so 2/3 shown; grep the gitaly log a few seconds later). Deleting the policy removed the cause: 0 bad s in the last 20 s, fault inactive; the undo left no NetworkPolicy in the namespace. Not covered by the generic network-policy-deny: sdobench targets lists the links into gitaly (webservice and sidekiq to 8075) but not gitaly's callback to webservice:8181, so no generic link entry ever blocks it; blocking webservice->gitaly instead fails every repository read as well."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["chart gitlab/charts/gitaly/templates/configmap.yml ([gitlab] url = webservice :8181)", "gitaly internal/gitlab/http_client.go (internal API client used by the hook service)"]
+  notes: "sdobench targets finds the links into gitaly but not gitaly's callback link to webservice:8181, so the generic network-policy-deny never covers it"

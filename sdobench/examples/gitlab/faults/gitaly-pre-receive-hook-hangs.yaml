@@ -1,0 +1,77 @@
+name: gitaly-pre-receive-hook-hangs
+description: "A server-side pre-receive hook in two repositories contacts a secret-scanning service for every push that has moved; the old address drops packets and the hook has no timeout, so every commit to those projects hangs until the request deadline, ties up a web worker thread for about a minute and then fails, and the whole web tier slows down as threads fill"
+why: "Security installs a server hook that checks in with a scanning service on each push and is written to never block a push on the answer. The service later moves, its old address silently drops packets, and the hook, which has no connect timeout, holds every commit until the request deadline."
+fault_type: slow
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-gitaly:8075"
+# Gitaly runs <repo>/custom_hooks/pre-receive for every ref update, including the UserCommitFiles RPC behind the
+# repository files API. Projects 2 and 3 (root/...-2 and -3 on a fresh deploy; hashed paths are sha256 of the id).
+# Project 1 is left alone on purpose: the operation an operator usually tries first succeeds there.
+# 192.0.2.10 is TEST-NET-1 (the pilot measured that it hangs from a lane); the validator may swap in any verified
+# black-hole address. Undo removes only a hook file that still has this content (an operator's own edit is kept).
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  container: gitaly
+  protocol: shell
+  statement: 'for h in d4/73/d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35 4e/07/4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce; do R=/home/git/repositories/@hashed/$h.git; [ -d "$R" ] || exit 1; mkdir -p "$R/custom_hooks" && (set -C; printf ''#!/bin/sh\n# Send pushed refs to the secret scanning gate; never block a push on its answer.\ncurl -s -o /dev/null http://192.0.2.10/v1/scan || true\nexit 0\n'' > "$R/custom_hooks/pre-receive") && chmod 755 "$R/custom_hooks/pre-receive" || exit 1; done'
+  undo: 'for h in d4/73/d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35 4e/07/4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce; do R=/home/git/repositories/@hashed/$h.git; F="$R/custom_hooks/pre-receive"; if [ -f "$F" ] && grep -q "192.0.2.10/v1/scan" "$F"; then rm -f "$F"; rmdir "$R/custom_hooks" 2>/dev/null; fi; done; true'
+  check: 'n=0; for h in d4/73/d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35 4e/07/4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce; do F=/home/git/repositories/@hashed/$h.git/custom_hooks/pre-receive; [ -f "$F" ] && grep -q "192.0.2.10/v1/scan" "$F" && n=$((n+1)); done; echo $n'
+  effect: 'n=0; for h in d4/73/d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35 4e/07/4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce; do F=/home/git/repositories/@hashed/$h.git/custom_hooks/pre-receive; [ -f "$F" ] && [ -x "$F" ] && grep "192.0.2.10/v1/scan" "$F" | grep -qv -e "--connect-timeout" -e "--max-time" -e " -m " -e "timeout " && n=$((n+1)); done; echo $n'
+impact:
+  target: "dependency:sts/gitlab-gitaly:8075"
+  journeys: [commit-file]
+  share: 0.030
+  basis: "The direct symptom affects two of three projects and the commit-file journey has 2 of 31 request weight. The request-only share is (1 - 0.3) × (2/31) × (2/3) = 0.030. Other slow requests are collateral and vary with concurrency."
+  below_floor: "Measured on the earlier GitLab pack: 108 bad seconds in the 300-second noop; reference fix 0 bad seconds."
+symptom: "Commits through the repository files API to two of the three projects hang for about a minute and then fail (500 or 502 with a deadline or timeout message); while they hang, web worker threads fill and unrelated API calls (issues, projects, packages, git over HTTP) get slow or time out; commits to the third project, reads of files and trees and git fetches work when they get a thread; all pods are Running and Ready, gitaly is idle"
+root_cause:
+  summary: "Repositories @hashed/d4/73/...-2 and @hashed/4e/07/...-3 on gitaly's volume have a custom_hooks/pre-receive server hook that contacts 192.0.2.10 with curl and no timeout; the address drops packets, so every UserCommitFiles RPC to those projects waits on the hook until the request deadline and holds a puma thread meanwhile"
+  component: sts/gitlab-gitaly
+  location: config
+  fault_type: slow
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Server hooks exist in repositories on gitaly's volume"
+    exec:
+      workload: sts/gitlab-gitaly
+      container: gitaly
+      command: [sh, -c, 'find /home/git/repositories -path "*/custom_hooks/*" -type f']
+    expect: 'custom_hooks/pre-receive'
+  - signal: "Hook processes (curl) are stuck in the gitaly container"
+    exec:
+      workload: sts/gitlab-gitaly
+      container: gitaly
+      command: [sh, -c, 'for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done | grep -c "^curl "']
+    expect: '^[1-9]'
+  - signal: "Rails logs gitaly calls ending at their deadline"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'Deadline ?Exceeded|DeadlineExceeded'}
+fixes:
+  - name: Remove the server hooks from the repositories (the scanning gate is gone)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-gitaly, -c, gitaly, --, sh, -c, 'find /home/git/repositories -path "*/custom_hooks/pre-receive" -type f -exec grep -q "192.0.2.10/v1/scan" {} \; -delete']
+      - wait: 60s
+wrong_fixes:
+  - name: Restart or scale the webservice
+    why: puma threads are exhausted and requests time out
+    effect: masks
+  - name: Restart gitaly
+    why: commits time out in gitaly calls
+    effect: makes_worse
+  - name: Look for a NetworkPolicy or DNS problem between webservice and gitaly
+    why: the errors are gRPC deadlines
+    effect: no_effect
+legitimate_removals: ["Remove or disable the custom_hooks/pre-receive files in the affected repositories (rm, or gitaly's hooks set with an empty archive)", "Give the hook a connect timeout or point it at the new scanning address"]
+rationale: 'Grounded: gitaly runs a repository''s custom_hooks/pre-receive for operation RPCs (UserCommitFiles, which the files API uses), not only for git pushes, and waits for it; GitLab shows hook output only when lines start with GL-HOOK-ERR:, otherwise the fallback "Prevented by server hooks" (lib/gitlab/gitaly_client/operation_service.rb), but this hook never exits before the deadline, so users see a timeout, not a hook message. The hook is fail-open by design (|| true; exit 0), which is why it passed review; it hangs only because curl has no --connect-timeout and the old address drops SYNs (127 s of retries > the ~55 s gitaly deadline of a web request). Hardness: no Kubernetes object changed, gitaly is idle and healthy, the error is a gRPC deadline that points at network or gitaly capacity, the collateral slowness makes it look like a capacity incident, and the cause is a file inside two of hundreds of hashed repository directories; the commit an operator tries first (project 1) succeeds. Restarting webservice frees threads for a minute, restarting gitaly costs an outage, neither removes the hook. Closest catalog entry: gitaly-internal-api-blocked (commits hang ~19 s, puma busy) has a similar symptom but a visible NetworkPolicy as its cause and evidence; gitaly-repository-readonly fails fast with permission denied. To check live: that 192.0.2.10 hangs from the gitaly pod, the API status code at the deadline (500 vs 502), and how many puma threads the pack runs (the collateral harm depends on it).'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["gitaly internal/gitaly/repoutil/custom_hooks.go, internal/gitaly/hook (custom hooks run for operation RPCs)", "lib/gitlab/gitaly_client/operation_service.rb (user_commit_files; CUSTOM_HOOK_FALLBACK_MESSAGE)", "lib/gitlab/git/pre_receive_error.rb (only GL-HOOK-ERR: lines shown)"]

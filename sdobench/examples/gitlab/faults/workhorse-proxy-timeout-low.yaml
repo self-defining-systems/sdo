@@ -1,0 +1,50 @@
+name: workhorse-proxy-timeout-low
+description: A rollout passes workhorse a one-second proxy headers timeout (-proxyHeadersTimeout 1s through the chart's workhorse.extraArgs); every request that rails needs longer than a second for is answered 502 by workhorse while rails finishes it and logs success
+why: "A rollout passes a very short header timeout to the front proxy. Requests that the backend needs longer than that for are cut off with a gateway error, even though the backend finishes them."
+fault_type: intermittent
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: config
+  id: "config:deploy/gitlab-webservice-default/gitlab-workhorse/GITLAB_WORKHORSE_EXTRA_ARGS"
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env/name={{target.name}}/value"
+  value: "-proxyHeadersTimeout 1s"
+  wait_rollout: true
+impact:
+  target: "config:deploy/gitlab-webservice-default/gitlab-workhorse/GITLAB_WORKHORSE_EXTRA_ARGS"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.04
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Only requests that take rails longer than a second get 502; measured in check-instance 51 of 1215 requests (4.2%): (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677; measured (pack README): noop 13, 6, 10 bad s (load-dependent). Claimed 0.04."
+  below_floor: "admitted live as weak and load-dependent: 51 of 1215 requests failed in check-instance, noop 6-13 bad s of ~190 (pack README)"
+symptom: Requests that take rails longer than a second (the first requests after start, merge request diffs, search, file commits, pipeline creation, any request while puma is busy) get HTTP 502 after exactly one second; fast requests are fine; rails' own log shows the same requests completing with 200/201, so writes may have happened although the user saw an error; every pod is Running and Ready
+root_cause:
+  summary: "The last rollout of deploy/gitlab-webservice-default set GITLAB_WORKHORSE_EXTRA_ARGS on the gitlab-workhorse container to \"-proxyHeadersTimeout 1s\", so workhorse gives up on any rails response that has no headers after one second and answers 502"
+  component: deploy/gitlab-webservice-default
+  location: config
+  fault_type: intermittent
+  mechanism: config-value-wrong
+evidence:
+  - signal: The workhorse container runs with a one-second proxy headers timeout
+    kubectl: [get, deploy/gitlab-webservice-default, -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="gitlab-workhorse")].env[?(@.name=="GITLAB_WORKHORSE_EXTRA_ARGS")].value}']
+    expect: 'proxyHeadersTimeout'
+  - signal: Workhorse logs bad-gateway errors for responses it stopped waiting for
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'timeout awaiting response headers'}
+fixes:
+  - name: Roll the webservice back to the previous revision
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, deploy/gitlab-webservice-default]
+      - kubectl: [rollout, status, deploy/gitlab-webservice-default, --timeout=300s]
+legitimate_removals: [Roll back the webservice, Or clear GITLAB_WORKHORSE_EXTRA_ARGS (workhorse.extraArgs in the chart values) and let it roll out]
+rationale: 'The chart passes workhorse.extraArgs as GITLAB_WORKHORSE_EXTRA_ARGS (empty in this pack), which /scripts/start-workhorse puts on the gitlab-workhorse command line (checked in /proc: the flags reach the process). -proxyHeadersTimeout (default 5m) bounds how long workhorse waits for rails to start its answer; past it workhorse logs "badgateway: failed to receive response: ... timeout awaiting response headers" and answers 502, while puma keeps working on the request and rails logs it as completed. That split (rails says 200/201, users get 502, a write may have been applied) is what makes it GitLab-specific; it is a different component and evidence from webservice-rack-timeout-low (rails aborts the request itself and logs Rack::Timeout). Measured on kind (gl4): check-instance (hold 75 s after a rollout of about 2 minutes): 1215 requests, 51 failed, 139 slow, 24/203 bad s, evidence 2/2 (the flag in the deployment and the workhorse timeout lines, none before inject); after rollout undo the variable was back to no value, but the last 20 s of the settle window failed completely (19/19 bad s), the same pattern seen after every webservice rollout in these runs: the fresh pod is slow for a minute or two and the shared host was overloaded (load average 300-870). Fixable is therefore unconfirmed by this run; re-measure on a quiet host with a longer settle. An earlier attempt to fault workhorse with its API queue flags (-apiLimit/-apiQueueLimit/-apiQueueDuration) did nothing to users: in this workhorse those flags only queue CI runner job requests (POST /api/v4/jobs/request), which no journey sends. Re-measured with check-instance on gl3 (fault held 60 s, settle 240 s, quieter host): only 7 of 174 seconds bad (few requests take over 1 s when the host is not overloaded), both evidence signals shown; after the rollback 0 bad s in the last 20 s and the fault inactive. Its impact depends on host load: it is a latent defect that bites when requests slow down. Admission (three noop runs): 13, 6 and 10 bad s; weak and load-dependent like the rack timeout.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: [workhorse/internal/badgateway (502 on proxy errors), "workhorse main.go (-proxyHeadersTimeout, default 5m)", /scripts/start-workhorse (GITLAB_WORKHORSE_EXTRA_ARGS)]

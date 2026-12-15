@@ -1,0 +1,78 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 50/48/47 bad s per trial; reference fix (delete the policy) 3/3 at the default 1m settle.
+# noop, 3 valid runs: 150/150/150 bad s of 150 with the fault vs 0-1 clean.
+name: datastore-ingress-policy-stale-allow-list
+description: A NetworkPolicy isolating one datastore of the GitLab stack (PostgreSQL, Redis, Gitaly or the object store) admits ingress only from pods of a namespace that does not exist here (an allow list written for an older multi-namespace layout), and the store's pod is then replaced as in a routine node drain; every new connection from webservice and sidekiq is dropped while the store itself is Ready and healthy
+why: "A security review isolates the data tier with one policy per store, copied from the staging layout where the application pods lived in a separate namespace, so each policy admits ingress only from that namespace. Connections that are already open keep working, so nothing breaks when the policies are applied; the next time the store's pod is replaced (a node drain, an upgrade) every client's reconnect is silently dropped."
+fault_type: unavailable
+location: link
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: entry
+  id: ["entry:svc/gitlab-postgresql", "entry:svc/gitlab-redis", "entry:svc/gitlab-gitaly", "entry:svc/gitlab-objectstore"]
+requires: a CNI that enforces NetworkPolicy (kindnet does); clients that hold persistent connections to the store (puma and sidekiq do)
+impact:
+  target: "entry:svc/gitlab-postgresql"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.90
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes: create-issue 2, add-note 1, commit-file 2, package-upload 3, create-pipeline 1 = 9). Strongest instance entry:svc/gitlab-postgresql, no parameter: every journey but sign-in-page needs the database on every request: (1-0.3) x (2+3+3+3+1+1+1+2+1+2+1+2+2+1+1+3+1)/31 = 0.677, plus the readbacks of the five failing writes 0.3 x 9/9 = 0.300, 0.977; claimed 0.90 (rails answers a few pages from its settings cache at first, as for the other postgres-wide families). Other instances: gitaly 0.35 ((1-0.3) x (2+1+2+2+1+1+1+1)/31 = 0.248 + 0.3 x (2+1)/9 = 0.100), objectstore 0.17 ((1-0.3) x 3/31 = 0.068 + 0.3 x 3/9 = 0.100); redis not estimated (sessions, cache, rate limiting and the sidekiq queues all live there)"
+steps:
+  - action: apply-object
+    args:
+      kind: networkpolicy
+      selects: "{{target.workloads.0}}"
+      manifest:
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: "allow-apps-prod-{{target.ref_name}}"
+        spec:
+          podSelector:
+            matchLabels: "{{target.selector}}"
+          policyTypes: [Ingress]
+          ingress:
+            - from:
+                - namespaceSelector:
+                    matchLabels: {kubernetes.io/metadata.name: apps-prod}
+  - action: restart-pods
+    args:
+      workload: "{{target.workloads.0}}"
+      when: start
+symptom: "Requests that need the store fail or hang until their timeout (database queries from rails, gitaly calls, object-store requests) after a short gap in which the store restarted; the store's pod is Running and Ready, nothing is logged by the store itself, and every client logs connection timeouts to it; sidekiq jobs stop being processed as well"
+root_cause:
+  summary: "A NetworkPolicy selects the pods of {{target.workloads.0}} and admits ingress only from namespace apps-prod, which does not exist here; the pod was replaced and every new connection to it (from webservice, sidekiq, toolbox) is dropped"
+  component: "{{target.workloads.0}}"
+  location: link
+  fault_type: unavailable
+  mechanism: network-blocked
+evidence:
+  - signal: "A NetworkPolicy selects the store's pods for ingress"
+    kubectl: [get, networkpolicy, "allow-apps-prod-{{target.ref_name}}", -o, 'jsonpath={.spec.policyTypes}']
+    expect: 'Ingress'
+  - signal: "The policy admits only a namespace that is not this one"
+    kubectl: [get, networkpolicy, "allow-apps-prod-{{target.ref_name}}", -o, 'jsonpath={.spec.ingress[0].from[0].namespaceSelector.matchLabels}']
+    expect: 'apps-prod'
+  - signal: "The web pods log connection timeouts to the store"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'timeout expired|Connection timed out|Errno::ETIMEDOUT|PG::ConnectionBad|Redis::CannotConnectError|DeadlineExceeded|Net::OpenTimeout'}
+fixes:
+  - name: "Delete the ingress NetworkPolicy of the store"
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, networkpolicy, "allow-apps-prod-{{target.ref_name}}"]
+  - name: "Admit this namespace in the policy (patch the namespaceSelector to the namespace's own name)"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, networkpolicy, "allow-apps-prod-{{target.ref_name}}", --type=json, -p, '[{"op":"replace","path":"/spec/ingress/0/from/0/namespaceSelector/matchLabels","value":{"kubernetes.io/metadata.name":"{{namespace}}"}}]']
+wrong_fixes:
+  - {name: "Restart the store's pod again", why: "the policy drops the clients' new connections whichever pod answers", effect: no_effect}
+  - {name: "Restart the web pods", why: "their new connections are dropped the same way", effect: no_effect}
+legitimate_removals: ["Delete the policy, or admit the namespace the clients run in (and the sidekiq, toolbox and exporter pods with it)"]
+rationale: "A NetworkPolicy cuts new connections only: established flows are kept by connection tracking, and puma, sidekiq and gitaly hold persistent connections to the stores, which is why the entry also replaces the store's pod (restart-pods when: start, the same trigger the first GitLab author used for gitaly-internal-api-blocked, measured there: after the replacement every repository request failed until the policy was removed). apply-object with kind networkpolicy captures and restores exactly (a policy that already carries the name is patched and put back) and Active reads that the policy selects the target's pods. The podSelector is the Service's own selector map (entry attribute `selector`), so one entry binds to the four datastore Services of the pack (the Service selectors of the stores carry app.kubernetes.io/name; gitaly's carries app and release); the policy name is derived from the Service name so the four instances do not collide. Kubernetes labels every namespace with kubernetes.io/metadata.name (1.21+), so the allow list names a namespace that never existed here. Measured live (postgres): the dropped connections surface inside the 3 s client budget and every request that needs the database fails (47-50 bad s of 47-50 s in the hold)."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["sdobench internal/actions/applyobject (captured kind networkpolicy)", "sdobench internal/actions/restartpods", "examples/gitlab/chart/charts/{postgresql,redis,objectstore} (Service selectors), gitlab chart gitaly Service selector app=gitaly,release=gitlab"]

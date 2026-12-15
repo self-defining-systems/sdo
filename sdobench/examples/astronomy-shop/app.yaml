@@ -1,0 +1,17 @@
+name: astronomy-shop
+up: ./up.sh
+down: ./down.sh
+images: ./images.sh
+entry:
+  service: frontend-proxy   # up.sh must make it type NodePort, with the nodePort left for Kubernetes to pick
+  port: 8080
+journeys: journeys.yaml
+seed: ./seed.sh   # makes sure the shop serves after a re-deploy (the catalog and the seed carts need no rebuild)
+# Speed (docs/app-packs.md, "Speed fields"): golden copies of the two stores, restored after a run that touched
+# data instead of redeploying. The services that cache what they read (product-catalog's connection pool, the cart's
+# valkey connection) restart with the restore.
+defaults:
+  lane-pods: 22
+stores:
+  - {name: catalog, driver: postgres, pod: deploy/postgresql, database: otel, user: root, dir: /var/lib/postgresql/data, checksum: [catalog.products], gate_tables: [catalog.products, reviews.productreviews], restart: [deploy/product-catalog]}
+  - {name: cart, driver: redis, pod: deploy/valkey-cart, dir: /data, restart: [deploy/cart]}

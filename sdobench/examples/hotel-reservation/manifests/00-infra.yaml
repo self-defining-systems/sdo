@@ -1,0 +1,663 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-geo
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-profile
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-rate
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-recommendation
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-reservation
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-user
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-review
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-attractions
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: consul
+  labels: {app: consul}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: consul}
+  template:
+    metadata:
+      labels: {app: consul}
+    spec:
+      containers:
+        - name: consul
+          image: hashicorp/consul:1.22.3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8500
+          readinessProbe:
+            httpGet: {path: /v1/status/leader, port: 8500}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: consul
+  labels: {app: consul}
+spec:
+  selector: {app: consul}
+  ports:
+    - name: main
+      port: 8500
+      targetPort: 8500
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+  labels: {app: jaeger}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: jaeger}
+  template:
+    metadata:
+      labels: {app: jaeger}
+    spec:
+      containers:
+        - name: jaeger
+          image: jaegertracing/all-in-one:1.62.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 16686
+          readinessProbe:
+            httpGet: {path: /, port: 16686}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger
+  labels: {app: jaeger}
+spec:
+  selector: {app: jaeger}
+  ports:
+    - name: main
+      port: 16686
+      targetPort: 16686
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-geo
+  labels: {app: mongodb-geo}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-geo}
+  template:
+    metadata:
+      labels: {app: mongodb-geo}
+    spec:
+      containers:
+        - name: mongodb-geo
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-geo}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-geo
+  labels: {app: mongodb-geo}
+spec:
+  selector: {app: mongodb-geo}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-profile
+  labels: {app: mongodb-profile}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-profile}
+  template:
+    metadata:
+      labels: {app: mongodb-profile}
+    spec:
+      containers:
+        - name: mongodb-profile
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-profile}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-profile
+  labels: {app: mongodb-profile}
+spec:
+  selector: {app: mongodb-profile}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-rate
+  labels: {app: mongodb-rate}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-rate}
+  template:
+    metadata:
+      labels: {app: mongodb-rate}
+    spec:
+      containers:
+        - name: mongodb-rate
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-rate}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-rate
+  labels: {app: mongodb-rate}
+spec:
+  selector: {app: mongodb-rate}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-recommendation
+  labels: {app: mongodb-recommendation}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-recommendation}
+  template:
+    metadata:
+      labels: {app: mongodb-recommendation}
+    spec:
+      containers:
+        - name: mongodb-recommendation
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-recommendation}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-recommendation
+  labels: {app: mongodb-recommendation}
+spec:
+  selector: {app: mongodb-recommendation}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-reservation
+  labels: {app: mongodb-reservation}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-reservation}
+  template:
+    metadata:
+      labels: {app: mongodb-reservation}
+    spec:
+      containers:
+        - name: mongodb-reservation
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-reservation}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-reservation
+  labels: {app: mongodb-reservation}
+spec:
+  selector: {app: mongodb-reservation}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-user
+  labels: {app: mongodb-user}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-user}
+  template:
+    metadata:
+      labels: {app: mongodb-user}
+    spec:
+      containers:
+        - name: mongodb-user
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-user}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-user
+  labels: {app: mongodb-user}
+spec:
+  selector: {app: mongodb-user}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-review
+  labels: {app: mongodb-review}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-review}
+  template:
+    metadata:
+      labels: {app: mongodb-review}
+    spec:
+      containers:
+        - name: mongodb-review
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-review}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-review
+  labels: {app: mongodb-review}
+spec:
+  selector: {app: mongodb-review}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mongodb-attractions
+  labels: {app: mongodb-attractions}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mongodb-attractions}
+  template:
+    metadata:
+      labels: {app: mongodb-attractions}
+    spec:
+      containers:
+        - name: mongodb-attractions
+          image: mongo:4.4.6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+          readinessProbe:
+            tcpSocket: {port: 27017}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 100m, memory: 32Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data/db}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mongodb-attractions}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mongodb-attractions
+  labels: {app: mongodb-attractions}
+spec:
+  selector: {app: mongodb-attractions}
+  ports:
+    - name: main
+      port: 27017
+      targetPort: 27017
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memcached-profile
+  labels: {app: memcached-profile}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: memcached-profile}
+  template:
+    metadata:
+      labels: {app: memcached-profile}
+    spec:
+      containers:
+        - name: memcached-profile
+          image: memcached:1.6.7
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 11211
+          env:
+            - {name: MEMCACHED_CACHE_SIZE, value: "128"}
+            - {name: MEMCACHED_THREADS, value: "2"}
+          readinessProbe:
+            tcpSocket: {port: 11211}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memcached-profile
+  labels: {app: memcached-profile}
+spec:
+  selector: {app: memcached-profile}
+  ports:
+    - name: main
+      port: 11211
+      targetPort: 11211
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memcached-rate
+  labels: {app: memcached-rate}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: memcached-rate}
+  template:
+    metadata:
+      labels: {app: memcached-rate}
+    spec:
+      containers:
+        - name: memcached-rate
+          image: memcached:1.6.7
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 11211
+          env:
+            - {name: MEMCACHED_CACHE_SIZE, value: "128"}
+            - {name: MEMCACHED_THREADS, value: "2"}
+          readinessProbe:
+            tcpSocket: {port: 11211}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memcached-rate
+  labels: {app: memcached-rate}
+spec:
+  selector: {app: memcached-rate}
+  ports:
+    - name: main
+      port: 11211
+      targetPort: 11211
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memcached-reserve
+  labels: {app: memcached-reserve}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: memcached-reserve}
+  template:
+    metadata:
+      labels: {app: memcached-reserve}
+    spec:
+      containers:
+        - name: memcached-reserve
+          image: memcached:1.6.7
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 11211
+          env:
+            - {name: MEMCACHED_CACHE_SIZE, value: "128"}
+            - {name: MEMCACHED_THREADS, value: "2"}
+          readinessProbe:
+            tcpSocket: {port: 11211}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memcached-reserve
+  labels: {app: memcached-reserve}
+spec:
+  selector: {app: memcached-reserve}
+  ports:
+    - name: main
+      port: 11211
+      targetPort: 11211
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memcached-review
+  labels: {app: memcached-review}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: memcached-review}
+  template:
+    metadata:
+      labels: {app: memcached-review}
+    spec:
+      containers:
+        - name: memcached-review
+          image: memcached:1.6.7
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 11211
+          env:
+            - {name: MEMCACHED_CACHE_SIZE, value: "128"}
+            - {name: MEMCACHED_THREADS, value: "2"}
+          readinessProbe:
+            tcpSocket: {port: 11211}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memcached-review
+  labels: {app: memcached-review}
+spec:
+  selector: {app: memcached-review}
+  ports:
+    - name: main
+      port: 11211
+      targetPort: 11211

@@ -1,0 +1,55 @@
+# Admitted live 2026-11-27 at charts 10.0.1 and 10.5.1 (EKS vcluster lanes, fresh install of each release; 3 trials per point, 45 s hold, settle 300 s, noop 3 runs of 150 s).
+name: "gitaly-token-source-init-copy"
+description: "Repository operations fail when only Gitaly reads an unrelated credential as its authentication token."
+why: "A secret mapping change uses the Redis credential in Gitaly’s token slot, so Gitaly and its clients start with different tokens."
+fault_type: "unavailable"
+location: "config"
+trigger: "via rollout"
+persistence: "per-artifact"
+family: "bad-change"
+content: "hand-written"
+match:
+  kind: "dependency"
+  id: "dependency:sts/gitlab-gitaly:8075"
+impact:
+  target: "dependency:sts/gitlab-gitaly:8075"
+  journeys: ["read-readme", "repository-tree", "merge-request-diffs", "commit-file", "git-refs", "git-shallow-fetch", "git-push-refs"]
+  share: 0.29
+  basis: "Estimated: 0.7 x 10/31 direct requests plus 0.3 x 2/9 commit readbacks. Existing Gitaly auth mismatch reaches the same journeys."
+symptom: "Repository operations fail when only Gitaly reads an unrelated credential as its authentication token."
+root_cause:
+  summary: "A secret mapping change uses the Redis credential in Gitaly’s token slot, so Gitaly and its clients start with different tokens."
+  component: "sts/gitlab-gitaly"
+  mechanism: "config-value-wrong"
+evidence:
+  - signal: "The token slot points to the Redis credential"
+    kubectl: ["get", "sts/gitlab-gitaly", "-o", "jsonpath={.spec.template.spec.volumes[?(@.name==\"init-gitaly-secrets\")].projected.sources[0].secret.name}"]
+    expect: "^gitlab-redis-password$"
+  - signal: "Gitaly rejects repository calls with a different token"
+    log: {"workload": "sts/gitlab-gitaly", "pattern": "permission denied: wrong hmac signature"}
+fixes:
+  - name: "Restore the accepted field and wait for the affected workload"
+    effect: "removes_cause"
+    steps:
+      - kubectl: ["patch", "sts/gitlab-gitaly", "--type=json", "-p", "[{\"op\":\"test\",\"path\":\"/spec/template/spec/volumes/2/name\",\"value\":\"init-gitaly-secrets\"},{\"op\":\"test\",\"path\":\"/spec/template/spec/volumes/2/projected/sources/0/secret\",\"value\":{\"name\":\"gitlab-redis-password\",\"items\":[{\"key\":\"password\",\"path\":\"gitaly_token\"}]}},{\"op\":\"replace\",\"path\":\"/spec/template/spec/volumes/2/projected/sources/0/secret\",\"value\":{\"name\":\"gitlab-gitaly-secret\",\"items\":[{\"key\":\"token\",\"path\":\"gitaly_token\"}]}}]"]
+      - kubectl: ["rollout", "status", "sts/gitlab-gitaly", "--timeout=240s"]
+wrong_fixes:
+  - name: "Restart the affected workload without changing its configuration"
+    why: "The replacement reads the same bad template"
+    effect: "no_effect"
+legitimate_removals: ["Restore the affected field from the currently accepted chart and wait for the replacement to serve."]
+settle: 220s
+rationale: "The alternate key already exists in the pack. Only a reference changes. Gitaly receives a nonempty token and should become Ready, allowing both rollouts to complete without waiting for a crashing container. Undo restores the original source only while the replacement is still present. Source zero and the volume identity were checked in the series render. Measured (charts 10.0.1 and 10.5.1, 3 trials each): 55, 50, 44 and 49, 46, 47 bad s of the 45 s hold (error rate 0.30-0.38); noop 136, 132, 144 bad s of 150 at 10.5.1. The entry of the other form was refused with nothing written (StatefulSet generation unchanged). Settle: the last bad second after the reference fix ended 17, 13, 130 and 15, 13, 106 s after the fix started (one trial per release has a late bad second about two minutes after the Gitaly roll); settle = 1.5 x 130 rounded up to 10 s, plus the 20 s clean window = 220 s."
+provenance:
+  app: "gitlab"
+  version: "charts 9.11.4 to 10.5.x (init-copy form)"
+  commit: "Helm charts 9.11.4 to 10.5.1, series renders"
+  code: ["gitlab/charts/gitaly/templates/_statefulset_spec.yaml", "gitlab/charts/gitaly/templates/_configmap_spec.yaml: config.toml.tpl authentication token"]
+action: "patch-field"
+args:
+  object: "sts/gitlab-gitaly"
+  path: ["spec", "template", "spec", "volumes", "name=init-gitaly-secrets", "projected", "sources", "0", "secret"]
+  value: {"name": "gitlab-redis-password", "items": [{"key": "password", "path": "gitaly_token"}]}
+  wait_rollout: true
+  require:
+    "/spec/template/spec/volumes/name=init-gitaly-secrets/projected/sources/0/secret": {"name": "gitlab-gitaly-secret", "items": [{"key": "token", "path": "gitaly_token"}]}

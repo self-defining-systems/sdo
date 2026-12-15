@@ -1,0 +1,54 @@
+# Admitted live 2026-11-19 on sdobench 6fb330c8 (bench-vm kind lane, 3 trials, 45 s hold), noop runs against a clean baseline. The first revision (spaces to underscores) changed nothing on the live copy (0 of 3 trials injected) and was replaced by the prefix form below.
+# strongest (no parameter): 45/46/46 bad s per trial; reference fix 3/3, undo 3/3.
+# noop, 3 valid runs: 149/183/178 bad s of ~180-200 with the fault vs 1/1/1 clean; the users get wrong answers (empty results, 215-245 wrong per run), not errors (0-16% of the requests fail).
+name: station-names-renormalised
+description: A reference-data import prefixes every station name in the shared station table with a country code (cn_shanghai instead of shanghai); lookups by the name a user types stop finding the stations, and searches, plans and reservations that name them return nothing
+why: "A nightly import from the ticket-office system normalises station names to a namespaced form (a country-code prefix, so stations of different countries cannot clash) before loading them. The other tables refer to stations by id, so no foreign key breaks, but the services look stations up by the plain name a customer types, which the import changed."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: mysql, workload: "*", client_workloads: "*"}
+impact:
+  target: "dependency:sts/tsdb-mysql:3306"
+  journeys: [search_outbound, search_inbound, cheapest_plan, preserve_ticket]
+  share: 0.38
+  basis: "journey weights of 26 (readback_share 0.25): the searches (6 + 4), cheapest_plan (1) and preserve_ticket (3) send the station names 'Shang Hai', 'Su Zhou' and 'Nan Jing'; at 100% every station is rewritten, the basic service finds no id for either end and the trip is dropped or the call answers status 0: 14 -> 0.75 x 14/26 = 0.40. The stations journey lists names but only checks that the id 'shanghai' appears, so it keeps passing; my_orders, the order insert and its readbacks do not look stations up by name Measured live: the users mostly get wrong answers, not errors: failed plus wrong requests were 38%, 50% and 41% of the three noop windows (0-16% failed, 215-245 wrong); the share is the lowest."
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mysql
+  database: "{{target.app_database}}"
+  statement: "UPDATE station SET name = CONCAT('cn_', name) WHERE LEFT(name, 3) <> 'cn_'"
+  undo: "UPDATE station SET name = SUBSTRING(name, 4) WHERE LEFT(name, 3) = 'cn_'"
+  check: "SELECT COUNT(*) FROM station WHERE LEFT(name, 3) = 'cn_'"
+symptom: Searches and travel plans for a pair of stations return no trips or an error status although trips exist; reservations for the same pair fail with a station-not-found message; the station list shows names with a cn_ prefix; routes lists, order lists and order inserts are fine
+root_cause:
+  summary: "every row of the station table in {{target.workload}} has a cn_ prefix in its name, so lookups by the customer's station name find nothing"
+  component: "{{target.workload}}"
+  mechanism: data-corrupt
+evidence:
+  - signal: "The station table holds names with a country prefix"
+    store: {workload: "{{target.workload}}", protocol: mysql, database: "{{target.app_database}}", query: "SELECT COUNT(*) FROM station WHERE LEFT(name, 3) = 'cn_'"}
+    expect: '^[1-9]'
+  - signal: "The basic service logs failed station lookups"
+    log: {workload: deploy/ts-basic-service, pattern: 'Query for stationId error|Station not exist|not exist'}
+fixes:
+  - name: "Remove the cn_ prefix from the station names"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, sh, -c, 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -D {{target.app_database}} -e "UPDATE station SET name = SUBSTRING(name, 4) WHERE LEFT(name, 3) = ''cn_''"']
+wrong_fixes:
+  - {name: "Restart the station service", why: "it is the component the lookups fail in", effect: no_effect}
+  - {name: "Restart the basic and travel services", why: "they report the failing lookups", effect: no_effect}
+legitimate_removals: ["Strip the cn_ prefix from the station names"]
+rationale: 'ts-basic-service queryForStationId calls GET /api/v1/stationservice/stations/id/{name} and the station service answers by StationRepository.findByName (class strings in the pinned images: "queryForStationId", "/api/v1/stationservice/stations/id/", "Station not exist", "findByName"); ts-preserve-service calls the station service too. Checked live on the lane: the station table holds lower-case slugs without spaces (shanghai, suzhou, nanjing, shanghaihongqiao; 13 rows, ids are random UUIDs), GET stations/id/shanghai answers the id (the match is case-insensitive), shang_hai and Shang Hai answer status 0 "Not exists". The first revision of this family (spaces to underscores) changed nothing on the live copy (no stored name has a space) and was rejected on that evidence (0 of 3 trials injected); the prefix cannot be a no-op because it changes every row. A changed name means no id, and TravelServiceImpl.getTickets drops the trip when the basic service answers status 0. The whole table is rewritten, not a share of it: the stations are keyed by random UUIDs on every deploy, so a hash-selected share would hit different stations on each lane and could miss the three the journeys name. The undo strips the prefix from the same rows and is exact because no seed name starts with cn_.'
+provenance:
+  app: train-ticket
+  version: codewisdom/ts-station-service 1.0.1, ts-basic-service 1.0.0 (FudanSELab/train-ticket 313886e)
+  commit: 313886e99befb94be6cd45f085c98e0019f59829
+  code: [ts-station-service fdse/microservice/entity/Station.class, StationServiceImpl.class (findByName), ts-basic-service BasicServiceImpl.queryForStationId, ts-travel-service TravelServiceImpl.getTickets, ts-preserve-service PreserveServiceImpl]

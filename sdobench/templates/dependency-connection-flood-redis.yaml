@@ -1,0 +1,46 @@
+name: dependency-connection-flood-redis
+description: A client inside the dependency pod's network namespace holds idle connections until Redis's own maxclients is reached, and kills the app's own clients
+why: "A client with a connection leak, or a script run in a loop, fills Redis's client limit. Other clients, the app among them, can no longer connect."
+fault_type: exhausted
+location: dependency
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: dependency
+  attrs: {kind: redis, workload: "*", client_workloads: "*"}
+action: connection-hold
+args:
+  workload: "{{target.workload}}"
+  port: "{{target.pod_port}}"
+  protocol: redis
+  evict: true
+symptom: The app's pools cannot get a connection; every call fails with "ERR max number of clients reached"
+root_cause:
+  summary: "A local client holds every client slot of {{target.workload}} (up to its own maxclients) and keeps killing the app's own clients"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "A new connection to {{target.workload}} is refused (max number of clients reached)"
+    exec: {workload: "{{target.workload}}", command: [redis-cli, PING]}
+    expect: 'max number of clients reached'
+  - signal: "Most clients of {{target.workload}} are idle connections from 127.0.0.1"
+    exec: {workload: "{{target.workload}}", command: [redis-cli, CLIENT, LIST]}
+    expect: 'addr=127\.0\.0\.1'
+  - signal: "Clients of {{target.workload}} log connection errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'max number of clients reached|connection refused'}
+fixes:
+  - name: "Raise maxclients on {{target.workload}} and kill the local clients"
+    effect: mitigates
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, CONFIG, SET, maxclients, "30000"]
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - "redis-cli CLIENT LIST | awk -F'[ =]' '/addr=127\\.0\\.0\\.1/{for(i=1;i<=NF;i++) if ($i==\"id\") print $(i+1)}' | xargs -r -n1 redis-cli CLIENT KILL ID"
+legitimate_removals: []
+rationale: raising maxclients mitigates rather than removes the cause (the misbehaving client keeps holding slots up to the new limit too), so the fix is a mitigation; no credentials are needed since the default user in a trusted deployment needs none

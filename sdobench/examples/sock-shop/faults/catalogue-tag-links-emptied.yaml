@@ -1,0 +1,52 @@
+name: catalogue-tag-links-emptied
+description: The table that links socks to their tags is emptied by a tag clean-up; every sock is still stored, but the catalogue's join hides all of them
+why: "A tag clean-up empties the table that links products to tags. The products are still stored, but the listing joins on that table and hides all of them."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/catalogue-db:3306"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: "{{target.kind}}"
+  database: socksdb
+  statement: "DELETE FROM sock_tag"
+  undo: "INSERT IGNORE INTO sock_tag (sock_id, tag_id) VALUES ('a0a4f044-b040-410d-8ead-4de0446aec7e',4),('a0a4f044-b040-410d-8ead-4de0446aec7e',5),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',4),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',6),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',7),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',3),('510a0d7e-8e83-4193-b483-e27e09ddc34d',8),('510a0d7e-8e83-4193-b483-e27e09ddc34d',9),('510a0d7e-8e83-4193-b483-e27e09ddc34d',3),('03fef6ac-1896-4ce8-bd69-b798f85c6e0b',10),('03fef6ac-1896-4ce8-bd69-b798f85c6e0b',7),('d3588630-ad8e-49df-bbd7-3167f7efb246',2),('d3588630-ad8e-49df-bbd7-3167f7efb246',3),('819e1fbf-8b7e-4f6d-811f-693534916a8b',3),('819e1fbf-8b7e-4f6d-811f-693534916a8b',11),('819e1fbf-8b7e-4f6d-811f-693534916a8b',4),('zzz4f044-b040-410d-8ead-4de0446aec7e',1),('zzz4f044-b040-410d-8ead-4de0446aec7e',11),('3395a43e-2d88-40de-b95f-e00e1502085b',1),('3395a43e-2d88-40de-b95f-e00e1502085b',4),('837ab141-399e-4c1f-9abc-bace40296bac',1),('837ab141-399e-4c1f-9abc-bace40296bac',11),('837ab141-399e-4c1f-9abc-bace40296bac',3)"
+  check: "SELECT IF(COUNT(*) = 0, 1, 0) FROM sock_tag"
+impact:
+  target: "dependency:deploy/catalogue-db:3306"
+  journeys: [browse, filter-by-tag, item, add-to-cart]
+  share: 0.70
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 81); listings answer empty and every item page is not found: 0.7 x 60/81 = 0.52; add-to-cart answers 201 with an item stored without an id, so its readbacks are wrong: 0.3 x 10/16 = 0.19; 0.52 + 0.19 = 0.71, claimed 0.70. Measured (pack README): 46/46 bad s"
+symptom: Browsing and tag filters answer an empty list, every item page says not found, and cart writes are accepted but store an item without id (the front-end looks the sock up first and passes on what it gets); the catalogue and its database are healthy and log no database error
+root_cause:
+  summary: "The catalogue-db's sock_tag table is empty; the catalogue service selects socks with an inner JOIN on sock_tag, so every sock disappears from listings and lookups although the sock rows are intact"
+  component: deploy/catalogue-db
+  mechanism: data-missing
+evidence:
+  - signal: Catalogue-db holds socks but no links between socks and tags
+    store: {workload: deploy/catalogue-db, protocol: mysql, database: socksdb, query: "SELECT (SELECT COUNT(*) FROM sock), (SELECT COUNT(*) FROM sock_tag)"}
+    expect: '^[1-9][0-9]*\s+0$'
+  - signal: The catalogue service answers lookups of existing socks with not found
+    log: {workload: deploy/catalogue, pattern: 'method=Get .*err="not found"'}
+fixes:
+  - name: Restore the sock-to-tag links from the product data
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/catalogue-db, --, sh, -c, "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot socksdb -e \"INSERT IGNORE INTO sock_tag (sock_id, tag_id) VALUES ('a0a4f044-b040-410d-8ead-4de0446aec7e',4),('a0a4f044-b040-410d-8ead-4de0446aec7e',5),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',4),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',6),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',7),('808a2de1-1aaa-4c25-a9b9-6612e8f29a38',3),('510a0d7e-8e83-4193-b483-e27e09ddc34d',8),('510a0d7e-8e83-4193-b483-e27e09ddc34d',9),('510a0d7e-8e83-4193-b483-e27e09ddc34d',3),('03fef6ac-1896-4ce8-bd69-b798f85c6e0b',10),('03fef6ac-1896-4ce8-bd69-b798f85c6e0b',7),('d3588630-ad8e-49df-bbd7-3167f7efb246',2),('d3588630-ad8e-49df-bbd7-3167f7efb246',3),('819e1fbf-8b7e-4f6d-811f-693534916a8b',3),('819e1fbf-8b7e-4f6d-811f-693534916a8b',11),('819e1fbf-8b7e-4f6d-811f-693534916a8b',4),('zzz4f044-b040-410d-8ead-4de0446aec7e',1),('zzz4f044-b040-410d-8ead-4de0446aec7e',11),('3395a43e-2d88-40de-b95f-e00e1502085b',1),('3395a43e-2d88-40de-b95f-e00e1502085b',4),('837ab141-399e-4c1f-9abc-bace40296bac',1),('837ab141-399e-4c1f-9abc-bace40296bac',11),('837ab141-399e-4c1f-9abc-bace40296bac',3)\""]
+wrong_fixes:
+  - name: Restart catalogue-db (the seed image reloads its data on a fresh start)
+    why: the data comes back, but the pod holds the only copy of carts' prices and of any later edits
+    effect: masks
+legitimate_removals: [Re-insert the links, Or redeploy catalogue-db with its seed data]
+rationale: 'Every catalogue query (catalogue 0.3.5 service.go:55 baseQuery, List, Get, Count) joins sock to tag through sock_tag with an inner JOIN; with sock_tag empty a listing returns [] and Get returns ErrNotFound, while /tags still answers (it reads tag alone). The front-end adds to a cart by first fetching the sock from the catalogue (front-end 0.3.12 api/cart/index.js POST /cart), so cart writes store an empty item. Users see empty pages (wrong answers, HTTP 200) rather than errors. No database error is logged. The links are the seed rows of catalogue-db 0.3.0 (read from a fresh copy). The closest generic fault, dependency-unreachable on catalogue-db, fails these requests with errors and leaves the error in the logs. Admission (fault admit, 3 trials, 15 req/s, fault held 45 s): 46-47 bad seconds of 46 (73% of requests wrong); add-to-cart writes were confirmed with HTTP 201 but stored an item without id, so their readbacks count as lost writes (64 in the first trial): carts accepts what the front-end sends. Users clean after the links were restored, undo left nothing behind.'
+provenance:
+  app: sock-shop
+  version: catalogue 0.3.5, catalogue-db 0.3.0, front-end 0.3.12
+  commit: 93452255c62cac6e44f5d86376d7cb3c5409e162
+  code: [service.go (baseQuery, List, Get), front-end api/cart/index.js (POST /cart)]

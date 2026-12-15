@@ -1,0 +1,45 @@
+name: request-too-large
+description: A rollout raises a container's resource requests (and limits) beyond what any node offers, so the replacement pods cannot be scheduled
+why: "A deploy raises resource requests, for example to fit a bigger environment, beyond what any node here offers. The new pods cannot be placed."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: "*", container: "*"}
+params:
+  - {name: memory_ti, unit: TiB, help: memory requested and limited per pod, default: 4, min: 1, max: 64, integer: true, strength: higher}
+action: patch-field
+args:
+  nudge: "{{target.workload}}"
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/resources"
+  value:
+    requests: {memory: "{{param.memory_ti}}Ti"}
+    limits: {memory: "{{param.memory_ti}}Ti"}
+symptom: The rollout never finishes; new pods stay Pending (Insufficient memory); old pods keep serving until they are lost
+root_cause:
+  summary: "Container {{target.container}} of {{target.workload}} now requests {{param.memory_ti}}Ti of memory, more than any node has"
+  component: "{{target.workload}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: unschedulable
+evidence:
+  - signal: "The new pods of {{target.workload}} cannot be scheduled (FailedScheduling: Insufficient memory)"
+    kubectl: [get, events, --field-selector, reason=FailedScheduling, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: "{{target.ref_name}}-.*Insufficient memory"
+  - signal: "The container requests {{param.memory_ti}}Ti"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].resources.requests.memory}']
+    expect: '^{{param.memory_ti}}Ti$'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, --field-selector=status.phase=Pending, --wait=false]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Restore the previous resource requests and limits (roll back)]
+rationale: quantities are written in whole Ti, the canonical form the API stores (a value such as 4096Gi is stored as 4Ti, which would look like a change by someone else to the undo); a request above every node's allocatable memory can never be scheduled; requests and limits are changed together because a request above the limit is rejected by the API; validated on a StatefulSet and a Recreate Deployment; the API stores 4096Gi as 4Ti, so the parameter is in whole TiB

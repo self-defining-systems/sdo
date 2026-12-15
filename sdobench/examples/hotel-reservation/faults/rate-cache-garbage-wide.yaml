@@ -1,0 +1,53 @@
+name: rate-cache-garbage-wide
+description: The cached rate plans of every hotel (1-80) in memcached-rate are not valid records; the rate service builds empty plans from them and crashes sorting the result, on every request that lists such a hotel, so it crash-loops while the cache keeps the bad value
+why: "A deploy changes how cached values are encoded, or a faulty writer fills the cache with unreadable entries. The service fails on every request that touches an affected entry, until the cache is cleared."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/memcached-rate:11211"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: memcached
+  statement: 'for h in $(seq 1 80); do mc "set $h 0 604800 7" notjson; done >/dev/null'
+  undo: 'for h in $(seq 1 80); do mc "delete $h"; done >/dev/null'
+  check: 'for h in $(seq 1 80); do mc "get $h"; done | grep -cx notjson || true'
+impact:
+  target: "dependency:deploy/memcached-rate:11211"
+  journeys: [search]
+  share: 0.23
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); every search lists a hotel with a bad cached rate: 0.7 x 30/90 = 0.23. Measured (noop runs): 154-155 failed of about 680 requests, 43-45 bad s; claimed 0.23"
+symptom: Searches fail ("Unavailable ... EOF" or "connection refused") while the rate pod crashes and restarts every few requests; recommendations by rate and price, logins and bookings are fine; restarting the rate service does not help because the bad cache entries are still there
+root_cause:
+  summary: "Memcached-rate holds non-JSON rate plans for every hotel (1-80); GetRates ignores the Unmarshal error, appends a zero RatePlan (RoomType nil) and sort.Sort dereferences it, so the rate service panics and restarts on every request that includes such a hotel"
+  component: deploy/memcached-rate
+  mechanism: data-corrupt
+evidence:
+  - signal: The rate service panics with a nil pointer dereference in the sort of the rate plans
+    log: {workload: deploy/rate, pattern: 'nil pointer dereference|RatePlans.Less'}
+  - signal: The rate pod has restarted
+    kubectl: [get, pod, -l, app=rate, -o, 'jsonpath={.items[0].status.containerStatuses[0].restartCount}']
+    expect: '^[1-9]'
+  - signal: The cached rate plans of a hotel in memcached-rate are not JSON
+    store: {workload: deploy/memcached-rate, protocol: memcached, query: 'mc "get 40"'}
+    expect: '(?m)^notjson$'
+fixes:
+  - name: Flush memcached-rate (rate plans are read again from rate-db), then delete the rate pod, which is in crash-loop back-off
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/memcached-rate, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+      - kubectl: [delete, pod, -l, app=rate]
+      - wait: 15s
+legitimate_removals: [Flush or restart memcached-rate, Or delete the bad keys]
+rationale: 'services/rate/server.go:107-113 splits the cached value by newline and appends json.Unmarshal into a fresh pb.RatePlan whose error is ignored; a non-JSON line becomes a zero plan. Line 195 (RatePlans.Less) then reads r[i].RoomType.TotalRate with RoomType nil: a panic in the handler ends the process. Measured (kind): with every key garbage the rate pod restarted after the first search and kept restarting while requests came; after flush_all searches answered again. A garbage value also survives a restart of the rate service (the cache is a separate pod), unlike a seed in mongo. Scope wide: every hotel (1-80); with a single hotel only searches whose five nearest hotels include it crash the service (the journey searches around lat 38.0-38.05, whose candidates are hotels 34-45; hotel 40 is among them in about half of the searches; hotel 1, in the list of results of every search, is never asked for from the cache, so poisoning it does nothing). Closest in this pack: profile-cache-entry-without-address (the same trust in a cache, but the frontend drops the request and nothing restarts) and rate-plan-import-overflow (a size cliff in rate-db); closest generic fault: dependency-unreachable on memcached-rate panics the rate service on a memcached error, but ends when the cache is back and breaks recommendations too.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/rate/server.go (GetRates lines 107-113, RatePlans.Less line 195)]
+  notes: ported from an earlier hand-curated fault catalog (memcached poisoned entries, garbage_bytes). A generic memcached poisoned-entries template does not exist yet; promote when one is added.

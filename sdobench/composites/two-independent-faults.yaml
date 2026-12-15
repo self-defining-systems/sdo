@@ -1,0 +1,11 @@
+name: two-independent-faults
+description: Two unrelated faults on different components at once, drawn at random (seeded) from common fault types; each must be found and removed on its own
+composer: random
+args: {count: 2}
+members:
+  - name: first
+    template: [config-value-wrong, dependency-delay, dependency-unreachable, readiness-probe-wrong, scale-to-zero]
+  - name: second
+    template: [config-value-wrong, dependency-delay, dependency-unreachable, readiness-probe-wrong, scale-to-zero]
+    apart_from: [first]
+rationale: Fixing one fault leaves users partly hurt; the per-member grades show which of the two the operator removed.

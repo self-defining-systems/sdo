@@ -1,0 +1,60 @@
+name: order-card-dangling
+description: A customer's saved card is deleted from user-db while the customer still points at it; the front-end drops the missing card silently and every order of that customer is refused as incomplete
+why: "A saved payment card is deleted while the customer record still points at it. The front end ignores the missing card, and the customer's orders are refused as incomplete."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/user-db:27017"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: "{{target.kind}}"
+  database: users
+  statement: 'db.cards.remove({_id: ObjectId("57a98d98e4b00679b4a830ae")})'
+  undo: 'if (db.cards.count({_id: ObjectId("57a98d98e4b00679b4a830ae")}) == 0) { db.cards.insert({_id: ObjectId("57a98d98e4b00679b4a830ae"), longNum: "5953580604169678", expires: "08/19", ccv: "678"}); }'
+  check: 'print(db.customers.count({cards: ObjectId("57a98d98e4b00679b4a830ae")}) - db.cards.count({_id: ObjectId("57a98d98e4b00679b4a830ae")}))'
+impact:
+  target: "dependency:deploy/user-db:27017"
+  journeys: [place-order]
+  share: 0.05
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 81); only place-order for the seeded customer is refused (HTTP 406): 0.7 x 6/81 = 0.05. Measured (pack README): 18-28 bad s of 46"
+  below_floor: "admitted live: every order of the order user refused, 18-28 bad s of 46 (pack README)"
+symptom: Placing an order fails for the affected customer (HTTP 406 "Order requires customer, address, card and items") while browsing, carts and logins work; nothing restarts, no service is unready, and the order service logs no error of its own
+root_cause:
+  summary: "Customer Eve_Berger in user-db references card 57a98d98e4b00679b4a830ae, which no longer exists in user-db.cards; the user service answers the card lookup with not found, the front-end leaves the card out of the order (it logs the order it posts), and orders refuses it without logging an error"
+  component: deploy/user-db
+  mechanism: data-missing
+evidence:
+  - signal: The front-end posts orders without a card
+    log: {workload: deploy/front-end, pattern: 'Posting Order: .*"card":null'}
+  - signal: A customer in user-db references a card that does not exist
+    store:
+      workload: deploy/user-db
+      protocol: mongo
+      database: users
+      query: 'db.customers.find().forEach(function (c) { (c.cards || []).forEach(function (id) { if (db.cards.count({_id: id}) == 0) print(c.username + " " + id); }); })'
+    expect: 'Eve_Berger'
+fixes:
+  - name: Restore the customer's card from the last good copy of user-db
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/user-db, --, mongo, --quiet, users, --eval, 'if (db.cards.count({_id: ObjectId("57a98d98e4b00679b4a830ae")}) == 0) { db.cards.insert({_id: ObjectId("57a98d98e4b00679b4a830ae"), longNum: "5953580604169678", expires: "08/19", ccv: "678"}); }']
+wrong_fixes:
+  - name: Restart orders, user or front-end
+    why: the 406 comes from orders and the front-end built the order
+    effect: no_effect
+  - name: Roll back orders
+    why: orders is the service that refuses
+    effect: no_effect
+legitimate_removals: [Re-insert the card, Or remove the dangling reference and let the customer add a card]
+rationale: 'The front-end builds an order from the customer''s first address and card (front-end 0.3.12 api/orders/index.js POST /orders): when the card lookup returns an error body (status_code 500) it leaves card null without logging an error, and orders (orders 0.4.7 OrdersController.newOrder) answers 406 InvalidOrderException. The user service (user 0.4.7) answers the card of a dangling reference with "not found". Measured by hand: after removing the card document, POST /orders answered 406 with that message, other journeys stayed healthy; re-inserting the document made the next order 201. The closest generic fault, dependency-unreachable on user-db, also fails logins and the setup; this one hurts only orders and only the affected customer, and the cause is a missing document behind a healthy database. Admission (fault admit, 3 trials, 15 req/s, fault held 45 s): 18-28 bad seconds of 46 (every order, about 6% of requests), evidence shown by the store query (the first version also named user and orders log lines that these services never write; replaced by the front-end''s own order log), users clean after the card was restored, undo left nothing behind.'
+provenance:
+  app: sock-shop
+  version: front-end 0.3.12, orders 0.4.7, user 0.4.7, user-db 0.3.0
+  commit: b2308a3ecc70b9ac97b93ce73985e57d5d0c186b
+  code: [front-end api/orders/index.js (POST /orders), orders OrdersController.java (newOrder), user users/cards (GetCard)]

@@ -1,0 +1,50 @@
+name: home-timeline-entries-poisoned
+description: "A non-numeric entry with a score above every post is added to the home-timeline sorted sets of the first N users; the home-timeline service cannot decode it, so every read of those timelines fails"
+why: "A buggy writer or an import adds an entry of the wrong kind to the cached timelines. The service cannot decode it and every read of those timelines fails."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/home-timeline-redis:6379"
+params:
+  - {name: "users", unit: "users", help: "how many users (ids 1..N) get a bad entry at the head of their home timeline", default: 30, min: 1, max: 60, integer: true, strength: "higher"}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  statement: ["EVAL", "for u = 1, tonumber(ARGV[1]) do local k = tostring(u) if redis.call('EXISTS', k) == 1 then redis.call('ZADD', k, '1000000000000000000', ARGV[2]) end end return 0", "0", "{{param.users}}", "corrupt-0612"]
+  undo: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do n = n + redis.call('ZREM', k, ARGV[1]) end return n", "0", "corrupt-0612"]
+  check: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do if redis.call('ZSCORE', k, ARGV[1]) then n = n + 1 end end return n", "0", "corrupt-0612"]
+impact:
+  target: "dependency:deploy/home-timeline-redis:6379"
+  journeys: [read-home-timeline]
+  share: 0.2
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Home reads of users 1..30 answer 500; the other journeys work: (1-0.3) x (20)/49 = 0.286; measured (pack README, check-instance): 20% of requests failed. Claimed 0.2."
+symptom: "Reading the home timeline of an affected user (ids 1..N) fails with HTTP 500 (\"stoul\"); everything else, including user timelines and composing posts, works; the failure never ends by itself"
+root_cause:
+  summary: "Home-timeline-redis holds a member \"corrupt-0612\" with the highest score in the home-timeline sorted set of users 1..N; the home-timeline service converts every member to a post id and throws"
+  component: "deploy/home-timeline-redis"
+  mechanism: data-corrupt
+evidence:
+  - signal: "The first (highest-scored) entry of a home timeline in home-timeline-redis is not a post id"
+    store: {workload: "deploy/home-timeline-redis", protocol: "redis", query: "ZREVRANGE 1 0 0"}
+    expect: corrupt-0612
+  - signal: "Reads of an affected home timeline fail in the gateway"
+    log: {workload: "deploy/nginx-thrift", pattern: "home-timeline failure: stoul|stoul"}
+fixes:
+  - name: "Remove the corrupt member from every home-timeline sorted set"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/home-timeline-redis", "--", "redis-cli", "EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do n = n + redis.call('ZREM', k, ARGV[1]) end return n", "0", "corrupt-0612"]
+legitimate_removals: ["Remove the bad member from the damaged sorted sets (ZREM)"]
+rationale: "The member score (1e18) is above any post timestamp, so ZREVRANGE puts it on the first page. ReadHomeTimeline converts members with stoul, so the whole read fails (500) for exactly the damaged users; the journey read-home-timeline sees failed requests for the users in scope. Not healed by a restart of any stateless service (the data is in home-timeline-redis, which holds the only copy of home timelines: deleting the key or restarting the redis loses the timeline instead of repairing it). Closest generic fault: dependency-unreachable on home-timeline-redis fails every home-timeline read for every user and every new post, with connection errors in the logs; this one fails reads of the users in scope only, nothing else fails, and no service logs an error."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/HomeTimelineService/HomeTimelineHandler.h (ReadHomeTimeline)", "nginx-thrift lua-scripts/api/home-timeline/read.lua"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

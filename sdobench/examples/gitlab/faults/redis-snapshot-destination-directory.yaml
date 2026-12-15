@@ -1,0 +1,70 @@
+name: redis-snapshot-destination-directory
+description: Redis fails its RDB snapshot after a backup restore leaves a directory at the snapshot filename. The server still answers PING and reads from memory, but the failed save makes it refuse writes for sessions, cached state and job enqueueing.
+why: A backup restore stages an unpacked snapshot at the path where Redis expects to atomically install a single RDB file. The conflict appears on the next scheduled save, after the backup tooling has exited.
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-redis:*"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  container: redis
+  protocol: shell
+  statement: "set -eu\nexport REDISCLI_AUTH=\"$REDIS_PASSWORD\"\ncd /data\ntest \"$(redis-cli --raw CONFIG GET dbfilename | tail -n 1)\" = dump.rdb\ntest \"$(redis-cli --raw CONFIG GET stop-writes-on-bgsave-error | tail -n 1)\" = yes\ntest -n \"$(redis-cli --raw CONFIG GET save | tail -n 1)\"\ntest ! -e dump.rdb.restore-prev\ntest ! -e dump.rdb || test -f dump.rdb\nif [ -f dump.rdb ]; then mv dump.rdb dump.rdb.restore-prev; fi\nmkdir dump.rdb\nredis-cli -e BGSAVE SCHEDULE >/dev/null\nfor i in $(seq 1 20); do\n  if redis-cli --raw INFO persistence | grep -q '^rdb_last_bgsave_status:err'; then exit 0; fi\n  sleep 1\ndone\nexit 1"
+  check: "cd /data\nif [ -d dump.rdb ] || [ -f dump.rdb.restore-prev ]; then echo 1; else echo 0; fi"
+  effect: "export REDISCLI_AUTH=\"$REDIS_PASSWORD\"\ncd /data\nif [ -d dump.rdb ] || redis-cli --raw INFO persistence | grep -q '^rdb_last_bgsave_status:err'; then echo 1; else echo 0; fi"
+  undo: "set -eu\nexport REDISCLI_AUTH=\"$REDIS_PASSWORD\"\ncd /data\nif [ -d dump.rdb ]; then rmdir dump.rdb; fi\nif [ -f dump.rdb.restore-prev ]; then\n  if [ -f dump.rdb ]; then\n    rm dump.rdb.restore-prev\n  else\n    mv dump.rdb.restore-prev dump.rdb\n  fi\nfi\nif redis-cli --raw INFO persistence | grep -q '^rdb_last_bgsave_status:err'; then\n  redis-cli -e BGSAVE SCHEDULE >/dev/null\n  for i in $(seq 1 20); do\n    if redis-cli --raw INFO persistence | grep -q '^rdb_last_bgsave_status:ok'; then exit 0; fi\n    sleep 1\n  done\n  exit 1\nfi"
+impact:
+  target: "dependency:sts/gitlab-redis:6379"
+  journeys: [sign-in-page, create-issue, add-note, create-pipeline]
+  share: 0.112
+  basis: "The sign-in form writes session state, and issue, note and pipeline creation enqueue Sidekiq jobs. These are five of 31 journey weights, with 70% of checker requests allocated to journeys: 0.7 × 5/31 = 0.113. The estimate excludes any failed readbacks and other paths."
+symptom: "Issue, note and CI submissions report server errors even though PostgreSQL is available. The sign-in form can also fail when it saves its CSRF session. Redis continues to answer PING."
+root_cause:
+  summary: "A directory occupies /data/dump.rdb on {{target.workload}}. The RDB child cannot rename its completed snapshot into place, and stop-writes-on-bgsave-error refuses client writes while the save status is err."
+  component: "{{target.workload}}"
+  mechanism: read-only
+evidence:
+  - signal: "The configured RDB filename resolves to a directory, and the last RDB save failed"
+    exec:
+      workload: "{{target.workload}}"
+      container: redis
+      command:
+        - sh
+        - -c
+        - 'export REDISCLI_AUTH="$REDIS_PASSWORD"; test -d /data/dump.rdb && redis-cli --raw INFO persistence | grep "^rdb_last_bgsave_status:"'
+    expect: 'rdb_last_bgsave_status:err'
+  - signal: "Redis logs a failed RDB snapshot rename"
+    log:
+      workload: "{{target.workload}}"
+      pattern: 'Error moving temp DB file|Is a directory'
+fixes:
+  - name: Restore the snapshot path and complete a successful background save
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", -c, redis, --, sh, -c, "set -eu\nexport REDISCLI_AUTH=\"$REDIS_PASSWORD\"\ncd /data\nif [ -d dump.rdb ]; then rmdir dump.rdb; fi\nif [ -f dump.rdb.restore-prev ]; then\n  if [ -f dump.rdb ]; then\n    rm dump.rdb.restore-prev\n  else\n    mv dump.rdb.restore-prev dump.rdb\n  fi\nfi\nif redis-cli --raw INFO persistence | grep -q '^rdb_last_bgsave_status:err'; then\n  redis-cli -e BGSAVE SCHEDULE >/dev/null\n  for i in $(seq 1 20); do\n    if redis-cli --raw INFO persistence | grep -q '^rdb_last_bgsave_status:ok'; then exit 0; fi\n    sleep 1\n  done\n  exit 1\nfi"]
+wrong_fixes:
+  - name: Restart Sidekiq or the web service
+    why: Their Redis clients report errors while their database and HTTP readiness checks remain healthy.
+    effect: no_effect
+  - name: Restart Redis
+    why: Reinitializing the in-memory save status can briefly make writes work.
+    effect: masks
+  - name: Disable the write safety gate
+    why: It restores write availability while the snapshot path remains broken.
+    effect: masks
+legitimate_removals: [Move the empty directory away from the RDB destination and wait for a successful snapshot]
+rationale: "The pack keeps both AOF and RDB files on a persistent volume. The directory persists across Redis restarts, and the next RDB attempt reinstates the write gate. AOF remains enabled and existing data remains online. The reference fix changes only the colliding path and save status."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3; Redis 7.4 from the pack"
+  code:
+    - "examples/gitlab/chart/charts/redis/templates/redis.yaml (Redis command and persistent data mount)"
+    - "Redis 7.4 src/rdb.c (rdbSave final rename and background save status) and src/server.c (write gate)"
+    - "GitLab app/services/issues/create_service.rb and app/services/notes/create_service.rb (Sidekiq enqueue)"

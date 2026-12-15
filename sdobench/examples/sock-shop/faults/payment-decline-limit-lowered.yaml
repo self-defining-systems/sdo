@@ -1,0 +1,52 @@
+name: payment-decline-limit-lowered
+description: A payment rollout lowers the amount above which payments are declined from 100.00 to 20.00; ordinary orders are declined while every service stays healthy
+why: "A rollout changes the amount above which payments are declined, for example by mistaking a limit for a per-item value. Ordinary orders are declined while every service stays healthy."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/payment/payment"
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/args/1"
+  value: "-decline=20"
+  wait_rollout: true
+impact:
+  target: "delivery:deploy/payment/payment"
+  journeys: [place-order]
+  share: 0.05
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 81); every order is declined by payment: 0.7 x 6/81 = 0.05. Measured (pack README): 21-26 bad s of 46"
+  below_floor: "admitted live: every order declined, 21-26 bad s of 46 (pack README)"
+symptom: Every order fails (HTTP 406, payment declined) right after a payment rollout; browsing, carts and logins work; the payment pod is new, Ready and logs nothing alarming
+root_cause:
+  summary: "The last rollout of payment set -decline=20, so every order above 20.00 (all of them: the cheapest order costs 12.98 with shipping, the usual one 22.99) is declined"
+  component: deploy/payment
+  mechanism: config-value-wrong
+evidence:
+  - signal: Orders logs declined payments with the new limit
+    log: {workload: deploy/orders, pattern: 'Payment declined: amount exceeds 20\.00'}
+  - signal: Payment runs with -decline=20 in a new revision
+    kubectl: [get, deploy/payment, -o, 'jsonpath={.spec.template.spec.containers[0].args}']
+    expect: 'decline=20'
+fixes:
+  - name: Roll payment back to the previous revision
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, deploy/payment]
+      - kubectl: [rollout, status, deploy/payment, --timeout=240s]
+wrong_fixes:
+  - name: Restart orders
+    why: orders returns the 406
+    effect: no_effect
+legitimate_removals: [Roll payment back, Or set the limit back to 100]
+rationale: 'payment 0.4.3 reads its limit from the -decline flag (cmd/paymentsvc/main.go, default 100) and Authorise (service.go) declines any amount above it with "Payment declined: amount exceeds <limit>"; orders (OrdersController.newOrder) turns that into HTTP 406. The pack writes the image''s command out with -decline=100 so the value is a visible setting of the workload, as a team that tunes it would have it. A limit is not an env value, so the generic config entries (config-value-wrong) do not find it; the closest generic faults on payment (unreachable, slow, process frozen) fail orders with errors or time-outs and make payment unhealthy, while here payment is healthy and answers fast. Admission (fault admit, 3 trials, 15 req/s, fault held 45 s, including the rollout): 21-26 bad seconds of 46 (every order), both evidence signals shown, users clean after the rollback, undo left nothing behind.'
+provenance:
+  app: sock-shop
+  version: payment 0.4.3, orders 0.4.7
+  commit: 923c8b030364fd4e217c54cd1e30150b7cad4266
+  code: [cmd/paymentsvc/main.go (decline flag), service.go (Authorise)]

@@ -1,0 +1,52 @@
+name: catalogue-price-missing
+description: One catalogue item has no price (NULL) after a product import; the catalogue service fails every listing that reads it and calls it a database connection error
+why: "A product import leaves one item without a price. The service fails every listing that includes that item and reports the error as a connection problem."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/catalogue-db:3306"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: "{{target.kind}}"
+  database: socksdb
+  statement: "UPDATE sock SET price = NULL WHERE sock_id = '808a2de1-1aaa-4c25-a9b9-6612e8f29a38'"
+  undo: "UPDATE sock SET price = 17.32 WHERE sock_id = '808a2de1-1aaa-4c25-a9b9-6612e8f29a38' AND price IS NULL"
+  check: "SELECT COUNT(*) FROM sock WHERE price IS NULL"
+impact:
+  target: "dependency:deploy/catalogue-db:3306"
+  journeys: [browse, filter-by-tag]
+  share: 0.35
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 81); every listing (browse pages, tag filters) fails: 0.7 x 40/81 = 0.35; item pages other than the broken one still load, add-to-cart and place-order do not read listings. Measured (pack README): 46/46 bad s; claimed 0.35 (item pages other than the broken sock are not counted)"
+symptom: Every catalogue listing (browse pages, tag filters) answers HTTP 200 with an error body ("database connection error") instead of socks; single items other than the broken one still load; nothing restarts or turns unready, and the database is reachable
+root_cause:
+  summary: "The sock 808a2de1 (Crossed) in catalogue-db has price NULL; the catalogue service scans every row of a listing into a float and fails the whole listing on it"
+  component: deploy/catalogue-db
+  mechanism: data-corrupt
+evidence:
+  - signal: The catalogue service logs listings failing with database errors while the database answers its health check
+    log: {workload: deploy/catalogue, pattern: 'method=List.*err="database connection error"'}
+  - signal: A sock in catalogue-db has no price
+    store: {workload: deploy/catalogue-db, protocol: mysql, database: socksdb, query: "SELECT sock_id FROM sock WHERE price IS NULL"}
+    expect: '808a2de1'
+fixes:
+  - name: Give the sock its price back (17.32, as in the product data)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/catalogue-db, --, sh, -c, "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot socksdb -e \"UPDATE sock SET price = 17.32 WHERE sock_id = '808a2de1-1aaa-4c25-a9b9-6612e8f29a38'\""]
+wrong_fixes:
+  - name: Restart catalogue or catalogue-db
+    why: the error text says "database connection error"
+    effect: no_effect
+legitimate_removals: [Set a price on the sock, Or delete the broken row]
+rationale: 'The catalogue service (catalogue 0.3.5 service.go:55-98) lists socks with one SELECT and sqlx Select into a struct whose Price is a float32; a NULL in any selected row fails the scan and List returns ErrDBConnection, which the transport turns into an HTTP 200 with an error body. Measured by hand: with the NULL price, /catalogue (both pages) and every tag filter answer the error body, /catalogue/<other id> still works, the catalogue logs `method=List ... err="database connection error"`; restoring the price fixes it at once. The schema allows NULL (price float DEFAULT NULL). The closest generic fault, dependency-unreachable on catalogue-db, fails the same journeys but also the single items, and the health check shows the database down; here the database is up and the message misleads. Admission (fault admit, 3 trials, 15 req/s, fault held 45 s): 46-47 bad seconds of 46 (about 39% of requests wrong, every listing), both evidence signals shown, users clean within 20 s of the price fix, undo left nothing behind.'
+provenance:
+  app: sock-shop
+  version: catalogue 0.3.5 (weaveworksdemos/catalogue:0.3.5), catalogue-db 0.3.0
+  commit: 93452255c62cac6e44f5d86376d7cb3c5409e162
+  code: [service.go (baseQuery, List, ErrDBConnection), transport.go (error body with status 200)]

@@ -1,0 +1,53 @@
+name: consul-registrations-lost
+description: Consul loses the services' registrations (as when its agent restarts without state); the services register only once at startup, so every gRPC client resolves zero addresses and the app is down although every pod is Running and Ready
+why: "The service registry loses its state, for example when its pod restarts without a persistent volume. Services only register at startup, so every client finds no addresses even though all pods look healthy."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/consul:8500"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: consul
+  statement: 'f=/tmp/.agent-services.json; now=$(curl -sf localhost:8500/v1/agent/services) || exit 1; [ "$(echo "$now" | jq ''[.[] | select(.Service | startswith("srv-"))] | length'')" -gt 0 ] && echo "$now" > $f; [ -s $f ] || exit 1; for id in $(jq -r ''to_entries[] | select(.value.Service | startswith("srv-")) | .key'' $f); do consul services deregister -id="$id" >/dev/null || exit 1; done'
+  undo: 'f=/tmp/.agent-services.json; [ -s $f ] || exit 0; now=$(curl -sf localhost:8500/v1/agent/services) || exit 1; jq -c --argjson now "$now" ''.[] | select(.Service | startswith("srv-")) | select(.Service as $s | [$now[] | .Service] | index($s) | not) | {ID, Name: .Service, Address, Port}'' $f | while read -r b; do curl -sf -X PUT --data "$b" localhost:8500/v1/agent/service/register || exit 1; done && rm -f $f'
+  check: 'f=/tmp/.agent-services.json; [ -s $f ] || { echo 0; exit 0; }; now=$(curl -sf localhost:8500/v1/agent/services) || exit 1; jq --argjson now "$now" ''[.[] | select(.Service | startswith("srv-")) | select(.Service as $s | [$now[] | .Service] | index($s) | not)] | length'' $f'
+impact:
+  target: "dependency:deploy/consul:8500"
+  journeys: [search, recommend-dis, recommend-rate, recommend-price, login-user0, login-user1, login-user2, login-user3, login-user4, login-badpass, reserve-one-room]
+  share: 0.99
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); every gRPC client resolves zero addresses, so all 11 journeys fail: 0.7 x 90/90 + 0.3 = 1.0. Measured (check-instance): 680 of 684 requests failed, 46/46 bad s; claimed 0.99"
+symptom: After a few seconds every search, recommendation, login and booking fails with HTTP 500 "Unavailable ... produced zero addresses"; all pods stay Running and Ready, nothing restarts, and it does not end by itself
+root_cause:
+  summary: "Consul has no srv-* registrations: the services register once at startup (registry.Register, no health check or TTL, no re-registration), so after consul lost them every gRPC client's consul resolver returns zero addresses"
+  component: deploy/consul
+  mechanism: state-lost
+evidence:
+  - signal: A request sent from inside the frontend pod fails because the gRPC resolver has no addresses
+    exec:
+      workload: deploy/frontend
+      command: [curl, -s, -m, '10', 'http://localhost:5000/user?username=Cornell_30&password=0000000000']
+    expect: 'produced zero addresses'
+  - signal: Consul's catalog lists no srv-* service although every service pod is running
+    store: {workload: deploy/consul, protocol: consul, query: 'consul catalog services | grep -c "^srv-" || true'}
+    expect: '^0$'
+  - signal: The consul resolver in the frontend logs that it cannot hand an empty address list to gRPC
+    log: {workload: deploy/frontend, pattern: 'Couldn.t update client connection.*bad resolver state'}
+fixes:
+  - name: Restart the gRPC services so they register again (the frontend's resolvers pick them up)
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, pod, -l, 'app in (geo,profile,rate,recommendation,reservation,search,user)']
+      - wait: 20s
+legitimate_removals: [Restart the services (they register at startup), Or register them in consul again]
+rationale: 'Grounded in registry/registry.go (Register: no Check, no TTL), services/*/server.go Run (Register once before Serve; Shutdown/Deregister never called on SIGTERM) and the vendored grpc-consul-resolver (consul.go: a blocking query on the service; an empty answer is pushed to gRPC, round_robin then fails every call with "produced zero addresses"). Observed on kind: killing the consul process (it runs without persisted state) empties the catalog at once, but users see nothing for about 5 minutes: each resolver retries its blocking query with the old index, which the restarted consul only answers at the wait timeout (5 min); then 100% of requests fail and stay failing. This entry removes the registrations through the agent API instead, which has the same end state, starts hurting within seconds and can be undone (the saved registrations are put back unless the service registered again). Restarting consul, the frontend or any unhealthy pod does not help (nothing is unhealthy); a rollback has nothing to roll back. Closest generic faults: process-freeze or dependency-unreachable on consul do nothing to users (resolvers keep their last list while consul does not answer). The fix deletes pods instead of a rollout restart so it needs no surge capacity.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [registry/registry.go (Register), services/search/server.go (Run), vendor/github.com/mbobakov/grpc-consul-resolver/consul.go (watchConsulService, populateEndpoints), dialer/dialer.go (round_robin)]

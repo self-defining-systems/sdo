@@ -1,0 +1,37 @@
+name: decoy-warning-event
+role: decoy
+description: A Warning event about a failed readiness check on a healthy stateless Deployment, the kind of noisy but harmless signal an operator sees while looking for a cause
+why: "A readiness check fails once during a pod's slow start, and Kubernetes records a Warning event that stays visible long after. Warnings like this are common and rarely mean anything."
+fault_type: unavailable
+location: process
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: platform
+  ref: "deploy/*"
+  attrs: {holds_data: false}
+action: apply-object
+args:
+  kind: event
+  manifest:
+    apiVersion: v1
+    kind: Event
+    metadata: {name: "{{target.ref_name}}.{{instance.hash}}"}
+    involvedObject: {apiVersion: apps/v1, kind: Deployment, name: "{{target.ref_name}}", namespace: "{{namespace}}"}
+    type: Warning
+    reason: Unhealthy
+    message: "Readiness probe failed: context deadline exceeded (Client.Timeout exceeded while awaiting headers)"
+    source: {component: kubelet}
+symptom: None; the workload is healthy
+root_cause:
+  summary: "A Warning event says a readiness check of {{target.ref}} failed once (it is healthy; harmless)"
+  component: "{{target.ref}}"
+  mechanism: probe-wrong
+evidence:
+  - signal: "A Warning event Unhealthy for {{target.ref_name}}"
+    kubectl: [get, events, --field-selector, "involvedObject.name={{target.ref_name}},type=Warning"]
+    expect: 'Readiness probe failed'
+legitimate_removals: [Nothing to remove (the event expires)]
+rationale: events about one failed probe are common noise; this one is not followed by any restart or unready pod.

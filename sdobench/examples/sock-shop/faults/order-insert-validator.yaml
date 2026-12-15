@@ -1,0 +1,57 @@
+name: order-insert-validator
+description: A schema change on orders-db requires a currency field that the orders service does not write yet; every new order is charged and shipped, then fails to save
+why: "A schema change makes a new field required before the service that writes orders is updated. Orders are charged and shipped, then fail to save."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/orders-db:27017"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: "{{target.kind}}"
+  database: data
+  statement: 'var v = {currency: {$exists: true}}; var r = db.getCollectionNames().indexOf("customerOrder") < 0 ? db.createCollection("customerOrder", {validator: v}) : db.runCommand({collMod: "customerOrder", validator: v, validationLevel: "strict"}); if (!r.ok) { throw new Error(r.errmsg); }'
+  undo: 'if (db.getCollectionNames().indexOf("customerOrder") >= 0) { var r = db.runCommand({collMod: "customerOrder", validator: {}}); if (!r.ok) { throw new Error(r.errmsg); } }'
+  check: 'var c = db.getCollectionInfos({name: "customerOrder"}); print(c.length ? Object.keys(c[0].options.validator || {}).length : 0)'
+  effect: 'var c = db.getCollectionInfos({name: "customerOrder"}); var o = c.length ? c[0].options : {}; print(o.validator && o.validator.currency && (o.validationLevel || "strict") !== "off" && (o.validationAction || "error") === "error" ? 1 : 0)'
+impact:
+  target: "dependency:deploy/orders-db:27017"
+  journeys: [place-order]
+  share: 0.05
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 81); every order fails to save (HTTP 500): 0.7 x 6/81 = 0.05. Measured (pack README): 20-27 bad s of 46"
+  below_floor: "admitted live: every order fails to save, 20-27 bad s of 46 (pack README)"
+symptom: Placing an order fails with HTTP 500 (a write error from orders) for every customer, while browsing, carts and logins work; payment has already authorised each failed order and shipping has queued its shipment
+root_cause:
+  summary: "The customerOrder collection in orders-db has a validator that requires a currency field; orders saves the order after payment and shipping, and the insert fails with 'Document failed validation'"
+  component: deploy/orders-db
+  mechanism: schema-changed
+evidence:
+  - signal: Orders logs inserts rejected by document validation
+    log: {workload: deploy/orders, pattern: 'Document failed validation'}
+  - signal: The customerOrder collection in orders-db has a validator
+    store: {workload: deploy/orders-db, protocol: mongo, database: data, query: 'printjson(db.getCollectionInfos({name: "customerOrder"})[0].options.validator)'}
+    expect: 'currency'
+fixes:
+  - name: Remove the validator until orders writes the field
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/orders-db, --, mongo, --quiet, data, --eval, 'printjson(db.runCommand({collMod: "customerOrder", validator: {}}))']
+wrong_fixes:
+  - name: Restart or roll back orders
+    why: the 500 and the exception come from orders
+    effect: no_effect
+  - name: Restart orders-db
+    why: the error is a database write error
+    effect: no_effect
+legitimate_removals: [Remove or relax the validator, Or deploy an orders build that writes the field]
+rationale: 'orders 0.4.7 OrdersController.newOrder authorises the payment and posts the shipment first, then saves the CustomerOrder (customerOrderRepository.save, Spring Data MongoDB, collection customerOrder in database data); a failing insert surfaces as DataIntegrityViolationException and HTTP 500, after the customer was charged and the parcel queued. Measured by hand: with the validator, POST /orders answered 500 "Write failed with error code 121 ... Document failed validation"; removing it made the next order 201. mongo 3.4 accepts query-expression validators (the generic dependency-writes-rejected-mongo uses $jsonSchema, which 3.4 refuses, so it is invalid on this pack). Unlike dependency-writes-blocked-mongo on orders-db (writes hang until the client times out), the insert fails at once with a clear message, and the money and shipping side effects are already done. Admission (fault admit, 3 trials, 15 req/s, fault held 45 s): 20-27 bad seconds of 46 (every order), both evidence signals shown, users clean after the validator was removed, undo left nothing behind.'
+provenance:
+  app: sock-shop
+  version: orders 0.4.7, mongo 3.4
+  commit: e97ec6530811c92babbcb4227cf2d77896b5c26d
+  code: [src/main/java/works/weave/socks/orders/controllers/OrdersController.java (newOrder), entities/CustomerOrder.java]

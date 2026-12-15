@@ -1,0 +1,69 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 43/43/43 bad s per trial (98% of requests fail); reference fix 3/3.
+# noop, 3 valid runs: 150/151/151 bad s of ~176 with the fault vs 0/0/0 clean.
+name: outbound-proxy-env-without-no-proxy
+description: A platform rollout sets HTTP_PROXY and HTTPS_PROXY on the entry service with no NO_PROXY list; the Go runtime then sends the service's calls to the service registry and to every backend through a proxy host that does not resolve, so every route fails while the pod stays Running and Ready
+why: "A platform team routes outbound traffic through a corporate proxy by adding HTTP_PROXY and HTTPS_PROXY to workloads, but the template has no NO_PROXY entry for cluster-internal names. Go's HTTP client and gRPC both honour the variables, so the new pod starts and passes its port check and then fails every call because the proxy host cannot be reached from the cluster."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  attrs: {workload: deploy/frontend, container: "*"}
+impact:
+  target: "process:deploy/frontend/frontend"
+  journeys: [search, recommend-dis, recommend-rate, recommend-price, login-user0, login-user1, login-user2, login-user3, login-user4, login-badpass, reserve-one-room]
+  share: 0.95
+  basis: "weights of 90; every route goes through the frontend's gRPC clients. After the second rollout every dial from the frontend goes through the unresolvable proxy and every call fails with Unavailable (HTTP 500): 90/90, minus the rollout ramp"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/env"
+      op: set
+      value:
+        - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+        - {name: HTTP_PROXY, value: "http://egress-proxy.platform.svc:3128"}
+        - {name: HTTPS_PROXY, value: "http://egress-proxy.platform.svc:3128"}
+      wait_rollout: true
+symptom: Every route answers HTTP 500 with a gRPC Unavailable error (no addresses, or an error while dialing the proxy); the frontend pod is Running and Ready and nothing restarts; the backends and consul are healthy and the same request sent from another pod works
+root_cause:
+  summary: "{{target.workload}} runs with HTTP_PROXY and HTTPS_PROXY set to a proxy that does not resolve and no NO_PROXY, so its gRPC dials and its consul queries go to the proxy instead of the cluster"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The frontend has proxy variables in its environment (a new revision)"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[*].name}']
+    expect: 'HTTPS?_PROXY'
+  - signal: "A request through the frontend fails with a server error although the backends are up"
+    exec:
+      workload: "{{target.workload}}"
+      command: [curl, -s, -m, '10', -o, /dev/null, -w, '%{http_code}', 'http://localhost:5000/user?username=Cornell_30&password=0000000000']
+    expect: '^(500|000)$'
+  - signal: "The frontend is on a new revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.metadata.annotations.deployment\.kubernetes\.io/revision}']
+    expect: '^[3-9]'
+fixes:
+  - name: "Remove the proxy variables from {{target.workload}} (one rollout)"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "HTTP_PROXY-", "HTTPS_PROXY-"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+  - name: "Add NO_PROXY for cluster-internal names and addresses"
+    effect: mitigates
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "NO_PROXY=.svc,.cluster.local,consul,10.0.0.0/8"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart the backends or consul", why: "the frontend reports them unavailable", effect: no_effect}
+  - {name: "Delete the frontend pod", why: "the pod looks unhealthy to users", effect: no_effect}
+legitimate_removals: ["Remove the proxy variables", "Or list the cluster-internal names in NO_PROXY"]
+rationale: 'Go reads HTTP_PROXY and HTTPS_PROXY through http.ProxyFromEnvironment and exempts only localhost and loopback addresses when NO_PROXY is empty. The frontend dials its backends with grpc-go 1.56, which maps every TCP target through the same function with scheme https (vendor/google.golang.org/grpc/internal/transport/proxy.go mapAddress, used when UseProxy is true, the default; the dialer in dialer/dialer.go does not pass WithNoProxy), and the consul resolver reaches the agent through hashicorp go-cleanhttp, whose transport sets Proxy: http.ProxyFromEnvironment. The proxy host egress-proxy.platform.svc does not exist (NXDOMAIN) so each dial fails at once instead of hanging. Only the frontend is targeted: every other Go service registers itself in consul at start through the same HTTP client, so with the variables its new pod would exit on a failed registration and the rolling update would never remove the old pod, which shows nothing to users. The frontend does not register and its pod stays Ready (tcp readiness on 5000). Two env entries mean two rollouts (revision 3 or later); the fix removes both in one command. curl ignores the upper-case HTTP_PROXY, so the evidence request sent from inside the pod reaches the frontend itself.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [dialer/dialer.go (Dial), cmd/frontend/main.go, vendor/google.golang.org/grpc/internal/transport/proxy.go, vendor/github.com/hashicorp/go-cleanhttp/cleanhttp.go]

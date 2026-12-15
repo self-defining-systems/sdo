@@ -1,0 +1,56 @@
+name: reserve-capacity-cache-inflated
+description: The hotel capacities cached in memcached-reserve are far above the real ones in reservation-db; the cache entry never expires, so the reservation service overbooks
+why: "A cache is warmed from a stale or wrong source and the entries never expire. The service trusts the cached capacity over the database and starts overbooking."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/memcached-reserve:11211"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: memcached
+  statement: 'for h in $(seq 1 80); do mc "set ${h}_cap 0 0 6" 100000; done >/dev/null'
+  undo: 'for h in $(seq 1 80); do mc "delete ${h}_cap"; done >/dev/null'
+  check: 'for h in $(seq 1 80); do mc "get ${h}_cap"; done | grep -cx 100000 || true'
+impact:
+  target: "dependency:deploy/memcached-reserve:11211"
+  journeys: [reserve-one-room]
+  share: 0.30
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); no request fails; every booking readback (number=200) is answered with a success it must not get: 0.3 x 8/8 = 0.30. Measured (check-instance): 201 wrong of 681 requests (every readback), 0 failed, 46/46 bad s; claimed 0.30"
+symptom: No errors and no latency; bookings beyond a hotel's capacity succeed ("Reserve successfully!" where "Already reserved" is right), so rooms are sold twice; restarting the reservation service does not help
+root_cause:
+  summary: "Memcached-reserve holds a capacity of 100000 rooms per hotel (<hotel>_cap) while reservation-db says 200-300; the reservation service trusts the cached value, which has no expiry"
+  component: deploy/memcached-reserve
+  mechanism: data-corrupt
+evidence:
+  - signal: The cached capacity of a hotel in memcached-reserve differs from numberOfRoom in reservation-db.number
+    store:
+      workload: deploy/memcached-reserve
+      protocol: memcached
+      query: 'mc "get 1_cap 2_cap 3_cap"'
+    expect: '(?m)^100000$'
+  - signal: Reservation-db holds nights booked beyond the hotel's capacity (sum of rooms per hotel and night above numberOfRoom)
+    store:
+      workload: deploy/mongodb-reservation
+      protocol: mongo
+      database: reservation-db
+      query: 'var cap = {}; db.number.find().forEach(function (n) { cap[n.hotelId] = n.numberOfRoom; }); var over = 0; db.reservation.aggregate([{$group: {_id: {h: "$hotelId", d: "$inDate"}, n: {$sum: "$number"}}}]).forEach(function (r) { if (r.n > cap[r._id.h]) over++; }); print(over)'
+    expect: '^[1-9]'
+fixes:
+  - name: Flush memcached-reserve (capacities and counters are read again from reservation-db)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/memcached-reserve, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+legitimate_removals: [Flush or restart memcached-reserve, Or delete the <hotel>_cap keys]
+rationale: 'MakeReservation (services/reservation/server.go:157-181) reads <hotel>_cap from memcached and only falls back to reservation-db.number on a miss; the value is written without expiry (line 174), so a wrong cached capacity is never corrected. Counters per night (<hotel>_<date>_<date>) are recomputed from reservation-db on a miss (lines 130-149), so evicting them is harmless; it is the capacity that carries the invariant. The closest generic fault, dependency-unreachable on memcached-reserve, makes the reservation service panic (errors, restarts) but never sells a room twice.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/reservation/server.go (MakeReservation, lines 155-181), cmd/reservation/db.go (number collection)]
+  notes: 're-admit pending (2026-11-27): its live numbers were measured while the checker still read back bookings it had refused, so refusals could be read back after the undo (none expected here: this fault accepts bookings); measure the noop runs and the users after the undo again'

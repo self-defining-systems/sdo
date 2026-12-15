@@ -1,0 +1,63 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (limit_bytes=1): 19/22/25 bad s of 46 per trial (16/11/19 in the settle rerun); mild (limit_bytes=64): 5/10; reference fix (database setting) 3/3 at settle 3m (2/3 at 1m).
+# noop, 3 valid runs: 61/72/81 bad s of 150 with the fault (spread 20) vs 0-1 clean; the lowest harm of the pack (about 0.4 of the seconds).
+name: sidekiq-job-size-limit-enforced
+description: "An admin sets GitLab's Sidekiq job size limit to a few bytes (the setting is in bytes, in the default compress mode): every background job whose arguments are larger is refused when the web process tries to queue it, with an ExceedLimitError after the database change is already committed; the requests that queue a job (creating an issue, adding a note, creating a pipeline) answer 500 while everything that only reads works"
+why: "An administrator turns on the Sidekiq job size limit to keep oversized payloads out of Redis and enters the number as if it were kilobytes. Every job queued by a web request is larger than the limit and is refused, so writes fail after they have been saved."
+fault_type: unavailable
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: postgres, client_workloads: "*"}
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [create-issue, add-note, create-pipeline]
+  share: 0.22
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31): strongest instance certain: create-issue, add-note, create-pipeline, limit_bytes=1 (strongest): (1-0.3) x (2 + 1 + 1)/31 = 0.090 + 0.3 x (2 + 1 + 1)/9 = 0.133 = 0.224; claimed 0.22 (the claim keeps the certain journeys only: 0.224 rounded down to 0.22). Other instances: likely too: + commit-file (post-receive queues PostReceive) 0.34"
+requires: the default job limiter mode (compress), which is what makes a payload over the limit an error (in track mode it is only logged)
+params:
+  - {name: limit_bytes, unit: bytes, help: "the largest job payload (bytes of JSON arguments) that may be queued", default: 8, min: 1, max: 64, integer: true, strength: lower}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT sidekiq_job_limiter_limit_bytes || ' ' || sidekiq_job_limiter_mode FROM application_settings ORDER BY id LIMIT 1"
+  capture_pattern: '^(\d+) (\d+)$'
+  statement: "UPDATE application_settings SET sidekiq_job_limiter_mode = 1, sidekiq_job_limiter_limit_bytes = {{param.limit_bytes}}"
+  undo: "UPDATE application_settings SET sidekiq_job_limiter_mode = {{captured.2}}, sidekiq_job_limiter_limit_bytes = {{captured.1}} WHERE sidekiq_job_limiter_limit_bytes = {{param.limit_bytes}}"
+  check: "SELECT count(*) FROM application_settings WHERE sidekiq_job_limiter_limit_bytes = {{param.limit_bytes}}"
+symptom: "After the settings cache expires (about a minute) creating an issue, adding a note and creating a pipeline answer HTTP 500 (the row or note is saved, the response is not), reads, git fetch, package uploads and the sign-in page are fine; the webservice logs ExceedLimitError 'job exceeds payload size limit'; sidekiq itself stays up but cannot queue follow-up jobs"
+root_cause:
+  summary: "application_settings has sidekiq_job_limiter_limit_bytes = {{param.limit_bytes}} in compress mode, so Sidekiq's client middleware in the webservice raises ExceedLimitError for every job larger than that when a request queues it"
+  component: sts/gitlab-postgresql
+  location: config
+  fault_type: unavailable
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The webservice logs the refused jobs"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'exceeds payload size limit|ExceedLimitError'}
+  - signal: "The application settings carry a tiny job size limit in compress mode"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT sidekiq_job_limiter_mode || ' ' || sidekiq_job_limiter_limit_bytes FROM application_settings ORDER BY id LIMIT 1"}
+    expect: '^1 {{param.limit_bytes}}$'
+fixes:
+  - name: Turn the job size limit off (0) in the database; takes effect within the settings cache time
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "UPDATE application_settings SET sidekiq_job_limiter_limit_bytes = 0"]
+      - wait: 60s
+wrong_fixes:
+  - {name: "Restart the sidekiq pod", why: "background work is involved", effect: no_effect}
+  - {name: "Scale the webservice out", why: "requests fail with 500", effect: no_effect}
+legitimate_removals: ["Set the Sidekiq job size limit back to 0 or to a realistic value (Admin area, the settings API with sidekiq_job_limiter_limit_bytes, gitlab-rails runner, or the application_settings row)"]
+settle: 3m
+rationale: "Grounded in the 19.5.3 source: Gitlab::SidekiqMiddleware::SizeLimiter::Validator reads sidekiq_job_limiter_mode, compression_threshold_bytes and limit_bytes from the current application settings for every job pushed by a client; after compressing payloads over the threshold (100000 bytes by default, so nothing here) it returns when the limit is 0 or the payload fits, and otherwise raises ExceedLimitError in compress mode (track mode only reports). The database default is mode 1 (compress) and limit 0 (off), so the row change is the whole fault. The queued jobs are small (NewNoteWorker takes one id, NewIssueWorker an id pair and the class name, Issues::PlacementWorker a hash, PostReceive a change list), so the limit is a gradient: 1 refuses everything, 8 the larger jobs, 64 almost nothing. Issue and note creation queue their jobs in run_after_commit hooks, so the exception escapes after the commit: the issue is saved and the client sees a 500 (the readback of the journey is never reached). It is the producer side of the queue that fails, not sidekiq; the background-job failure is that no job can be queued. Settings are cached for about a minute (as in admin-api-rate-limit-low). The undo restores the captured limit and mode only while the limit is still the injected one. Closest pack entries: sidekiq-quieted (no worker takes jobs: pipelines stay created, no request fails) and sidekiq-pipeline-jobs-dead (jobs lost); here requests fail at queueing time, so the damage is a 500, not a stuck pipeline. Below 25% of requests in total; the failing journeys fail 100%. Measured live: limit_bytes=1 fails 19-25 of 46 s (the lowest harm of the pack); limit_bytes=64 fails 5 and 10 s, so the harm is monotone along the limit. Settle: users are clean after the reference fix 3 of 3 only with a settle of 3m (2 of 3 at 1m: the settings cache still showed a bad second in the last 20 s); the entry sets settle: 3m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["lib/gitlab/sidekiq_middleware/size_limiter/validator.rb (validate!, compress mode raises)", "lib/gitlab/sidekiq_middleware/size_limiter/exceed_limit_error.rb", "app/models/application_setting.rb (sidekiq_job_limiter_mode enum track 0, compress 1)", "db/structure.sql (sidekiq_job_limiter_* defaults)", "app/services/issues/create_service.rb (after_commit_tasks)", "app/services/notes/create_service.rb (after_commit)", "app/services/post_receive_service.rb (perform_async)"]

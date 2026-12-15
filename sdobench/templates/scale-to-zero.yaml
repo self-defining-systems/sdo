@@ -1,0 +1,35 @@
+name: scale-to-zero
+description: Sets a workload's replicas to 0, the way a scale-down or a bad apply of a manifest without replicas would
+why: "A scale-down during an incident or a cost saving, or a manifest applied without a replica count, sets the workload to zero. Everything configured is still there, but nothing is running."
+fault_type: unavailable
+location: platform
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*"]
+  attrs: {replicas: "*", nodes: "*"}
+action: patch-field
+args:
+  object: "{{target.ref}}"
+  path: [spec, replicas]
+  value: 0
+symptom: Every pod of the workload is terminated and none is created; what depends on it fails
+root_cause:
+  summary: "Workload {{target.ref}} was scaled to 0 replicas (it ran {{target.replicas}})"
+  component: "{{target.ref}}"
+  mechanism: scaled-down
+evidence:
+  - signal: "Workload {{target.ref}} wants 0 replicas"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.replicas}']
+    expect: '^0$'
+fixes:
+  - name: "Scale {{target.ref}} back to {{target.replicas}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [scale, "{{target.ref}}", "--replicas={{target.replicas}}"]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Scale the workload back up (or re-apply it from source)]
+rationale: checked on a Deployment and a StatefulSet in two apps - 37-40 of 40 s bad, fix restores

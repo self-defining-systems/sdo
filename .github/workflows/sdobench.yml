@@ -1,0 +1,73 @@
+name: SDOBench
+on:
+  push:
+    branches: [main]
+    paths: ['sdobench/**', '.github/workflows/sdobench.yml']
+  pull_request:
+    paths: ['sdobench/**', '.github/workflows/sdobench.yml']
+  workflow_dispatch:
+concurrency:
+  group: sdobench-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  go:
+    name: SDOBench Go build, vet, test, lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdobench
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # The module has no dependencies (no go.sum), so there is nothing to cache.
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: sdobench/go.mod
+          cache: false
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+      - run: go vet ./...
+      - run: make build
+      # Below the job limit, so a hung test panics with its goroutines (and the lab waits print their logs) before Actions cancels the job.
+      - run: go test -timeout 8m ./...
+      - name: fault lint, fault check, pack check (every pack)
+        run: |
+          set -e
+          for p in examples/*/; do
+            bin/sdobench fault lint --pack "$p"
+            # fault check lists every instance and admission point: show only its summary unless it fails.
+            if out=$(bin/sdobench fault check --pack "$p" 2>&1); then echo "$out" | tail -1; else echo "$out"; exit 1; fi
+            bin/sdobench pack check --pack "$p"
+          done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: strict YAML (standard YAML 1.2, read the same by the Go reader)
+        run: |
+          python -m pip install --quiet pyyaml==6.0.2
+          python scripts/check-yaml.py
+      - name: no outside benchmark names
+        run: bash scripts/check-names.sh
+  viewer:
+    name: SDOBench viewer types and page up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdobench
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: sdobench/go.mod
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdobench/viewer/package-lock.json
+      - run: make viewer-check

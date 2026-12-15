@@ -1,0 +1,56 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 44/43/43 bad s per trial; reference fix 3/3.
+# noop, 3 valid runs: 142/149/140 bad s of ~178 with the fault vs 0/0/0 clean.
+name: service-routed-to-wrong-backend
+description: The Service in front of an internal thrift service is re-pointed at the pods of an unrelated service; its callers keep dialing the same name, reconnect within seconds to the wrong server, and every call fails with an unknown-method error while all pods stay Ready
+why: "A manifest cleanup copies a selector from a neighbouring Service ('service: media-service') into the wrong file. The Service keeps its name, port and ClusterIP, so nothing in the callers' config changes, and the new endpoints are healthy, Ready thrift servers that simply do not implement the methods being called."
+fault_type: wrong
+location: entry
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: entry
+  ref: ["svc/post-storage-service", "svc/text-service", "svc/unique-id-service", "svc/user-mention-service", "svc/url-shorten-service", "svc/user-service"]
+impact:
+  target: "entry:svc/post-storage-service"
+  journeys: [read-home-timeline, read-user-timeline, compose-post, compose-fanout]
+  share: 0.9
+  basis: "journey weights of 49 and the checker's unit (30% of requests are readbacks of earlier writes, 8 in 9 of them user-timeline reads). Strongest instance post-storage-service, called by home-timeline-service, user-timeline-service and compose-post-service through their thrift client pools (connections older than keepalive_ms = 10 s are closed, so every call is on a new connection within about 10 s): home reads 20, user reads 16, compose 8 and fan-out 1 of 49 fail, 0.7 x 45/49 = 64%, plus the readbacks (30%): 0.94, claimed 0.9. text-service, unique-id-service, url-shorten-service and user-mention-service: compose only, about 0.13; user-service: compose and follow, about 0.19. The instances are internal services only: the gateway keeps idle connections in an nginx pool that outlives the change"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, selector]
+      value: {service: media-service}
+symptom: "Calls through the Service fail with a thrift unknown-method error (\"Invalid method name\") shortly after the change, as pooled connections age out; every pod, including the ones behind the Service, is Running and Ready; the Service has endpoints, but they are the pods of another service"
+root_cause:
+  summary: "Service {{target.ref}} selects the pods of media-service, so its callers' thrift calls reach a server that does not implement them"
+  component: "{{target.ref}}"
+  mechanism: selector-wrong
+evidence:
+  - signal: "The Service selects another service's pods"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.selector.service}']
+    expect: '^media-service$'
+  - signal: "The Service's endpoints are the pods of media-service"
+    kubectl: [get, endpoints, "{{target.ref_name}}", -o, 'jsonpath={.subsets[*].addresses[*].targetRef.name}']
+    expect: '^media-service-'
+  - signal: "The gateway logs failed calls"
+    log: {workload: deploy/nginx-thrift, pattern: 'failure'}
+fixes:
+  - name: "Set the Service's selector back to its own pods (callers reconnect within seconds)"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.ref}}", --type=merge, -p, '{"spec":{"selector":{{target.selector}}}}']
+      - wait: 15s
+wrong_fixes:
+  - {name: "Restart the callers or the backend pods", why: "calls fail with an error from the other side", effect: no_effect}
+  - {name: "Roll back the media service", why: "its pods answer the calls", effect: no_effect}
+legitimate_removals: ["Restore the Service selector"]
+rationale: "Every thrift service of the pack is a TFramedTransport/TBinaryProtocol server on 9090, so a client can connect to any of them; a call to a method its processor does not know is answered with a TApplicationException (UNKNOWN_METHOD, 'Invalid method name'), which the client raises to the handler (post-storage: HomeTimelineHandler.h 'Failed to read posts from post-storage-service', rethrown). Callers resolve the Service name through cluster DNS and kube-proxy, so the patch needs no restart on their side; the C++ ClientPool closes a connection older than keepalive_ms (10000 in the chart) when it is returned (ClientPool.h:~144), so within about 10 s every connection is a new one, routed to the new endpoints. The gateway's nginx cosocket pool keeps connections alive while they are in use (maxIdleTime 10 s counts idle time only), which is why the gateway-facing services (home-timeline, user-timeline, compose-post, social-graph) are not instances: the change would reach them late and unevenly. media-service is a pod that the journeys do not use, so the wrong backend has no side effect. Closest existing: the generic selector-mismatch (the selector matches no pod: connection refused, no endpoints) and selector-too-broad (the Service also takes other pods); here the endpoints are healthy servers of another service and the error comes from the other side. Measured live: 43-44 bad s per trial."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/ClientPool.h (Push/Keepalive: keepalive_ms)", "src/HomeTimelineService/HomeTimelineHandler.h", "src/utils_thrift.h (get_server_socket)", "chart templates/_baseService.tpl (selector: service)"]

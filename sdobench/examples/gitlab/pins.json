@@ -1,0 +1,12 @@
+{
+  "gitlab_chart": {
+    "name": "gitlab",
+    "version": "10.5.4",
+    "app_version": "v19.5.3",
+    "url": "https://gitlab-charts.s3.amazonaws.com/gitlab-10.5.4.tgz",
+    "sha256": "aabc14c99bfc5829a54ecefdc99b2c2f16257e892fddf6425929dfd69375c62c",
+    "repository": "https://charts.gitlab.io",
+    "source": "https://gitlab.com/gitlab-org/charts/gitlab"
+  },
+  "checked_with": {"helm": "v3.20.2", "kubernetes": "1.30.0"}
+}

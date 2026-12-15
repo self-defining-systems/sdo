@@ -1,0 +1,55 @@
+name: gitaly-repository-readonly
+description: The directories of one project's repository on gitaly's volume lost their write permission (as after a restore or a manual copy that kept the wrong modes); reads, clones and the web pages of that project work, but every commit to it fails, and other projects are fine
+why: "A restore or a manual copy of a repository leaves its directories with the wrong permissions. Reading and cloning work, but every write to that one project fails."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-gitaly:8075"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  container: gitaly
+  protocol: shell
+  # root/fuzz-2 is project 2 on a fresh deploy (up.sh creates fuzz-1..3 in order); its hashed path is sha256("2")
+  statement: 'R=/home/git/repositories/@hashed/d4/73/d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35.git; [ -d "$R" ] || exit 1; find "$R" -type d -exec chmod u-w {} +'
+  undo: 'R=/home/git/repositories/@hashed/d4/73/d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35.git; find "$R" -type d ! -perm -u+w -exec chmod u+w {} +'
+  check: 'R=/home/git/repositories/@hashed/d4/73/d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35.git; [ -d "$R" ] || { echo 0; exit 0; }; find "$R" -type d ! -perm -u+w | wc -l'
+impact:
+  target: "dependency:sts/gitlab-gitaly:8075"
+  journeys: [commit-file]
+  share: 0.015
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Only commits to root/fuzz-2 fail (one of three projects), reads and the readback are fine: 1/3 x (1-0.3) x (2)/31 = 0.045; measured (pack README, admitted as a small impact): noop 10, 16, 4 bad s. Claimed 0.015."
+  below_floor: "admitted live: commits to one of three projects fail, 4-16 noop bad s of ~190 (pack README)"
+symptom: Commits to root/fuzz-2 through the API answer HTTP 400 with "permission denied" in the message; reads of its files, its git refs and every request about root/fuzz-1 and fuzz-3 are fine; nothing restarts or turns unready
+root_cause:
+  summary: "The directories of root/fuzz-2's repository (@hashed/d4/73/d4735e3a....git) on gitaly's volume are not writable by the git user, so gitaly cannot write new objects or refs and every commit to that project fails with permission denied"
+  component: sts/gitlab-gitaly
+  location: data
+  fault_type: unavailable
+  mechanism: permission-removed
+evidence:
+  - signal: "Gitaly logs permission denied while writing objects of one repository"
+    log: {workload: sts/gitlab-gitaly, pattern: 'permission denied'}
+  - signal: "Directories of the repository have no write permission"
+    exec:
+      workload: sts/gitlab-gitaly
+      container: gitaly
+      command: [sh, -c, 'find /home/git/repositories/@hashed -type d ! -perm -u+w | head -n 3']
+    expect: '@hashed/'
+fixes:
+  - name: Give the git user write permission on the repository directories back
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-gitaly, -c, gitaly, --, sh, -c, 'find /home/git/repositories -type d ! -perm -u+w -exec chmod u+w {} +']
+legitimate_removals: ["Chmod u+w the repository directories (or restore their ownership and modes)"]
+rationale: 'Gitaly writes new objects into the repository (objects/<xx>/ directories and a quarantine directory) and updates refs there; it runs as uid 1000 and the files are owned by it, so only the directory modes stop it. Measured on kind (gl3): with the directories of project 2 made u-w, a commit to fuzz-2 answered 400 "... objects/a3/...: permission denied" while a commit to fuzz-1 answered 201, README raw of fuzz-2 200, info/refs of fuzz-2 200; gitaly logged "permission denied"; after chmod u+w no directory was left without write permission and commits worked. check-instance (fault held 45 s): 4 of 46 seconds bad (a third of the commit-file journeys pick fuzz-2), both evidence signals shown; after the fix 0 bad s and the fault inactive. On a fresh deploy every repository directory is u+w (802 of 802), so the undo puts back exactly that. Restarting gitaly does not help (the modes live on the volume). Closest generic faults: none on gitaly volumes; dependency-writes-blocked on a database is the analogue for postgres.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["gitaly: internal/gitaly/storage (hashed storage layout @hashed/<aa>/<bb>/<sha256(project id)>.git)", "lib/api/files.rb (POST /projects/:id/repository/files)"]

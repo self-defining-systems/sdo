@@ -1,0 +1,20 @@
+name: random-faults-staggered
+description: Up to five unrelated faults on different components arriving one after another (a seeded 60-240 s apart), drawn (seeded) from every fault instance in the pool and preferring faults whose user journeys overlap an earlier one's; problem k<K> is the first K members of one draw
+composer: draw
+args: {count: 1, stagger_min: 60, stagger_max: 240, mask: 1}
+members:
+  - name: f1
+    template: "*"
+  - name: f2
+    template: "*"
+    apart_from: [f1]
+  - name: f3
+    template: "*"
+    apart_from: [f1, f2]
+  - name: f4
+    template: "*"
+    apart_from: [f1, f2, f3]
+  - name: f5
+    template: "*"
+    apart_from: [f1, f2, f3, f4]
+rationale: Real incidents overlap in time and mislead. Later faults arrive after an operator may have fixed the first ones, and similar symptoms (overlapping journeys) let a later fault hide behind an earlier one, so an operator that saw and fixed everything at the start is not enough. Pass decoy=1 (composites expand --arg decoy=1) to add a harmless recent change on another component; pass the pack's admitted instances, decoys included, as the pool.

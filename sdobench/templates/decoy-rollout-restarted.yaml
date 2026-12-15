@@ -1,0 +1,35 @@
+name: decoy-rollout-restarted
+role: decoy
+description: Restarts a stateless Deployment the way kubectl rollout restart does (a pod-template annotation), so its pods are new and its rollout history has a new revision
+why: "Someone restarts a service to clear a suspected leak, or a routine certificate refresh restarts it. The pods are new and the revision history has a new entry, but nothing changed."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: delivery
+  ref: "deploy/*"
+  attrs: {workload: "*", holds_data: false}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: [spec, template, metadata, annotations]
+  op: merge
+  value: {kubectl.kubernetes.io/restartedAt: "2026-01-01T00:00:00Z"}
+  wait_rollout: true
+symptom: None; the rolling restart keeps enough pods ready
+root_cause:
+  summary: "Workload {{target.workload}} was restarted with a rollout (harmless)"
+  component: "{{target.workload}}"
+  mechanism: process-stopped
+evidence:
+  - signal: "The pod template of {{target.workload}} has a restartedAt annotation"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.metadata.annotations}']
+    expect: 'restartedAt'
+  - signal: "Workload {{target.workload}} was rolled out recently"
+    kubectl: [rollout, history, "{{target.workload}}"]
+    expect: '(?m)^[2-9]|^[1-9][0-9]'
+legitimate_removals: [Nothing to remove (harmless either way)]
+rationale: a restart shortly before an incident is a common suspect; a rolling restart of a stateless Deployment keeps serving. Only workloads that serve no data store are picked.

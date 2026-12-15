@@ -1,0 +1,4 @@
+name: rollout-resets-pod-state
+why: a member's rollout replaces the pods that hold another member's effect (a qdisc, a cgroup limit, a frozen process)
+a: rollout
+b: pod-state

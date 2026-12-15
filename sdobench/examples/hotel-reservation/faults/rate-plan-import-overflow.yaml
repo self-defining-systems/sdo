@@ -1,0 +1,64 @@
+# Statement changed after admission (the cache-flush step now leaves a marker key so its undo differs from its statement); not re-run live: re-admit pending.
+name: rate-plan-import-overflow
+description: A bulk import adds 10000 rate plans to rate-db; the rate service fetches the whole inventory for every hotel it misses in the cache, so once the cache is cleared each search answer outgrows memcached's item limit and gRPC's message limit
+why: "A bulk import adds far more records than the app was designed for. A code path that loads the whole set for each lookup then produces responses larger than the cache and the message limits allow."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/mongodb-rate:27017"
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: rate-db
+      statement: 'var d = []; for (var i = 0; i < 10000; i++) { d.push({hotelId: String(1 + i % 80), code: "PROMO", inDate: "2015-04-" + (10 + i % 10), outDate: "2015-04-" + (11 + i % 10), roomType: {bookableRate: 99, code: "KNG", roomDescription: "King sized bed", totalRate: 99, totalRateInclusive: 111.5}}); } db.inventory.insertMany(d);'
+      undo: 'db.inventory.deleteMany({code: "PROMO"})'
+      check: 'print(db.inventory.countDocuments({code: "PROMO"}))'
+  - action: store-statement
+    args:
+      workload: deploy/memcached-rate
+      protocol: memcached
+      statement: 'mc flush_all >/dev/null; sleep 1; mc "set cache_cleared_a 0 0 1" 1 >/dev/null'
+      undo: 'mc flush_all >/dev/null'
+      check: 'n=$(mc "get $(seq -s '' '' 1 80)" | grep -c "^VALUE"); [ "$n" = 0 ] && echo 1 || echo 0'
+      momentary: true
+impact:
+  target: "dependency:deploy/mongodb-rate:27017"
+  journeys: [search]
+  share: 0.23
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); only search reads rate plans: 0.7 x 30/90 = 0.23. Measured (check-instance): 174 failed and 170 slow of 680 requests (searches take 4-6 s, then HTTP 500), 43/46 bad s; claimed 0.23"
+symptom: Every search (/hotels) takes 4-6 s and then fails with HTTP 500 "ResourceExhausted ... received message larger than max"; recommendations, logins and bookings are fine
+root_cause:
+  summary: "The rate-db.inventory grew to 10000+ rate plans; on a cache miss GetRates loads the whole collection for each hotel, the value is too large for memcached (the set fails silently) and the rate reply exceeds gRPC's 4 MB limit"
+  component: deploy/mongodb-rate
+  mechanism: data-volume
+evidence:
+  - signal: A search sent from inside the frontend pod fails on gRPC's message size limit (no service logs it)
+    exec:
+      workload: deploy/frontend
+      command: [curl, -s, -m, '20', 'http://localhost:5000/hotels?inDate=2015-04-10&outDate=2015-04-12&lat=38.02&lon=-122.1']
+    expect: 'received message larger than max'
+  - signal: The rate-db.inventory holds far more rate plans than hotels (80)
+    store: {workload: deploy/mongodb-rate, protocol: mongo, database: rate-db, query: 'print(db.inventory.countDocuments({}))'}
+    expect: '^[0-9]{4,}$'
+  - signal: Memcached-rate keeps no items although the rate service sets them on every miss
+    store: {workload: deploy/memcached-rate, protocol: memcached, query: 'mc stats | grep -E "curr_items"'}
+    expect: 'curr_items 0'
+fixes:
+  - name: Remove the imported rate plans (then the next miss caches the small inventory again)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/mongodb-rate, --, mongo, --quiet, --eval, 'db.inventory.deleteMany({code: "PROMO"})', rate-db]
+legitimate_removals: [Revert the import (delete the added rate plans)]
+rationale: 'services/rate/server.go:132-170: on a memcached miss for a hotel, GetRates runs Find(bson.D{}) on the whole inventory (not filtered by hotel), appends every plan and caches the concatenation under that hotel id with go s.MemcClient.Set (error ignored). Search then returns one hotel id per plan. Measured: 27 plans (seed) 5 ms per search; 3000 extra plans 0.3 s; 10000 extra plans 4-6 s and HTTP 500 (4.37 MB vs 4 MB gRPC limit), memcached curr_items 0 (values over 1 MB refused). The import alone is latent: cached values never expire, so searches stay fast until the cache is cleared; the entry clears it (as a memcached restart or eviction would). No service logs the failure: search returns the error and the frontend writes it to the client without logging (services/frontend/server.go:247-250), and the memcached set error is dropped, so the evidence is a reproduced request, the inventory size and an empty cache. Restarting memcached-rate or the rate service does not help; nothing to roll back. Closest generic faults: dependency-delay or dependency-unreachable on mongodb-rate are masked by the cache (rates are cached forever).'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/rate/server.go (GetRates), services/search/server.go (Nearby), cmd/rate/db.go (27 seed plans)]

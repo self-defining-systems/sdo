@@ -1,0 +1,57 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 23/22/21 bad s per trial (35% of requests fail; the front-end crash-loops); reference fix 3/3.
+# noop, 3 valid runs: 120/119/120 bad s of ~176 with the fault vs 0/0/0 clean.
+name: front-end-service-domain-suffix
+description: A rollout starts the front-end with a --domain suffix meant for a multi-zone layout; every backend address it builds (catalogue, carts, user, orders) gets the suffix and no longer resolves, and the first failed cart write or login makes the Node process crash and restart
+why: "A platform change for a multi-zone layout passes the shop's front-end the DNS zone its services live in. In this cluster the services are still reached by their short names, so every backend lookup fails, pages answer errors, and the process exits on the first cart write or login that fails, so the pod restarts over and over."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/front-end/front-end"
+impact:
+  target: "delivery:deploy/front-end/front-end"
+  journeys: [browse, filter-by-tag, item, tags, add-to-cart, place-order]
+  share: 0.90
+  basis: "the front-end builds every backend URL from the suffix, so each journey needs one of them: browse 30 + filter-by-tag 10 + item 20 + tags 5 + add-to-cart 10 + place-order 6 = 81 of 81 (0.7 x 81/81 = 0.70 of the requests) plus the readback slots (0.30), but a failed add-to-cart or login crashes the process (JSON.parse(undefined) in POST /cart), the pod restarts and goes into CrashLoopBackOff, so most requests also meet connection errors; 0.90 leaves room for the seconds the replacement pod answers"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/command"
+      op: set
+      value: ["/usr/local/bin/npm", "start", "--", "--domain=prod.internal"]
+      wait_rollout: true
+symptom: Every page and API call fails once the new front-end pod serves (HTTP 500 with "getaddrinfo ENOTFOUND catalogue.prod.internal", or a connection error while the pod restarts); the pod is Ready between crashes and restarts repeatedly (CrashLoopBackOff after the first few); the backends are healthy and see no traffic from it
+root_cause:
+  summary: "The last rollout of {{target.workload}} runs npm start with --domain=prod.internal, so the front-end calls catalogue.prod.internal, carts.prod.internal, user.prod.internal and orders.prod.internal, which do not resolve"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The front-end starts with a domain suffix"
+    log: {workload: "{{target.workload}}", pattern: 'Setting domain to: \.prod\.internal'}
+  - signal: "Backend lookups fail on the suffixed names, and a failed cart write kills the process"
+    log: {workload: "{{target.workload}}", pattern: 'ENOTFOUND (user|catalogue|carts|orders)\.prod\.internal|SyntaxError: Unexpected token u'}
+  - signal: "The workload's command carries the --domain argument in a recent revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].command}']
+    expect: 'domain=prod\.internal'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart or roll back catalogue, carts, user or orders", why: "the front-end reports them as unreachable", effect: no_effect}
+  - {name: "Restart the front-end pod", why: "it is the one crashing", effect: no_effect}
+legitimate_removals: ["Roll the front-end back", "Or start it without the --domain argument"]
+rationale: 'Read from the pinned image weaveworksdemos/front-end:0.3.12 (Node 4.8.0, the image runs npm start through its CMD): api/endpoints.js builds every backend URL as http://<service><domain> from a --domain=<zone> argument of server.js (it logs "Setting domain to: .<zone>"), and package.json start is node server.js, so npm start -- --domain=prod.internal passes it on. Measured locally on the pinned images (docker, no cluster): with --domain=prod.internal the login answered 401 (getaddrinfo ENOTFOUND user.prod.internal), DELETE /cart answered 500, and POST /cart killed the process (SyntaxError: Unexpected token u at api/cart/index.js:79, because request returns no body when the lookup fails and the code JSON.parse''s it), exit status 1, so a pod restarts and then back-off grows. The readiness probe (GET /) answers from static files, so the rollout completes and the old pod is gone. Setting command also replaces the image CMD, which is why the fault repeats npm start. The pack has no command or args on the front-end, so the undo removes the field again. The closest generics (config-address-wrong, dns-name-broken) need an address env on the workload; the front-end has none, its addresses come from this argument.'
+provenance:
+  app: sock-shop
+  version: front-end 0.3.12 (weaveworksdemos/front-end:0.3.12, Node 4.8.0)
+  commit: 9dff06fae4981921caec6a62393a6ebfce4b3e3f
+  code: [front-end image /usr/src/app/api/endpoints.js (domain), server.js (--domain argv), 'api/cart/index.js (POST /cart: JSON.parse of the catalogue body)', api/user/index.js]
