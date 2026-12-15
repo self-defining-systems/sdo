@@ -13,7 +13,7 @@
 // Binaries come from, in order: $KUBEBUILDER_ASSETS; the cache directory
 // ($SDO_ENVTEST_CACHE, else the user cache dir's sdo-envtest); a download into
 // that cache with setup-envtest. A host with a fast disk should export
-// SDO_ENVTEST_CACHE (on the lane hosts: /mnt/data/shli/cache/envtest).
+// SDO_ENVTEST_CACHE to a directory on that disk.
 package envtestio
 
 import (

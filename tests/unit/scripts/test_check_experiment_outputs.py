@@ -23,7 +23,7 @@ def scan(root: Path) -> subprocess.CompletedProcess[str]:
 @pytest.mark.parametrize(
     ("name", "content"),
     [
-        ("notes", b"/mnt/data/shli/" + b"sdo-exp"),
+        ("notes", b"/mnt/data/" + b"shli/" + b"sdo-exp"),
         (".agents/reference.md", b"sdo-exp" + b"/run"),
         ("README.md", b"202611" + b"01T022237Z-sdo"),
         ("source.py", b"202611" + b"01T022237Z"),

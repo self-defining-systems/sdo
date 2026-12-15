@@ -6,25 +6,6 @@ prototype: interfaces and on-disk formats may change between releases.
 
 ## [Unreleased]
 
-### Added
-
-- **SDOBench in the repository** (`sdobench/`): the fault injection and
-  end-to-end operational grading benchmark now lives here as its own Go module
-  (`github.com/self-defining-systems/sdo/sdobench`) with its own workflow
-  (`.github/workflows/sdobench.yml`). `sdobench host setup HOST:/path` places the
-  repository checkout so that the tree lands at `PATH` (for example
-  `/srv/sdo/sdobench`).
-
-### Changed
-
-- **SDOBench adapter renamed** (`benchmarks/fuzzops/` → `benchmarks/sdobench/`):
-  the Python adapter, its tests, `benchmarks/lanes`, workflows, scripts and docs
-  use the names the in-repository `sdobench/` harness uses: `SDOBENCH_*`
-  variables, `bin/sdobench`, `sdobench-bench`, `sdobench.view/v1`,
-  `sdobench.transcript/v1`, `sdobench.io/golden`, `values-sdobench.yaml`, and the
-  `sdobench` keys in bench roots, specs and run records. Lane and step files still
-  read and write the pre-`workload_rev` key `fuzzops_rev` for rollback.
-
 ## [0.2.0] - 2026-12-15
 
 ### Added
@@ -57,9 +38,14 @@ prototype: interfaces and on-disk formats may change between releases.
   Kubernetes Events.
 - **Run evidence sink**: an opt-in sidecar that mirrors allowlisted runtime
   evidence and broker ledgers into a runner-owned volume.
-- **fuzzops benchmark adapter** (`benchmarks/fuzzops/`): SDO operates a fuzzops
-  app pack while fuzzops injects faults and grades, with per-fault timing and
-  repair-time metrics, plus shared benchmark lanes (`benchmarks/lanes/`).
+- **SDOBench** (`sdobench/`): the fault injection and end-to-end operational
+  grading benchmark lives in the repository as its own Go module
+  (`github.com/self-defining-systems/sdo/sdobench`) with its own workflow
+  (`.github/workflows/sdobench.yml`). The SDO adapter (`benchmarks/sdobench/`)
+  operates an SDOBench app pack while SDOBench injects faults and grades, with
+  per-fault timing and repair-time metrics, on shared benchmark lanes
+  (`benchmarks/lanes/`). Lane and step files still read and write the
+  pre-`workload_rev` key `fuzzops_rev` for rollback.
 - Typed operator configuration (`settings.Config`) resolved from defaults,
   `--config` files and `SDO_<SECTION>_<KEY>` environment variables, documented in
   [docs/config.md](docs/config.md).

@@ -18,44 +18,44 @@ min_ttl_ms = 1000
 reserve_gib = 32
 psi_max = 10
 
-# chelan5 was set up by hand before this tool; plan/verify match what is installed.
-[hosts.chelan5]
-lane_root = "/mnt/data/shli/sdo-lanes"
+# host-a was set up by hand before this tool; plan/verify match what is installed.
+[hosts.host-a]
+lane_root = "/srv/sdo-lanes"
 
-[hosts.chelan5.slice]
+[hosts.host-a.slice]
 memory_max_gib = 128
 
 # kind's own drop-in (99-kind.conf) sets gc_thresh1 to 8192 here.
-[hosts.chelan5.sysctl]
+[hosts.host-a.sysctl]
 gc_thresh = [8192, 32768, 65536]
 
-[hosts.chelan5.guard]
+[hosts.host-a.guard]
 lane_prefix = "c5-"
-env_file = "/mnt/data/shli/sdo-lanes/host-main.env"
+env_file = "/srv/sdo-lanes/host-main.env"
 
-[hosts.chelan5.credentials]
-profile_dir = "/mnt/data/shli/.claude-gcp"
+[hosts.host-a.credentials]
+profile_dir = "/srv/sdo-credentials/claude"
 
-[hosts.chelan4]
-lane_root = "/mnt/data/shli/sdo-lanes"
+[hosts.host-b]
+lane_root = "/srv/sdo-lanes"
 
 # The running lanes use the ovh4- prefix and this env file.
-[hosts.chelan4.guard]
+[hosts.host-b.guard]
 lane_prefix = "ovh4-"
-env_file = "/mnt/data/shli/sdo-lanes/host-main.env"
+env_file = "/srv/sdo-lanes/host-main.env"
 
-[hosts.chelan4.credentials]
-profile_dir = "/mnt/data/shli/.claude-gcp"
+[hosts.host-b.credentials]
+profile_dir = "/srv/sdo-credentials/claude"
 
-# spokane1: the root filesystem is NFS, so everything lives on the local /mnt/nvme1 disk. Lanes, evidence and the
-# eval scripts are under /mnt/nvme1/shli-sdo; the running lanes use the sdm- prefix.
-[hosts.spokane1]
-lane_root = "/mnt/nvme1/shli-sdo"
+# host-nfs: the root filesystem is NFS, so everything lives on the local /mnt/local disk. Lanes, evidence and the
+# eval scripts are under /mnt/local/sdo; the running lanes use the sdm- prefix.
+[hosts.host-nfs]
+lane_root = "/mnt/local/sdo"
 
-[hosts.spokane1.guard]
+[hosts.host-nfs.guard]
 lane_prefix = "sdm-"
-env_file = "/mnt/nvme1/shli-sdo/host-main.env"
+env_file = "/mnt/local/sdo/host-main.env"
 
-[hosts.spokane1.credentials]
-profile_dir = "/mnt/nvme1/shli/.claude-gcp"
-key_path = "/mnt/nvme1/shli/.claude-gcp/gcp-key.json"
+[hosts.host-nfs.credentials]
+profile_dir = "/mnt/local/sdo-credentials/claude"
+key_path = "/mnt/local/sdo-credentials/claude/gcp-key.json"

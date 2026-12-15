@@ -50,7 +50,7 @@ A failed read neither marks nor clears the lane. The lane is released as the res
 
 ```yaml
 hosts:
-  spokane1:
+  host-a:
     crashloop: {restarts: 10, window: 10m}
 ```
 
@@ -81,7 +81,7 @@ signs, once per manager tick and per host.
 
 ```yaml
 hosts:
-  spokane1:
+  host-a:
     health: {probe_timeout: 10s, ip_slow: 2s, slow_probes: 2, good_probes: 3}
 ```
 
@@ -126,7 +126,7 @@ of every lane slice on the host.
 
 ```yaml
 hosts:
-  spokane1:
+  host-a:
     health: {lane_cpu_psi_some: 60, lane_mem_psi_full: 20}
 ```
 

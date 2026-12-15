@@ -53,7 +53,7 @@ give each root an alias with the same lock inodes. From the run's code root:
     --alias /existing/social-parallel-root/opus-pool
 )
 export SDO_OPUS_POOL_MODE=per_host
-export SDO_OPUS_POOL_HOST_ID=chelan5
+export SDO_OPUS_POOL_HOST_ID=host-a
 export SDO_OPUS_MAX_SESSIONS=4
 export SDO_OPUS_POOL_HOST_PATH=/opt/sdo-parallel/opus-pool
 unset SDO_OPUS_POOL_NFS_SERVER SDO_OPUS_POOL_NFS_PATH
@@ -109,8 +109,8 @@ legacy default login. This mode applies to every Claude role and model. Every
 lane receives a primary alias; healthy accounts are assigned round-robin, giving
 each lane a distinct primary when enough accounts exist. A configured lane never
 falls back to an unmanaged default login. Legacy modes keep their existing login
-and capacity behavior. Initial rollout is restricted to chelan4 astronomy lanes;
-chelan5 keeps its current default login until separately authorized. Do not export
+and capacity behavior. Initial rollout is restricted to one host's astronomy lanes;
+other hosts keep their current default login until separately authorized. Do not export
 or copy account credentials between hosts.
 
 Run `scripts/prepare_claude_accounts.py` on the account's own host. It captures
@@ -133,7 +133,7 @@ without hiding healthy peers.
     --slot 2 --slot 3 --slot 4  # Optional: only these cswap slots are assignable or failover targets.
 )
 export SDO_OPUS_POOL_MODE=per_account
-export SDO_OPUS_POOL_HOST_ID=chelan4
+export SDO_OPUS_POOL_HOST_ID=host-b
 export SDO_OPUS_POOL_HOST_PATH=/opt/sdo-parallel/account-pool
 export SDO_OPUS_POOL_DIR=/host/account-pool
 export SDO_CLAUDE_ACCOUNTS_SECRET=sdo-claude-accounts

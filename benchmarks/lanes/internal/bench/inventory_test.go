@@ -22,7 +22,7 @@ const vcHost = `hosts:
   h:
     local: true
     provider: vcluster
-    entry_host: 192.168.1.108
+    entry_host: 192.0.2.8
     host_kubeconfig: /etc/shared/kubeconfig.yaml
     staging: /s
     kubeconfigs: /k
@@ -44,7 +44,7 @@ func TestVclusterHostDefaultsItsClusterCommandsAndEnv(t *testing.T) {
 	}
 	env := strings.Join(h.EnvList(), " ")
 	for _, want := range []string{"SDOBENCH_LANE_PROVIDER=vcluster", "BENCH_LANE_PROVIDER=vcluster", "BENCH_EVIDENCE_MODE=pull",
-		"SDOBENCH_ENTRY_HOST=192.168.1.108", "VCLUSTER_HOST_KUBECONFIG=/etc/shared/kubeconfig.yaml"} {
+		"SDOBENCH_ENTRY_HOST=192.0.2.8", "VCLUSTER_HOST_KUBECONFIG=/etc/shared/kubeconfig.yaml"} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env %q lacks %s", env, want)
 		}
@@ -103,7 +103,7 @@ func TestWorkloadEnvIsMergedOnlyIntoStepsOfThatWorkload(t *testing.T) {
 
 func TestVclusterHostValidation(t *testing.T) {
 	for name, tc := range map[string]struct{ from, to, want string }{
-		"no entry host":   {"    entry_host: 192.168.1.108\n", "", "needs entry_host"},
+		"no entry host":   {"    entry_host: 192.0.2.8\n", "", "needs entry_host"},
 		"no kubeconfig":   {"    host_kubeconfig: /etc/shared/kubeconfig.yaml\n", "", "needs host_kubeconfig"},
 		"unknown":         {"provider: vcluster", "provider: nomad", "want kind, vcluster or eks"},
 		"kind with entry": {"provider: vcluster", "provider: kind", "belong to provider vcluster"},

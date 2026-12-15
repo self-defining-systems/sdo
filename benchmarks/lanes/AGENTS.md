@@ -33,7 +33,6 @@ Adapters stay with their benchmark and plug in through the contract:
 ## Build and test
 
 ```bash
-source /mnt/data/shli/cache/env.sh
 cd benchmarks/lanes && go build -o bin/lanes ./cmd/lanes && go test -tags=integration ./...
 ```
 
@@ -68,7 +67,7 @@ Nobody types `systemctl`. A host declares its lane block in hosts.yaml and the c
 
 ```yaml
 hosts:
-  spokane1:
+  host-a:
     reserve: {cpus: "88-111,200-223", memory: 400Gi, host_reserve_cpus: 2}   # or {cores: 24, numa: 3}
     isolation: one-way-ok     # optional: allow lanes on this host with no active reservation (rows are flagged)
 ```

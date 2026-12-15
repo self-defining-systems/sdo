@@ -149,11 +149,11 @@ func TestArmWithWorkAndNoProgressAlarms(t *testing.T) {
 func TestHostOverItsBudgetAlarmsAndClears(t *testing.T) {
 	l := newLab(t)
 	e := l.add(alarmPlan)
-	l.fb.capacity = Capacity{Hosts: []HostInfo{{Name: "spokane1", Load5: 120, MaxLoad5: 100}, {Name: "chelan4", Load5: 10, MaxLoad5: 100},
-		{Name: "sdovm", Free: 5 << 30, MinFree: 20 << 30}, {Name: "down", Load5: 999, MaxLoad5: 1, Error: "unreachable"}}}
+	l.fb.capacity = Capacity{Hosts: []HostInfo{{Name: "host-a", Load5: 120, MaxLoad5: 100}, {Name: "host-b", Load5: 10, MaxLoad5: 100},
+		{Name: "host-vm", Free: 5 << 30, MinFree: 20 << 30}, {Name: "down", Load5: 999, MaxLoad5: 1, Error: "unreachable"}}}
 	l.tick(e)
 	l.tick(e)
-	if got := l.fb.kinds(); !reflect.DeepEqual(got, []string{"host-pressure spokane1", "host-pressure sdovm"}) {
+	if got := l.fb.kinds(); !reflect.DeepEqual(got, []string{"host-pressure host-a", "host-pressure host-vm"}) {
 		t.Fatalf("alarms %v", got)
 	}
 	l.fb.capacity.Hosts[0].Load5 = 50

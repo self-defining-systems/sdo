@@ -12,7 +12,7 @@ import (
 )
 
 // Kernel settings are read from /proc/sys, which every user can read: `sysctl` is in /usr/sbin, not on the PATH of a
-// plain ssh session (found live on chelan4, where the reading was silently missing).
+// plain ssh session (found live on a lab host, where the reading was silently missing).
 func TestKernelSettingsAreReadFromProcSysWithoutSysctlOnThePath(t *testing.T) {
 	proc := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(proc, "fs", "inotify"), 0o755))
