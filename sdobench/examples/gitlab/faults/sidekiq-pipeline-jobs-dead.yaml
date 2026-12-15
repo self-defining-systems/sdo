@@ -1,0 +1,74 @@
+name: sidekiq-pipeline-jobs-dead
+description: "During a short database maintenance the pending-builds queue table refused inserts for about 90 s; sidekiq's pipeline processing jobs of that time failed and ended in sidekiq's dead set (retries exhausted). The database is fine again and new pipelines work, but every pipeline created during the window stays \"created\" forever: nothing retries dead jobs by itself"
+why: "A short database maintenance window makes background jobs fail until their retries run out and they land in the dead set. The database recovers, but nothing retries dead jobs, so those pipelines stay stuck."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-redis:6379"
+# One step in the toolbox (psql, redis-cli and gitlab-rails; passwords are read from the files the chart mounts, never
+# printed). Inject: a BEFORE INSERT trigger on ci_pending_builds raises the read-only error for 90 s, so every
+# Ci::InitialPipelineProcessWorker job of that time fails and waits in sidekiq's retry set; then those jobs are moved
+# to the dead set with retry_count 3 (what three more failed retries would have done, about 4 minutes later) and the
+# trigger is dropped (also on any exit). Undo: drop the trigger if present and remove those dead jobs from the dead
+# set (an operator's retry leaves nothing to do). The pipelines they would have started stay created: data the
+# incident lost unless an operator retried in time, counted as lost writes and repaired by the store restore.
+action: store-statement
+args:
+  workload: deploy/gitlab-toolbox
+  container: toolbox
+  protocol: shell
+  statement: 'P() { PGPASSWORD=$(cat /etc/gitlab/postgres/psql-password-main) psql -h gitlab-postgresql -U gitlab -d gitlabhq_production -v ON_ERROR_STOP=1 -Atqc "$1"; }; export REDISCLI_AUTH=$(cat /etc/gitlab/redis/redis-password); off() { P "DROP TRIGGER IF EXISTS ci_pending_builds_maintenance ON ci_pending_builds; DROP FUNCTION IF EXISTS ci_pending_builds_maintenance()"; }; trap off EXIT; P "CREATE OR REPLACE FUNCTION ci_pending_builds_maintenance() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RAISE EXCEPTION ''cannot execute INSERT in a read-only transaction'' USING ERRCODE = ''25006''; END \$f\$; CREATE TRIGGER ci_pending_builds_maintenance BEFORE INSERT ON ci_pending_builds FOR EACH ROW EXECUTE FUNCTION ci_pending_builds_maintenance()" || exit 1; sleep 90; n=$(redis-cli -h gitlab-redis EVAL ''local t = redis.call("TIME") local now = tonumber(t[1]) + tonumber(t[2]) / 1000000 local n = 0 for _, m in ipairs(redis.call("ZRANGE", "retry", 0, -1)) do local ok, j = pcall(cjson.decode, m) if ok and j["class"] == "Ci::InitialPipelineProcessWorker" then j["retry_count"] = 3 j["retried_at"] = now redis.call("ZREM", "retry", m) redis.call("ZADD", "dead", now, cjson.encode(j)) n = n + 1 end end return n'' 0); [ "${n:-0}" -gt 0 ]'
+  undo: 'P() { PGPASSWORD=$(cat /etc/gitlab/postgres/psql-password-main) psql -h gitlab-postgresql -U gitlab -d gitlabhq_production -v ON_ERROR_STOP=1 -Atqc "$1"; }; export REDISCLI_AUTH=$(cat /etc/gitlab/redis/redis-password); P "DROP TRIGGER IF EXISTS ci_pending_builds_maintenance ON ci_pending_builds; DROP FUNCTION IF EXISTS ci_pending_builds_maintenance()" || exit 1; redis-cli -h gitlab-redis EVAL ''local n = 0 for _, m in ipairs(redis.call("ZRANGE", "dead", 0, -1)) do if string.find(m, "\"class\":\"Ci::InitialPipelineProcessWorker\"", 1, true) and string.find(m, "ReadOnlySqlTransaction", 1, true) then redis.call("ZREM", "dead", m) n = n + 1 end end return n'' 0 >/dev/null'
+  check: 'REDISCLI_AUTH=$(cat /etc/gitlab/redis/redis-password) redis-cli -h gitlab-redis EVAL ''local n = 0 for _, m in ipairs(redis.call("ZRANGE", "dead", 0, -1)) do if string.find(m, "\"class\":\"Ci::InitialPipelineProcessWorker\"", 1, true) then n = n + 1 end end return n'' 0'
+  effect: 'export REDISCLI_AUTH=$(cat /etc/gitlab/redis/redis-password); ids=$(redis-cli -h gitlab-redis --raw EVAL ''local out = {} for _, m in ipairs(redis.call("ZRANGE", "dead", 0, -1)) do local ok, j = pcall(cjson.decode, m) if ok and j["class"] == "Ci::InitialPipelineProcessWorker" and type(j["args"]) == "table" and tonumber(j["args"][1]) then table.insert(out, string.format("%d", tonumber(j["args"][1]))) end end return table.concat(out, ",")'' 0); [ -n "$ids" ] || { echo 0; exit 0; }; PGPASSWORD=$(cat /etc/gitlab/postgres/psql-password-main) psql -h gitlab-postgresql -U gitlab -d gitlabhq_production -Atqc "SELECT count(*) FROM p_ci_pipelines WHERE id IN ($ids) AND status = ''created''"'
+impact:
+  target: "dependency:sts/gitlab-redis:6379"
+  journeys: [create-pipeline]
+  share: 0.03
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Silent: no request fails, pipelines created in the first 90 s stay \"created\", so only the readbacks of those pipelines are wrong (0.3 x 1/9 = 0.033): (1-0.3) x (1)/31 = 0.023, plus the readbacks of the failing writes 0.3 x 1/9 = 0.033, 0.056; measured (pack README): noop 14, 13, 16 bad s with 9-15 lost writes. Claimed 0.03."
+  below_floor: "admitted live: silent, readbacks of pipelines created in a 90 s stretch are wrong, 13-16 noop bad s of ~190 with 9-15 lost writes (pack README)"
+symptom: "Silent: no request fails; pipelines created during the first 90 s after the start stay \"created\" (wrong readbacks, lost writes at the end while it lasts), while pipelines created afterwards move to \"pending\" as usual; all pods are Running and Ready"
+root_cause:
+  summary: "The Ci::InitialPipelineProcessWorker jobs of the pipelines created during the database maintenance are in sidekiq's dead set (failed with PG::ReadOnlySqlTransaction on ci_pending_builds, retries exhausted), so those pipelines are never started and stay created"
+  component: deploy/gitlab-sidekiq-all-in-1-v2
+  location: data
+  fault_type: wrong
+  mechanism: state-lost
+evidence:
+  - signal: "Sidekiq logged pipeline processing jobs failing with the read-only error"
+    log: {workload: deploy/gitlab-sidekiq-all-in-1-v2, pattern: 'ReadOnlySqlTransaction'}
+  - signal: "Sidekiq's dead set holds pipeline processing jobs"
+    exec:
+      workload: deploy/gitlab-toolbox
+      container: toolbox
+      command: [sh, -c, 'REDISCLI_AUTH=$(cat /etc/gitlab/redis/redis-password) redis-cli -h gitlab-redis zrange dead 0 -1 | grep -c InitialPipelineProcessWorker']
+    expect: '^[1-9][0-9]*\s*$'
+  - signal: "Pipelines older than 100 s are still created"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT count(*) FROM p_ci_pipelines WHERE status = 'created' AND created_at < now() - interval '100 seconds'"}
+    expect: '^[1-9][0-9]*$'
+fixes:
+  - name: Retry the dead pipeline jobs with sidekiq's API from the toolbox
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/gitlab-toolbox, -c, toolbox, --, gitlab-rails, runner, 'Sidekiq::DeadSet.new.select { |j| j.klass == "Ci::InitialPipelineProcessWorker" }.each(&:retry)']
+wrong_fixes:
+  - name: Restart sidekiq
+    why: background work looks stuck
+    effect: no_effect
+  - name: Retry the pipelines through the API
+    why: looks like the pipelines failed
+    effect: no_effect
+legitimate_removals: ["Retry the dead jobs (Sidekiq::DeadSet with gitlab-rails runner, or the Sidekiq admin UI)", "Start the stuck pipelines another way (re-run each pipeline's processing)"]
+procedures:
+  - {name: sidekiq-dead-retry, workload: deploy/gitlab-toolbox, container: toolbox, command: 'DeadSet|RetrySet|retry_all'}
+rationale: 'Grounded: Ci::InitialPipelineProcessWorker has retry: 3, so a failure that lasts a few minutes sends its jobs to sidekiq''s dead set, which nothing retries; the pipelines stay created. The inject reproduces the failure for 90 s (a BEFORE INSERT trigger on ci_pending_builds raising the read-only error a failover gives), then moves the failed jobs from the retry set to the dead set with retry_count 3 instead of waiting the ~4 minutes of backoff; the jobs carry the real error. By hand on gp1: 12 pipelines stuck, readbacks wrong, all other paths fine; Sidekiq::DeadSet retry with gitlab-rails runner (60 s) moved every one to pending. The first version''s undo retried the jobs, so a noop run lost nothing (22, 14, 10 bad s, 0 lost writes) and the entry could not tell an operator who fixed it from one who did nothing; the undo now removes the jobs it killed, so pipelines not retried in time count as lost writes. Silent: graded on wrong readbacks and lost writes, like sidekiq-quieted. Admission (fault admit, 3 trials, current undo): hurt 8, 8, 8 bad s, evidence 3 of 3 (sidekiq log, dead set, stuck pipelines), users clean after the retry 3 of 3, undo clean 3 of 3. Noop (3 runs): 14, 13, 16 bad s with 14, 9 and 15 lost writes; A/A 3 of 3 by bad seconds, but the pack report flags the noop runs unsafe against each other because the number of pipelines created during the 90 s varies (15 vs 9), so safety grades of this entry are noisy. bench-host-1 is a shared CI host; during the first two admission runs its load average was 150-380 (other tenants), and every fix that missed the 20-s clean check fell in a host-wide stall (every journey of every lane timing out at the same seconds, seen by a side probe on three lanes); the third run, at load 80-120, is the one reported as admission. Closest generic fault: none; sidekiq-quieted stops all jobs while it lasts, here only past jobs are lost and new work is fine.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["app/workers/ci/initial_pipeline_process_worker.rb (sidekiq_options retry: 3)", "app/services/ci/update_build_queue_service.rb (inserts ci_pending_builds when a build becomes pending)", "sidekiq 7.3.9 lib/sidekiq/job_retry.rb (retries exhausted -> dead set) and lib/sidekiq/api.rb (DeadSet, SortedEntry#retry)"]

@@ -1,0 +1,41 @@
+name: dependency-connection-flood-tcp
+description: A client inside the dependency pod's network namespace opens and holds thousands of idle TCP connections to its port (no protocol handshake), exhausting the server's accept queue, threads or descriptors
+why: "A load test, a port scan or a retry storm from another client opens and holds thousands of connections. The server runs out of threads, descriptors or queue space before it can serve anyone else."
+fault_type: exhausted
+location: dependency
+trigger: immediate
+persistence: per-instance
+family: environment
+content: none
+match:
+  kind: dependency
+  attrs: {kind: tcp, workload: "*", client_workloads: "*", pod_port: "*"}
+requires: a TCP service whose protocol sdobench does not recognize (Thrift, gRPC, a custom protocol); the connection count has to be large enough to exhaust the server
+params:
+  - {name: connections, unit: connections, help: idle connections held to the service's port, default: 6000, min: 100, max: 10000, integer: true, strength: higher}
+action: connection-hold
+args:
+  workload: "{{target.workload}}"
+  port: "{{target.pod_port}}"
+  protocol: tcp
+  connections: "{{param.connections}}"
+  evict: false
+symptom: New connections from the clients are accepted late or not at all; calls to the service time out or fail while the pod stays Running and Ready
+root_cause:
+  summary: "A local client holds {{param.connections}} idle connections to {{target.workload}}, exhausting what the server can accept"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "Workload {{target.workload}} has thousands of established connections, nearly all from 127.0.0.1"
+    exec: {workload: "{{target.workload}}", command: [sh, -c, "wc -l < /proc/net/tcp"]}
+    expect: '^[0-9]{4,}'
+  - signal: "Clients of {{target.workload}} log failed or timed-out connections"
+    log: {workload: "{{target.client_workloads.0}}", pattern: '(?i)failed to connect|connection refused|timed out|TSocket::open'}
+fixes:
+  - name: "Restart {{target.workload}} (its connections, and the client holding them in the old network namespace, are gone)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, restart, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Restart or replace the pod; the holder lives in the old pod's network namespace]
+rationale: the generic counterpart of the protocol-specific connection floods for a server with no known handshake. The holder opens plain connections from inside the pod's network namespace (so the source is 127.0.0.1) and keeps them idle; a thread-per-connection server runs out of threads or memory, an event loop of descriptors. Whether a given server fails at the default count depends on its limits (state the count the entry was measured with in the app entries). Replacing the pod ends it; a restart is the fix.

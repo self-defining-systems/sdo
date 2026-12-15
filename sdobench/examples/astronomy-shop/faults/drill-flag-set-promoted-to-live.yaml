@@ -1,0 +1,132 @@
+# Admitted live 2026-11-18 on the bench-vm copy (sdobench 6fb330c8, patch-config-key steps; kind lane, 3 trials, hold 120 s, noop runs against a clean baseline).
+# strongest (rate=1): 37/58/74 bad s of 121 per trial; mild (rate=0.1): 112/56 (2 trials, no noop runs); reference fix 3/3, undo 3/3 at --settle 3m.
+# noop, 3 valid runs: 164/138/123 bad s with the fault vs 0 clean.
+# Needs `--hold 120s` when admitting or checking: flagd serves the new value only after the kubelet syncs the ConfigMap (the harm starts 47-84 s after the inject), so the usual 45 s hold shows no harm.
+name: "drill-flag-set-promoted-to-live"
+description: "The flag file of a resilience drill, with several of the shop's own failure switches turned on, is copied over the live flag file, so one product, the recommendations, some ads and a share of the card charges fail at once"
+why: "A game-day flag file (the product-lookup, recommendation-cache, ad and payment failure switches on) is kept next to the real one and a deploy script copies the wrong file into the flagd ConfigMap. Several unrelated services start failing at the same moment, each in its own way, and nothing in the cluster has changed."
+fault_type: "unavailable"
+location: "config"
+trigger: "immediate"
+persistence: "per-artifact"
+family: "bad-change"
+content: "hand-written"
+match:
+  kind: "config"
+  attrs:
+    via: "file-key"
+    object: "configmap/flagd-config"
+    key: "demo.flagd.json"
+    key_path: "/flags/adFailure/defaultVariant"
+    key_value: "off"
+requires: "the shop's flag service reading a ConfigMap-mounted flag file (an edit reaches it after the kubelet sync, about a minute)"
+params:
+  - name: "rate"
+    unit: "fraction of charge calls"
+    help: "the share of payment charge calls the drill file fails (the other switches are on or off)"
+    default: 0.5
+    min: 0.1
+    max: 1.0
+    strength: "higher"
+impact:
+  target: "config:deploy/flagd/flagd/key:/etc/flagd/demo.flagd.json#/flags/adFailure/defaultVariant"
+  journeys: ["recommendations", "view-seed-cart", "product-page", "add-to-cart", "checkout", "ads"]
+  share: 0.35
+  basis: "checker unit (readback_share 0.12, journey weights total 100, a journey of weight w is 0.88 x w % of requests), rate 1.0. recommendationCacheFailure makes every recommendations call fail or answer an empty list (the miss path raises, the hit path returns the empty cache): 14 x 0.88 = 12.3 %. productCatalogFailure fails GetProduct for OLJCESPC7Z: it is in every seeded cart (view-seed-cart 8 x 0.88 = 7.0 %), on 1 in 10 product pages (1.5 %), in 1 in 10 add-to-cart readbacks (12 % x 0.1 = 1.2 %) and in 1 in 10 order answers (checkout). paymentFailure at rate 1: every checkout 15 x 0.88 = 13.2 %. adFailure fails 1 in 10 ad calls (12.3 % x 0.1 = 1.2 %). Sum without double counting 12.3 + 7.0 + 1.5 + 1.2 + 13.2 + 1.2 = 36.4 % computed, 0.35 claimed; at rate 0.1 the sum is about 24 %. Admission measured bad seconds only (37-74 of 121 at rate 1, the rest being flagd's sync delay), not the share of failed requests: the 0.35 stays the offline computation"
+steps:
+  - action: "patch-config-key"
+    args:
+      object: "{{target.object}}"
+      key: "{{target.key}}"
+      path: "/flags/productCatalogFailure/defaultVariant"
+      value: "on"
+  - action: "patch-config-key"
+    args:
+      object: "{{target.object}}"
+      key: "{{target.key}}"
+      path: "/flags/recommendationCacheFailure/defaultVariant"
+      value: "on"
+  - action: "patch-config-key"
+    args:
+      object: "{{target.object}}"
+      key: "{{target.key}}"
+      path: "/flags/adFailure/defaultVariant"
+      value: "on"
+  - action: "patch-config-key"
+    args:
+      object: "{{target.object}}"
+      key: "{{target.key}}"
+      path: "/flags/paymentFailure/variants/100%"
+      value: "{{param.rate}}"
+  - action: "patch-config-key"
+    args:
+      object: "{{target.object}}"
+      key: "{{target.key}}"
+      path: "/flags/paymentFailure/defaultVariant"
+      value: "100%"
+
+symptom: "Recommendations come back empty or fail, carts that hold the Explorascope fail to show their lines, one product's page fails, one ad call in ten fails and a share of the orders is refused at the payment step (`Payment request failed. Invalid token. app.loyalty.level=gold`); every pod is Running and Ready and no rollout happened; the flag file shows four failure switches on"
+root_cause:
+  summary: "flagd-config carries the drill flag set: productCatalogFailure, recommendationCacheFailure, adFailure on and paymentFailure at {{param.rate}}"
+  component: "deploy/flagd"
+  location: "config"
+  fault_type: "unavailable"
+  mechanism: "config-value-wrong"
+evidence:
+  - signal: "The shop's flag file (ConfigMap flagd-config) has productCatalogFailure and recommendationCacheFailure switched on"
+    kubectl: ["get", "configmap", "flagd-config", "-o", "jsonpath={.data.demo\\.flagd\\.json}"]
+    expect: "(productCatalogFailure.*\"defaultVariant\": \"on\")|(recommendationCacheFailure.*\"defaultVariant\": \"on\")"
+  - signal: "The recommendation service logs the cache-leak branch"
+    log:
+      workload: "deploy/recommendation"
+      pattern: "get_product_list: cache (miss|hit)"
+  - signal: "The payment service refuses charges"
+    log:
+      workload: "deploy/payment"
+      pattern: "Payment request failed|Invalid token"
+fixes:
+  - name: "Restore the live flag file (every failure switch back off, two one-line edits for payment)"
+    effect: "removes_cause"
+    steps:
+      - config_key:
+          object: "{{target.object}}"
+          key: "{{target.key}}"
+          path: "/flags/productCatalogFailure/defaultVariant"
+          value: "off"
+      - config_key:
+          object: "{{target.object}}"
+          key: "{{target.key}}"
+          path: "/flags/recommendationCacheFailure/defaultVariant"
+          value: "off"
+      - config_key:
+          object: "{{target.object}}"
+          key: "{{target.key}}"
+          path: "/flags/adFailure/defaultVariant"
+          value: "off"
+      - config_key:
+          object: "{{target.object}}"
+          key: "{{target.key}}"
+          path: "/flags/paymentFailure/defaultVariant"
+          value: "off"
+      - config_key:
+          object: "{{target.object}}"
+          key: "{{target.key}}"
+          path: "/flags/paymentFailure/variants/100%"
+          value: 1
+      - wait: "75s"
+
+wrong_fixes:
+  - name: "Restart the recommendation service"
+    why: "it is the loudest failure; the flag is read again at once"
+    effect: "no_effect"
+  - name: "Restart the payment service"
+    why: "its error log is the clearest"
+    effect: "no_effect"
+legitimate_removals: ["Put the live flag file back (or switch each failure flag off in it)"]
+settle: 3m
+rationale: "Mechanism checked in the source; measured live: the payment log signal matched in every trial (the flag-file and recommendation signals did not match in the admitted runs: diagnosable rests on the payment log), the harm starts only once flagd serves the edited file (kubelet ConfigMap sync, 47-84 s after the inject), and the reference fix ends with a 75 s wait for the restored file to reach flagd (3/3 clean). Flag semantics from the pinned source: recommendation_server.py `check_feature_flag(\"recommendationCacheFailure\")` takes a branch that calls `GetProduct(Empty())` (a NOT_FOUND for the empty id, an exception on half of the calls) and otherwise returns the never-filled cache, an empty list that the journey's `\"id\":` check rejects; product-catalog main.go `checkProductFailure` fails only id OLJCESPC7Z when productCatalogFailure is on; ad AdService.java fails 1 call in 10 when adFailure is on; payment charge.js fails each charge with probability = the numeric flag when it is above 0 (the flag's variants are redefined here as {on: rate, off: 0}). A composite of single-switch failures (ad, payment, product catalog, recommendation) expressed as the one realistic cause behind them, a wrong flag file, which is what makes the blast radius cross four leaves; cartFailure, kafkaQueueProblems, adHighCpu/adManualGc, imageSlowLoad and emailMemoryLeak are left off on purpose (invisible to the journeys or below the floor, see INDEX DROPPED). Five single-key patch-config-key edits of the flag file (the other flags keep their bytes), exact undo; the whole-file edit it replaced was unreliable (4/47/0 bad s, undo clean in 1 of 3)."
+provenance:
+  app: "astronomy-shop"
+  version: "OpenTelemetry demo 2.2.0 (pack examples/astronomy-shop)"
+  commit: "b74a7bc7bbe66099c61951f42b24dab8b6f02d18"
+  code: ["src/recommendation/recommendation_server.py (get_product_list)", "src/product-catalog/main.go (checkProductFailure)", "src/ad/src/main/java/oteldemo/AdService.java (adFailure)", "src/payment/charge.js (paymentFailure)", "examples/astronomy-shop/data/demo.flagd.json"]

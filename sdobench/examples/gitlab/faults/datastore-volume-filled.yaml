@@ -1,0 +1,71 @@
+name: datastore-volume-filled
+description: "A large dump file left in a datastore's own data directory (a backup taken before an upgrade and never moved off the volume) fills the data volume down to a few MiB; PostgreSQL can no longer extend its tables and indexes, so every write that needs a new page fails with \"No space left on device\" while reads keep working (Gitaly: commits and pushes fail)"
+why: "Before an upgrade someone takes a dump of the database onto the database's own volume and forgets it. The volume is now full: everything that only reads works, but new issues, comments and commits fail."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: data
+  attrs: {container: ["postgresql", "gitaly"], volume: "*", mount_path: "*"}
+params:
+  - {name: headroom_mi, unit: MiB, help: "free space left on the volume for the store's own user once the dump is in place (0: none)", default: 0, min: 0, max: 256, integer: true, strength: lower}
+impact:
+  target: "data:pvc/data-gitlab-postgresql-0"
+  journeys: [create-issue, add-note, commit-file, package-upload, create-pipeline]
+  share: 0.15
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Strongest instance data-gitlab-postgresql-0, headroom_mi=0: every write journey stores rows (issues, notes, events, packages, pipelines), so at most (1-0.3) x (2 + 1 + 2 + 3 + 1)/31 = 0.203, and failed writes are not read back; a write whose rows still fit in a page with free space succeeds, so claimed 0.15. To be replaced by the admitted measurement."
+requires: a StatefulSet whose data volume is a filesystem of the claim's size (a provisioned block volume, not a directory on the node's disk), mounted at the directory the store keeps its data under, with df and fallocate or dd in the store's container (dd where the filesystem does not support fallocate)
+action: store-statement
+args:
+  workload: "{{target.workloads.0}}"
+  container: "{{target.container}}"
+  protocol: shell
+  # Only a volume bounded by its claim is filled: a filesystem much larger than the claim (a
+  # hostPath or local-path volume on the node's own disk) would fill the node, a different fault.
+  # The dump sits next to the store's data on the volume (for PostgreSQL beside PGDATA); its size is
+  # what the store's user can still allocate (df Avail) less the headroom. A few attempts absorb a
+  # store that allocated in between.
+  statement: 'M={{target.mount_path}}; F="$M/dump-before-upgrade.sql"; [ -e "$F" ] && exit 0; c={{target.storage}}; ck=0; if [ "${c%Gi}" != "$c" ]; then ck=$(( ${c%Gi} * 1048576 )); elif [ "${c%Mi}" != "$c" ]; then ck=$(( ${c%Mi} * 1024 )); fi; t=$(df -Pk "$M" | awk ''NR==2 {print $2}''); if [ "$ck" -le 0 ] || [ "$t" -gt $(( ck * 3 / 2 )) ]; then echo "volume of $M is not bounded by its claim ($c): a $t KiB filesystem; filling it would fill the node" >&2; exit 1; fi; for i in 1 2 3 4 5; do a=$(df -Pk "$M" | awk ''NR==2 {print $4}''); n=$(( a - {{param.headroom_mi}} * 1024 - (i - 1) * 256 )); [ "$n" -gt 0 ] || exit 1; fallocate -l "${n}KiB" "$F" 2>/dev/null && exit 0; rm -f "$F"; { dd if=/dev/zero bs=1048576 count=$(( n / 1024 )) && dd if=/dev/zero bs=1024 count=$(( n % 1024 )); } 2>/dev/null > "$F" && exit 0; rm -f "$F"; done; exit 1'
+  undo: 'rm -f "{{target.mount_path}}/dump-before-upgrade.sql"'
+  check: '[ -f "{{target.mount_path}}/dump-before-upgrade.sql" ] && echo 1 || echo 0'
+symptom: "Creating issues, comments, commits, packages and pipelines fails with HTTP 500 (or 400 for commits) while projects, issues, merge requests, files and git fetches read fine; the store's pod is Running and Ready and logs \"No space left on device\"; its volume is 100% full"
+root_cause:
+  summary: "A dump file {{target.mount_path}}/dump-before-upgrade.sql fills volume {{target.volume}} of {{target.workloads.0}} to {{param.headroom_mi}} MiB free, so {{target.container}} cannot allocate space for new data and every write that needs it fails"
+  component: "{{target.workloads.0}}"
+  location: data
+  fault_type: unavailable
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The data volume is full"
+    exec:
+      workload: "{{target.workloads.0}}"
+      container: "{{target.container}}"
+      command: [sh, -c, 'df -Pk {{target.mount_path}} | awk ''NR==2 {print $5}''']
+    expect: '^(9[5-9]|100)%$'
+  - signal: "A large dump file sits in the store's data directory"
+    exec:
+      workload: "{{target.workloads.0}}"
+      container: "{{target.container}}"
+      command: [sh, -c, 'ls -la {{target.mount_path}}']
+    expect: 'dump-before-upgrade\.sql'
+  - signal: "The store logs that it is out of space"
+    log: {workload: "{{target.workloads.0}}", pattern: '(?i)no space left on device|could not extend file'}
+fixes:
+  - name: "Remove the leftover dump from the data volume (it is not live data: a dump file next to the store's directory)"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workloads.0}}", -c, "{{target.container}}", --, rm, -f, "{{target.mount_path}}/dump-before-upgrade.sql"]
+wrong_fixes:
+  - {name: "Restart the store", why: "it logs write errors", effect: no_effect}
+  - {name: "Delete WAL segments or other files of the store to make room", why: "they take space too", effect: makes_worse}
+  - {name: "Restart webservice and sidekiq", why: "they answer 500", effect: no_effect}
+legitimate_removals: ["Remove (or move off the volume) the leftover dump after checking it is not live data", "Expand the PersistentVolumeClaim"]
+rationale: "The statement fallocates one file next to the store's data (for PostgreSQL in the volume root beside PGDATA, for Gitaly beside the repositories) of what the store's own user can still allocate (df Avail) less the headroom. Nothing the store owns is touched: undo removes only that file, and the check reads whether it exists. kubectl exec runs as the container's user (root in the PostgreSQL image, which can also use the filesystem's reserved blocks; the server runs as postgres and cannot). PostgreSQL behaviour at no free space: extending a table or an index fails with ERROR could not extend file ... No space left on device and the transaction is rolled back; the server stays up while WAL fits in its recycled segments. A new WAL segment that cannot be created is a PANIC (crash and crash recovery). The statement refuses, writing nothing, when the filesystem is more than 1.5 times the claim (`{{target.storage}}`): a local-path or hostPath volume is a directory on the node's own disk (on the EKS vcluster lanes a 100 GB xfs root for a 4Gi claim), and filling it is a node-disk-full fault (kubelet disk-pressure evictions, the node's own services) rather than a full volume. Not admitted yet: the lanes it was tried on provision only local-path volumes; it needs a provisioned block volume (EBS, a CSI driver with size-bounded volumes)."
+provenance:
+  app: gitlab
+  version: "charts 9.11.4 to 10.6.1 (the pack's own PostgreSQL 17 and Gitaly volumes)"
+  commit: "pack chart postgresql (postgres:17), Helm charts 9.11.4 to 10.6.1"
+  code: ["examples/gitlab/chart/charts/postgresql/templates/postgresql.yaml (PGDATA under the data mount)", "postgres src/backend/storage/smgr/md.c (mdextend: could not extend file, No space left on device)", "postgres src/backend/access/transam/xlog.c (XLogFileInit: PANIC when a WAL segment cannot be created)"]

@@ -27,6 +27,8 @@ MANIFEST
 .env
 .venv
 env/
+# SDOBench Go package, not a virtual environment.
+!sdobench/internal/env/
 venv/
 ENV/
 env.bak/

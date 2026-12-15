@@ -1,0 +1,47 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: search-service-container-env}
+data:
+  SEARCH_SERVICE_GRPC_BIND_ADDR: 0.0.0.0:12345
+  GEO_SERVICE_GRPC_DIAL_ADDR: geo-service:12345
+  RATE_SERVICE_GRPC_DIAL_ADDR: rate-service:12345
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search-service
+  labels: {configmap: rpc, io.kompose.service: search-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: search-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: search-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: search-service-container
+          image: blueprint-hotel/search-service:7f8fc1950a72
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: search-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 12345}
+          readinessProbe:
+            tcpSocket: {port: 12345}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: search-service}
+spec:
+  ports:
+    - {name: grpc, port: 12345, targetPort: 12345}
+  selector: {io.kompose.service: search-service}

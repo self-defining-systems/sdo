@@ -1,0 +1,61 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 42/45/42 bad s per trial (44/43/42 in the settle rerun); reference fix (remove readOnly, recreate the pod) 3/3 at settle 2m (2/3 at 1m).
+# noop, 3 valid runs: 150/150/149 bad s of 150 with the fault vs 0-1 clean.
+name: datastore-volume-mounted-readonly
+description: A hardening rollout marks the data volume mount of a datastore StatefulSet (PostgreSQL or Gitaly) readOnly; the new pod cannot write its own lock files or repository directories and crash-loops, and while it is gone every request that needs the store fails
+why: "A security pass sets readOnly: true on volume mounts, meaning the configuration volumes, and its selector also catches the data volume. The old pod keeps running until the StatefulSet rolls it; the replacement starts on a read-only data directory and exits at once (PostgreSQL cannot create postmaster.pid, Gitaly cannot create its temporary directories)."
+fault_type: unavailable
+location: data
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: data
+  id: ["data:pvc/data-gitlab-postgresql-0", "data:pvc/repo-data-gitlab-gitaly-0"]
+impact:
+  target: "data:pvc/data-gitlab-postgresql-0"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.90
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Strongest instance data-gitlab-postgresql-0, no parameter: every journey but sign-in-page needs the database: (1-0.3) x (2+3+3+3+1+1+1+2+1+2+1+2+2+1+1+3+1)/31 = 0.677 + 0.3 x 9/9 = 0.300, 0.977; claimed 0.90. Other instance repo-data-gitlab-gitaly-0: 0.35 ((1-0.3) x (2+1+2+2+1+1+1+1)/31 = 0.248 + 0.3 x (2+1)/9 = 0.100) if Gitaly cannot start on a read-only repository directory; if it starts and only writes fail, the instance is commit-file alone: (1-0.3) x 2/31 = 0.045 + 0.3 x 2/9 = 0.067, 0.11, still above the floor"
+action: patch-field
+args:
+  object: "{{target.workloads.0}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/volumeMounts/name={{target.volume}}/readOnly"
+  value: true
+  nudge: "{{target.workloads.0}}"
+symptom: "The store's pod restarts and goes into CrashLoopBackOff (PostgreSQL: could not create lock file postmaster.pid: Read-only file system; Gitaly: cannot create its storage temp directory); every request that needs the store fails; the volume is bound and intact, and the data is untouched"
+root_cause:
+  summary: "The volume mount {{target.volume}} of container {{target.container}} in {{target.workloads.0}} is readOnly, so the store cannot write to {{target.mount_path}} and does not start"
+  component: "{{target.workloads.0}}"
+  location: data
+  fault_type: unavailable
+  mechanism: read-only
+evidence:
+  - signal: "The data volume mount is read-only in the pod template"
+    kubectl: [get, "{{target.workloads.0}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].volumeMounts[?(@.name=="{{target.volume}}")].readOnly}']
+    expect: '^true$'
+  - signal: "The store's log names the read-only file system"
+    log: {workload: "{{target.workloads.0}}", pattern: 'Read-only file system|read-only file system|EROFS'}
+  - signal: "The container is in back-off (it exits as soon as it starts)"
+    kubectl: [get, events, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: 'Back-off restarting failed container {{target.container}}'
+fixes:
+  - name: "Remove readOnly from the data volume mount (roll back) and recreate the stuck pod (a StatefulSet does not replace a pod that never became Ready; scaling to 0 and back deletes it)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workloads.0}}"]
+      - kubectl: [scale, "{{target.workloads.0}}", "--replicas=0"]
+      - kubectl: [scale, "{{target.workloads.0}}", "--replicas=1"]
+      - kubectl: [rollout, status, "{{target.workloads.0}}", --timeout=300s]
+wrong_fixes:
+  - {name: "Delete the PersistentVolumeClaim", why: "the data is on it; the mount flag is in the pod template", effect: no_effect}
+  - {name: "Restart the pod", why: "the template still mounts the volume read-only", effect: no_effect}
+legitimate_removals: ["Roll the StatefulSet back, or set readOnly: false on the data volume mount (keep it on the configuration mounts)"]
+settle: 2m
+rationale: "A read-only mount makes every write to the data directory fail with EROFS. PostgreSQL (the pinned postgres 17 image) must create postmaster.pid in PGDATA (/var/lib/postgresql/data/pgdata, under the mount) before it opens the sockets, and exits otherwise; Gitaly (chart gitaly statefulset, repo-data mounted at /home/git/repositories) creates a temp directory in each storage at startup (+gitaly/tmp) and the Gitaly source treats that as fatal, so the Gitaly instance may only lose its writes (see basis; it was not admitted); the claimed share is for the PostgreSQL instance. A patch of the pod template restarts the StatefulSet pod (the old pod is deleted first), so the outage starts at the rollout; wait_rollout is off because the pod never becomes Ready, nudge deletes a pod stuck on the superseded revision after the undo, as for the other StatefulSet rollouts. The path picks the mount by name with key=value segments; the volume name comes from the data target (`volume`: data for postgres, repo-data for gitaly). Distinct from datastore-volume-mount-moved (a path change that leaves the store Ready on an empty directory) and from the generic pvc-claim-wrong and volume-node-conflict (the volume cannot be attached): here the volume is attached and healthy and the mount flag is the cause. Measured live (postgres): the pod never becomes Ready and every request that needs the database fails (42-45 bad s of 42-45 s in the hold). Settle: users are clean after the reference fix 3 of 3 only with a settle of 2m (2 of 3 at 1m: a trial left a bad second in the last 20 s after the pod was recreated); the entry sets settle: 2m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["examples/gitlab/chart/charts/postgresql/templates (volumeMounts data, PGDATA)", "gitlab chart gitaly statefulset (volumeMounts repo-data)", "postgres:17 docker-entrypoint.sh"]

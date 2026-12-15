@@ -1,0 +1,47 @@
+name: volume-node-conflict
+description: A rollout forbids the node that holds a local volume, so the replacement pod cannot be scheduled next to its data
+why: "A scheduling rule excludes the node that holds a local volume. The replacement pod cannot start next to its data."
+fault_type: unavailable
+location: data
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: data
+  attrs: {workloads: "*", node: "*"}
+requires: a volume bound to one node (a local or zonal volume), and a cluster with a second schedulable node
+action: patch-field
+args:
+  nudge: "{{target.workloads.0}}"
+  object: "{{target.workloads.0}}"
+  path: [spec, template, spec, affinity]
+  value:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - {key: kubernetes.io/hostname, operator: NotIn, values: ["{{target.node}}"]}
+symptom: The rollout never finishes; the new pod stays Pending (volume node affinity conflict); the old pod keeps serving until it is lost (a StatefulSet loses its pod first, so the store is down)
+root_cause:
+  summary: "Workload {{target.workloads.0}} may no longer run on {{target.node}}, the only node where its volume {{target.ref_name}} can be mounted"
+  component: "{{target.workloads.0}}"
+  location: data
+  fault_type: unavailable
+  mechanism: volume-unavailable
+evidence:
+  - signal: "The new pod of {{target.workloads.0}} cannot be scheduled (FailedScheduling: volume node affinity conflict, in newer releases \"didn't match PersistentVolume's node affinity\")"
+    kubectl: [get, events, --field-selector, reason=FailedScheduling, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: "(volume node affinity conflict|didn't match PersistentVolume's node affinity)"
+  - signal: "The pod template excludes the node ({{target.node}}) that holds the volume"
+    kubectl: [get, "{{target.workloads.0}}", -o, 'jsonpath={.spec.template.spec.affinity}']
+    expect: '{{target.node}}'
+fixes:
+  - name: "Roll {{target.workloads.0}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workloads.0}}"]
+      - kubectl: [delete, pods, --field-selector=status.phase=Pending, --wait=false]
+      - kubectl: [rollout, status, "{{target.workloads.0}}", --timeout=240s]
+legitimate_removals: [Remove the node affinity from the pod template (roll back)]
+rationale: 'a local volume''s PV has a node affinity, so a pod that may not run on that node can never mount it; validated with local volumes (the kind default class): the event reads "didn''t match PersistentVolume''s node affinity" in recent releases, "volume node affinity conflict" in older ones'

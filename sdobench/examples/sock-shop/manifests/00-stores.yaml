@@ -1,0 +1,154 @@
+# Sock Shop stores: one per service that keeps data, plus the session store and the order queue.
+# Written for this pack (no namespace, small requests); data lives in the pods (no volumes), as
+# in the upstream demo, so a store restart empties it except for the seeded catalogue and users.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carts-db
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: carts-db}}
+  template:
+    metadata: {labels: {app: carts-db}}
+    spec:
+      containers:
+        - name: carts-db
+          image: mongo:3.4
+          ports: [{name: mongo, containerPort: 27017}]
+          resources: {requests: {cpu: 20m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carts-db
+spec:
+  selector: {app: carts-db}
+  ports: [{port: 27017, targetPort: 27017}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-db
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: orders-db}}
+  template:
+    metadata: {labels: {app: orders-db}}
+    spec:
+      containers:
+        - name: orders-db
+          image: mongo:3.4
+          ports: [{name: mongo, containerPort: 27017}]
+          resources: {requests: {cpu: 20m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-db
+spec:
+  selector: {app: orders-db}
+  ports: [{port: 27017, targetPort: 27017}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user-db
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: user-db}}
+  template:
+    metadata: {labels: {app: user-db}}
+    spec:
+      containers:
+        - name: user-db
+          image: weaveworksdemos/user-db:0.3.0
+          ports: [{name: mongo, containerPort: 27017}]
+          resources: {requests: {cpu: 20m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user-db
+spec:
+  selector: {app: user-db}
+  ports: [{port: 27017, targetPort: 27017}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogue-db
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: catalogue-db}}
+  template:
+    metadata: {labels: {app: catalogue-db}}
+    spec:
+      containers:
+        - name: catalogue-db
+          image: weaveworksdemos/catalogue-db:0.3.0
+          env:
+            - {name: MYSQL_ROOT_PASSWORD, value: fake_password}
+            - {name: MYSQL_DATABASE, value: socksdb}
+          ports: [{name: mysql, containerPort: 3306}]
+          resources: {requests: {cpu: 20m, memory: 128Mi}}
+          readinessProbe:
+            exec: {command: [sh, -c, 'mysql -uroot -pfake_password -e "SELECT 1 FROM socksdb.sock LIMIT 1"']}
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalogue-db
+spec:
+  selector: {app: catalogue-db}
+  ports: [{port: 3306, targetPort: 3306}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: session-db
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: session-db}}
+  template:
+    metadata: {labels: {app: session-db}}
+    spec:
+      containers:
+        - name: session-db
+          image: redis:5.0-alpine
+          ports: [{name: redis, containerPort: 6379}]
+          resources: {requests: {cpu: 10m, memory: 16Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: session-db
+spec:
+  selector: {app: session-db}
+  ports: [{port: 6379, targetPort: 6379}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: rabbitmq}}
+  template:
+    metadata: {labels: {app: rabbitmq}}
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.6.8-management
+          ports:
+            - {name: amqp, containerPort: 5672}
+            - {name: management, containerPort: 15672}
+          resources: {requests: {cpu: 20m, memory: 128Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+spec:
+  selector: {app: rabbitmq}
+  ports: [{name: amqp, port: 5672, targetPort: 5672}]

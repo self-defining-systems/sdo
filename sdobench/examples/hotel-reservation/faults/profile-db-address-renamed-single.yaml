@@ -1,0 +1,72 @@
+# Cache steps changed after admission (step 1 is now a flush that always runs on undo, after the data is restored; before, its undo was
+# skipped and stale cache entries kept the app failing); not re-run live: re-admit pending.
+name: profile-db-address-renamed-single
+description: The address field of the profile of hotel 1 only in profile-db is renamed to address_legacy (a half-finished migration) and the profile cache is flushed; the profile service reads records without an address, caches them, and the frontend panics on every search that lists them
+why: "A migration renames a field for one record and the rest is never completed, and the cache is flushed. The service then reads records without the old field and caches them."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/mongodb-profile:27017"
+steps:
+  - action: store-statement
+    args:
+      workload: deploy/memcached-profile
+      protocol: memcached
+      statement: 'true'
+      undo: 'sleep 1; mc flush_all >/dev/null'
+      check: 'echo 1'
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: profile-db
+      statement: 'db.hotels.updateMany({id: "1"}, {$rename: {address: "address_legacy"}})'
+      undo: 'db.hotels.updateMany({address_legacy: {$exists: true}}, {$rename: {address_legacy: "address"}})'
+      check: 'print(db.hotels.countDocuments({address_legacy: {$exists: true}}))'
+      effect: 'print(db.hotels.countDocuments({address_legacy: {$exists: true}, address: {$exists: false}}))'
+  - action: store-statement
+    args:
+      workload: deploy/memcached-profile
+      protocol: memcached
+      statement: 'mc flush_all >/dev/null; sleep 1; mc "set fz_flushed_c 0 0 1" 1 >/dev/null'
+      undo: 'mc flush_all >/dev/null'
+      check: 'mc "get fz_flushed_c" | grep -c "^VALUE" || true'
+      momentary: true
+impact:
+  target: "dependency:deploy/mongodb-profile:27017"
+  journeys: [search]
+  share: 0.21
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); searches that list hotel 1 fail: 0.7 x 30/90 = 0.23 at most. Measured (noop runs): 129-162 failed of about 680 requests, 41-43 bad s; claimed 0.21"
+symptom: Every search (/hotels) gets its connection closed without an answer (the frontend recovers a panic in the handler); recommendations that do not list an affected hotel, logins and bookings are fine; no restarts, and flushing the cache or restarting the profile service alone does not help because the cache is refilled from the damaged documents
+root_cause:
+  summary: "The profile-db.hotels has no address field for the profile of hotel 1 only (renamed to address_legacy); GetProfiles decodes the document without it, caches the record without an address and the frontend's geoJSONResponse dereferences it"
+  component: deploy/mongodb-profile
+  mechanism: data-corrupt
+evidence:
+  - signal: The frontend logs a recovered panic (nil pointer dereference) while serving requests
+    log: {workload: deploy/frontend, pattern: 'http: panic serving .*nil pointer dereference'}
+  - signal: Profile-db holds hotel documents with address_legacy instead of address
+    store: {workload: deploy/mongodb-profile, protocol: mongo, database: profile-db, query: 'print(db.hotels.countDocuments({address_legacy: {$exists: true}}))'}
+    expect: '^[1-9]'
+  - signal: The cached profile of hotel 1 in memcached-profile has no address field (it ends after the description)
+    store: {workload: deploy/memcached-profile, protocol: memcached, query: 'mc "get 1"'}
+    expect: '(?m)Salvador Dali\."\}$'
+fixes:
+  - name: 'Rename address_legacy back to address in profile-db, then flush memcached-profile (the order matters: a flush alone is refilled from the damaged documents)'
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/mongodb-profile, --, mongo, --quiet, --eval, 'db.hotels.updateMany({address_legacy: {$exists: true}}, {$rename: {address_legacy: "address"}})', profile-db]
+      - kubectl: [exec, deploy/memcached-profile, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+legitimate_removals: [Rename the field back (lossless), Then flush memcached-profile]
+rationale: 'services/profile/server.go:136-150 reads a missed hotel with FindOne(...).Decode into pb.Hotel (a missing field leaves Address nil, no error), marshals it and caches it forever (go MemcClient.Set); services/frontend/server.go:664-689 reads h.Address.Lon for every hotel. The pilot entry profile-cache-entry-without-address damages the cache, which a flush heals; here the source of truth is damaged, so the reference fix has two parts, in order, and the cache flush in the injection makes the damage take effect at once (otherwise cached profiles hide it until they are evicted). Scope single: the profile of hotel 1 only. The profile service does not restart on startup repair: cmd/profile/db.go re-inserts the seed hotels on every start, so restarting the profile service ADDS correct copies (duplicate ids) and the app may start answering again; that is a legitimate but dirty removal (the renamed documents stay). Closest generic fault: dependency-unreachable on mongodb-profile is masked by the profile cache. Step 1 changes nothing at inject: its undo, which runs last, flushes the cache after the data is restored, so nothing cached from the damaged data survives the undo.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/profile/server.go (GetProfiles), services/frontend/server.go (geoJSONResponse), cmd/profile/db.go (seed)]
+  notes: ported from an earlier hand-curated fault catalog (mongo poison document, field_renamed on the hotels collection). A generic mongo data-poison template does not exist yet; promote when one is added.

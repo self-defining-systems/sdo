@@ -1,0 +1,36 @@
+name: rbac-permission-removed
+description: Removes one verb from a rule of the Role bound to a workload's service account, so API calls the workload makes start to fail with Forbidden
+why: "A permissions cleanup removes a verb that seemed unused, and one workload still needs it. The workload's calls to the cluster API start failing with Forbidden."
+fault_type: unavailable
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: config
+  attrs: {source: rbac, role: "role/*", role_name: "*", verb: "*", rules: "*", rules_after: "*", service_account: "*", workload: "*"}
+requires: a workload whose service account is bound to a Role of the namespace (a RoleBinding), and which calls the Kubernetes API with it
+action: patch-field
+args:
+  object: "{{target.role}}"
+  path: [rules]
+  value: "{{target.rules_after}}"
+symptom: Calls the workload makes to the Kubernetes API with that verb on that resource answer 403 Forbidden; what depends on them (leader election, config reloads, discovery) degrades; pods stay Ready
+root_cause:
+  summary: "The verb {{target.verb}} was removed from {{target.role}}, which {{target.workload}} (service account {{target.service_account}}) needs"
+  component: "{{target.role}}"
+  mechanism: permission-removed
+evidence:
+  - signal: "Service account {{target.service_account}} is no longer allowed to {{target.can_i.0}} {{target.can_i.1}}"
+    kubectl: [auth, can-i, "{{target.can_i.0}}", "{{target.can_i.1}}", "--as=system:serviceaccount:{{namespace}}:{{target.service_account}}"]
+    expect: '^no\s*$'
+  - signal: "Workload {{target.workload}} logs Forbidden answers from the API server"
+    log: {workload: "{{target.workload}}", pattern: '[Ff]orbidden|cannot (get|list|watch|create|update|patch|delete)'}
+fixes:
+  - name: "Restore the rules of {{target.role}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.role}}", --type=json, -p, '[{"op":"replace","path":"/rules","value":{{target.rules}}}]']
+legitimate_removals: [Restore the verb in the Role (re-apply the Role from source)]
+rationale: only applicable where targets shows a service account bound to a Role of the namespace; the fault is immediate because the API server checks the Role on every request

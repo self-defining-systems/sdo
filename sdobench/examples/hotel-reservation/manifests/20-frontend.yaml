@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: {app: frontend}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: frontend}
+  template:
+    metadata:
+      labels: {app: frontend}
+    spec:
+      containers:
+        - name: frontend
+          image: sdobench/hotel:dsb-6ecb09706140-99651371
+          imagePullPolicy: IfNotPresent
+          command: [frontend]
+          ports:
+            - containerPort: 5000
+          env:
+            - {name: JAEGER_SAMPLE_RATIO, value: "1"}
+          readinessProbe:
+            tcpSocket: {port: 5000}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: {app: frontend}
+spec:
+  type: NodePort
+  selector: {app: frontend}
+  ports:
+    - name: main
+      port: 5000
+      targetPort: 5000

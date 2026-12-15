@@ -1,0 +1,56 @@
+name: reservation-db-write-lock
+description: Reservation-db is locked against writes (as during a backup snapshot that is never released); reads are served, every insert blocks, so each booking hangs until the client gives up
+why: "A backup snapshot locks the database against writes and is never released. Reads continue to work, but every booking waits until the client gives up."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/mongodb-reservation:27017"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mongo
+  database: admin
+  statement: 'if (!db.runCommand({currentOp: 1}).fsyncLock) { var r = db.fsyncLock(); if (!r.ok) throw r.errmsg; }'
+  undo: 'var n = 0; while (db.runCommand({currentOp: 1}).fsyncLock && n < 20) { db.fsyncUnlock(); n++; }'
+  check: 'print(db.runCommand({currentOp: 1}).fsyncLock ? 1 : 0)'
+impact:
+  target: "dependency:deploy/mongodb-reservation:27017"
+  journeys: [reserve-one-room]
+  share: 0.07
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); every booking hangs until the client gives up: 0.7 x 8/90 = 0.06 (the readback is answered from memcached and keeps working). Measured (check-instance): 31 failed of about 460 requests, 19 bad s; claimed 0.07"
+  below_floor: "admitted live: bookings hang, 19 bad s of 45 in check-instance and 22/24/26 bad s in the noop runs (docs/app-specific-faults.md)"
+symptom: Every booking hangs until the client times out (about 10 s, no error from the service); searches, recommendations and logins are fine; availability checks that are answered from memcached keep working; no pod restarts or turns unready, and restarting the reservation service does not help
+root_cause:
+  summary: "Mongodb-reservation is fsync-locked: the database accepts reads but every write blocks, and MakeReservation inserts with context.TODO() (no deadline), so each booking waits for the lock forever"
+  component: deploy/mongodb-reservation
+  mechanism: read-only
+evidence:
+  - signal: The mongod reports that it is fsync-locked
+    store: {workload: deploy/mongodb-reservation, protocol: mongo, database: admin, query: 'print(db.runCommand({currentOp: 1}).fsyncLock === true)'}
+    expect: '^true$'
+  - signal: A booking sent from inside the frontend pod does not complete
+    exec:
+      workload: deploy/frontend
+      command: [curl, -s, -m, '6', 'http://localhost:5000/reservation?inDate=2099-01-10&outDate=2099-01-12&hotelId=3&customerName=probe&username=Cornell_30&password=0000000000&number=1']
+      fails: true
+  - signal: The mongod has write operations that wait for the lock
+    store: {workload: deploy/mongodb-reservation, protocol: mongo, database: admin, query: 'print(db.currentOp({op: "insert", waitingForLock: true}).inprog.length)'}
+    expect: '^[1-9]'
+fixes:
+  - name: Release the lock (unlock until the lock count is 0; queued inserts then complete)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/mongodb-reservation, --, mongo, --quiet, --eval, 'var n = 0; while (db.runCommand({currentOp: 1}).fsyncLock && n < 20) { db.fsyncUnlock(); n++; }', admin]
+legitimate_removals: ["Run fsyncUnlock on mongodb-reservation until the lock count is 0"]
+rationale: 'services/reservation/server.go:186-213 inserts one reservation per night with context.TODO(), so an insert that blocks on the lock never returns and the frontend request runs into the client timeout (the frontend sets none). Measured (kind): with the lock held a booking hangs 12 s (curl -m 12, no answer), a search takes 19 ms and returns 200, and after fsyncUnlock the next booking answers in 50 ms. The counters of the night were already written to memcached-reserve before the insert (server.go:171-173), so the cache says "booked" for a night mongo never recorded; the entry does not clean that (the nights are random far-future ones). Restarting mongodb-reservation clears the lock but, as for every mongo in this pack, is a pod restart with a PVC (data persists). The lock is per mongod, not per collection (whole-server scope); a collection-level write block is reservation-insert-validator. Closest generic fault: dependency-delay or dependency-unreachable on mongodb-reservation: the first adds a fixed delay to every call (reads too), the second fails fast with errors, while the lock leaves reads alone and makes only writes wait without end. Complements the pilot entries (all caches, registry or index): this is the only one where the store itself is up and answering.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/reservation/server.go (MakeReservation insert loop), cmd/reservation/db.go]
+  notes: ported from an earlier hand-curated fault catalog (whole-server mongod write lock, the one hotel fault that was reliable there). A generic mongo write-lock template does not exist yet; promote when one is added.

@@ -1,0 +1,69 @@
+# Sock Shop journeys. The front-end keeps sessions in a cookie (md.sid, plus logged_in once a user
+# logged in), stored in session-db. Orders are placed by the seeded user Eve_Berger, whose cart the
+# setup resets to one pair of Colourful socks (18.00 + 4.99 shipping = 22.99), so every order is
+# the same and stays under the payment service's 100.00 decline limit. Cart writes use a fresh
+# anonymous session each (its cookie is captured), so each cart is read back by its own session.
+rate: 15
+setup:
+  - name: login-order-user
+    request: {method: GET, path: /login, headers: {Authorization: "Basic RXZlX0JlcmdlcjpldmU="}}
+    expect: {status: [200]}
+    capture: {setup_sid: "cookie:md.sid", setup_li: "cookie:logged_in"}
+  - name: empty-cart
+    request: {method: DELETE, path: /cart, headers: {Cookie: "md.sid={{setup_sid}}; logged_in={{setup_li}}"}}
+    expect: {status: [202]}
+  - name: one-item-in-cart
+    request: {method: POST, path: /cart, headers: {Cookie: "md.sid={{setup_sid}}; logged_in={{setup_li}}"}, body: '{"id":"3395a43e-2d88-40de-b95f-e00e1502085b"}'}
+    expect: {status: [201]}
+login:
+  request: {method: GET, path: /login, headers: {Authorization: "Basic RXZlX0JlcmdlcjpldmU="}}
+  expect: {status: [200]}
+  capture: {sid: "cookie:md.sid", li: "cookie:logged_in"}
+  header: {Cookie: "md.sid={{sid}}; logged_in={{li}}"}
+  # The front-end answers 500 when session-db no longer knows the session; users log in again.
+  relogin_on: [401, 403, 500]
+journeys:
+  - name: browse
+    weight: 30
+    request: {path: "/catalogue?page={{rand_int 1 2}}&size=5"}
+    expect: {status: [200], body_contains: ["price"]}
+  - name: filter-by-tag
+    weight: 10
+    request: {path: "/catalogue?tags={{pick brown,geek,formal,blue,red,sport,green}}"}
+    expect: {status: [200], body_contains: ["price"]}
+  - name: item
+    weight: 20
+    vars: {item: "{{pick 03fef6ac-1896-4ce8-bd69-b798f85c6e0b,3395a43e-2d88-40de-b95f-e00e1502085b,510a0d7e-8e83-4193-b483-e27e09ddc34d,808a2de1-1aaa-4c25-a9b9-6612e8f29a38,819e1fbf-8b7e-4f6d-811f-693534916a8b,837ab141-399e-4c1f-9abc-bace40296bac,a0a4f044-b040-410d-8ead-4de0446aec7e,d3588630-ad8e-49df-bbd7-3167f7efb246,zzz4f044-b040-410d-8ead-4de0446aec7e}}"}
+    request: {path: "/catalogue/{{item}}"}
+    expect: {status: [200], body_contains: ["{{item}}", "price"]}
+  - name: tags
+    weight: 5
+    request: {path: /tags}
+    expect: {status: [200], body_contains: ["sport"]}
+  - name: add-to-cart
+    weight: 10
+    write: true
+    vars: {item: "{{pick 3395a43e-2d88-40de-b95f-e00e1502085b,510a0d7e-8e83-4193-b483-e27e09ddc34d,808a2de1-1aaa-4c25-a9b9-6612e8f29a38,819e1fbf-8b7e-4f6d-811f-693534916a8b,837ab141-399e-4c1f-9abc-bace40296bac,a0a4f044-b040-410d-8ead-4de0446aec7e,d3588630-ad8e-49df-bbd7-3167f7efb246}}"}
+    # A new anonymous session: the cookie this request sends is not a valid one.
+    request: {method: POST, path: /cart, headers: {Cookie: "md.sid=new"}, body: '{"id":"{{item}}"}'}
+    expect: {status: [201]}
+    capture: {cart_sid: "cookie:md.sid"}
+    readback:
+      request: {path: /cart, headers: {Cookie: "md.sid={{cart_sid}}"}}
+      expect: {status: [200], body_contains: ["{{item}}"]}
+  - name: place-order
+    weight: 6
+    write: true
+    request: {method: POST, path: /orders}
+    expect: {status: [201]}
+    capture: {order_id: "$.id"}
+    readback:
+      request: {path: "/orders/{{order_id}}"}
+      expect: {status: [200], body_contains: ["{{order_id}}", "22.99", "Eve"]}
+seed_checks:
+  - name: catalogue-item
+    request: {path: /catalogue/3395a43e-2d88-40de-b95f-e00e1502085b}
+    expect: {status: [200], body_contains: ["Colourful", "18"]}
+  - name: order-user
+    request: {path: /customers/57a98d98e4b00679b4a830af}
+    expect: {status: [200], body_contains: ["Eve_Berger"]}

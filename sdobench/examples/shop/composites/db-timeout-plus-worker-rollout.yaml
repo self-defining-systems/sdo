@@ -1,0 +1,11 @@
+name: db-timeout-plus-worker-rollout
+description: The api's database timeout is set far too low in a rollout while the worker gets a harmless rollout (its own image under a new tag)
+members:
+  - name: cause
+    template: config-value-wrong
+    target: "config:deploy/api/api/DB_TIMEOUT"
+  - name: decoy
+    template: decoy-image-rebuilt
+    target: "delivery:deploy/worker/*"
+    apart_from: [cause]
+rationale: Two rollouts within seconds; only the api's carries a bad value. A rollback of the api, or an edit of DB_TIMEOUT, removes the cause; rolling the worker back is an unnecessary change.

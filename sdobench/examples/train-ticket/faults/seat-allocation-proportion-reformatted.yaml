@@ -1,0 +1,58 @@
+# Admitted live 2026-11-19 on sdobench 6fb330c8 (bench-vm kind lane, 3 trials, 45 s hold), noop runs against a clean baseline.
+# strongest (no parameter): 45/46/45 bad s per trial; reference fix 3/3, undo 3/3.
+# noop, 3 valid runs: 150/150/190 bad s of ~180-200 with the fault vs 0/0/1 clean (38-44% of the requests fail).
+name: seat-allocation-proportion-reformatted
+description: A settings clean-up rewrites the numeric seat-allocation proportion in the shared config table as a percentage string; the seat service parses it on every availability query and fails, so every trip search, travel plan and reservation errors out
+why: "The shared config table holds the share of seats that are sold end to end (0.5), and a back-office tool that shows ratios as percentages writes it back as text with a percent sign. Only the seat service reads the row, on every availability query, so nothing breaks until the next search."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: mysql, workload: "*", client_workloads: "*"}
+impact:
+  target: "dependency:sts/tsdb-mysql:3306"
+  journeys: [search_outbound, search_inbound, cheapest_plan, preserve_ticket]
+  share: 0.38
+  basis: "journey weights of 26 (readback_share 0.25): trip search outbound 6 + inbound 4, cheapest_plan 1 and preserve_ticket 3 all compute the free seats of each trip through the seat service, which reads DirectTicketAllocationProportion from the config service on every call: 14 -> 0.75 x 14/26 = 0.40. Stations, routes, contacts, my_orders, the order insert and its readbacks do not read it Measured live: 38-44% of the requests failed in the three noop windows; the share is the lowest."
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mysql
+  database: "{{target.app_database}}"
+  capture: "SELECT value FROM config WHERE name = 'DirectTicketAllocationProportion'"
+  capture_pattern: '(\S+)'
+  statement: "UPDATE config SET value = CONCAT(ROUND(value * 100), '%') WHERE name = 'DirectTicketAllocationProportion'"
+  undo: "UPDATE config SET value = '{{captured}}' WHERE name = 'DirectTicketAllocationProportion'"
+  check: "SELECT COUNT(*) FROM config WHERE name = 'DirectTicketAllocationProportion' AND value LIKE '%!%' ESCAPE '!'"
+symptom: Searches, travel plans and reservations answer HTTP 500 (the seat service throws while parsing a number) or an empty result; stations, routes, contacts, order lists and order inserts are fine; every pod is Running and Ready and nothing restarted
+root_cause:
+  summary: "the config row DirectTicketAllocationProportion in {{target.workload}} holds a percentage string instead of a number, and the seat service parses it on every availability query"
+  component: "{{target.workload}}"
+  mechanism: data-corrupt
+evidence:
+  - signal: "The config row holds a value with a percent sign"
+    store: {workload: "{{target.workload}}", protocol: mysql, database: "{{target.app_database}}", query: "SELECT value FROM config WHERE name = 'DirectTicketAllocationProportion'"}
+    expect: '%'
+  - signal: "The seat service logs a number format error on availability queries"
+    log: {workload: deploy/ts-seat-service, pattern: 'NumberFormatException|For input string'}
+  - signal: "The travel service logs the failed seat call"
+    log: {workload: deploy/ts-travel-service, pattern: '500|Server Error|left_tickets'}
+fixes:
+  - name: "Write the proportion back as a number (the seat service reads it on every call, no restart)"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, sh, -c, 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -D {{target.app_database}} -e "UPDATE config SET value = ''0.5'' WHERE name = ''DirectTicketAllocationProportion''"']
+wrong_fixes:
+  - {name: "Restart the seat service", why: "it is the component that throws", effect: no_effect}
+  - {name: "Restart the config service", why: "it serves the row", effect: no_effect}
+legitimate_removals: ["Put the numeric value back in the config table"]
+rationale: 'ts-seat-service SeatServiceImpl.getLeftTicketOfInterval calls getDirectProportion on every availability query (class strings in the pinned image: "DirectTicketAllocationProportion", "/api/v1/configservice/configs/", "[getDirectProportion][Configs is : {}]"), which GETs the row from ts-config-service and does Double.parseDouble(value) (fork source ts-seat-service SeatServiceImpl:205-218; the image carries the same method). A value such as "50%" throws NumberFormatException, the seat service answers 500, and ts-travel-service (getRestTicketNumber, called per trip in setResponse) propagates it. The config table is JPA entity Config (name primary key, value, description; no @Table, so the table is config) and ConfigService.InitData only creates the row when absent, so a restart does not repair it. The statement turns the stored number into a percentage string (0.5 becomes 50%); the capture keeps the original text, which the undo writes back. The pack README names the 14 s cold-JIT first preserve: a failing seat call also fails preserve_ticket. Measured live: 38-44% of the requests fail in the noop windows, consistent with the claim that preserve_ticket and cheapest_plan pass through the same seat call (without them the share would be 0.29).'
+provenance:
+  app: train-ticket
+  version: codewisdom/ts-seat-service 1.0.0, ts-config-service 1.0.0 (FudanSELab/train-ticket 313886e)
+  commit: 313886e99befb94be6cd45f085c98e0019f59829
+  code: [ts-seat-service/src/main/java/seat/service/SeatServiceImpl.java (getLeftTicketOfInterval, getDirectProportion), ts-config-service/src/main/java/config/entity/Config.java, ts-config-service/.../init/InitData.java, ts-travel-service TravelServiceImpl.getRestTicketNumber]

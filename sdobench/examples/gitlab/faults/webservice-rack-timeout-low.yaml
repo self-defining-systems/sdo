@@ -1,0 +1,51 @@
+name: webservice-rack-timeout-low
+description: A rollout sets the rails request timeout of the webservice (GITLAB_RAILS_RACK_TIMEOUT, the Rack::Timeout service timeout, 60 s by default) to one second; every request that takes longer in rails is aborted with HTTP 500, so the slower endpoints fail intermittently
+why: "A rollout lowers the request timeout, for example to cap runaway requests, and sets it to one second. Anything slower than that is aborted with an error, so only the slower pages fail."
+fault_type: intermittent
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: config
+  id: "config:deploy/gitlab-webservice-default/webservice/WORKER_TIMEOUT"
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env"
+  op: append-item
+  value: {name: GITLAB_RAILS_RACK_TIMEOUT, value: "1"}
+  wait_rollout: true
+impact:
+  target: "config:deploy/gitlab-webservice-default/webservice/WORKER_TIMEOUT"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.045
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Only requests whose rails work exceeds the timeout fail (diffs, search, file commits, pipelines, any request while puma is busy); measured in check-instance 43 of 946 requests (4.5%): (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677; measured (pack README): noop 8, 12, 38 bad s (load-dependent, A/A 2 of 3). Claimed 0.045."
+  below_floor: "admitted live as weak and load-dependent: 43 of 946 requests failed in check-instance, noop 8-38 bad s of ~190 (pack README)"
+symptom: Requests whose rails work exceeds the timeout (the first requests after start, merge request diffs, search, file commits, pipeline creation, any request when puma is busy) fail with HTTP 500; fast requests are fine; every pod is Running and Ready
+root_cause:
+  summary: "The last rollout of deploy/gitlab-webservice-default added GITLAB_RAILS_RACK_TIMEOUT=1 to the webservice container, so Rack::Timeout aborts every rails request that runs longer than 1 s"
+  component: deploy/gitlab-webservice-default
+  location: config
+  fault_type: intermittent
+  mechanism: config-value-wrong
+evidence:
+  - signal: The webservice container sets a rails request timeout of a few seconds
+    kubectl: [get, deploy/gitlab-webservice-default, -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="webservice")].env[?(@.name=="GITLAB_RAILS_RACK_TIMEOUT")].value}']
+    expect: '^[1-5]$'
+  - signal: Rails logs requests aborted by Rack::Timeout
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'Rack::Timeout::RequestTimeoutException|Request ran for longer than|RequestTimeoutException'}
+fixes:
+  - name: Roll the webservice back to the previous revision
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, deploy/gitlab-webservice-default]
+      - kubectl: [rollout, status, deploy/gitlab-webservice-default, --timeout=300s]
+legitimate_removals: [Roll back the webservice, Or remove GITLAB_RAILS_RACK_TIMEOUT from the webservice container]
+rationale: 'config/initializers/rack_timeout.rb inserts Rack::Timeout with service_timeout ENV.fetch("GITLAB_RAILS_RACK_TIMEOUT", 60) for puma; the chart does not set the variable. Rack::Timeout raises inside the request thread, so an aborted request also leaves its lazy initialisation undone; on a freshly rolled pod, whose first requests take seconds, the timeout keeps aborting the warm-up and the pod never gets fast. Measured on kind (gl4): with the variable held, a 90 s traced run right after the rollout saw 381 of 536 requests fail with 500 (71%, every API journey, sign-in page and git over HTTP) and 86/90 bad s; check-instance (hold 60 s after the rollout): 946 requests, 43 failed, 111 slow, 15/158 bad s, evidence 2/2, after rollout undo 0 bad s in the last 20 s and the variable gone (the harness undo had nothing left to do). The spread between the two runs is large: once the pod is warm only requests above 1 s fail. Closest generic faults: config-value-wrong needs a literal duration env var (the chart sets none for the rails timeout); this one adds a variable the image reads, and the cause shows only in the deployment spec and the Rack::Timeout log lines. Caveat: these runs shared the host with other clusters (load average about 500 at 14:49 PT, when even the unfaulted pack had 27 bad s per minute), so the failure shares are an upper bound; re-measure on a quiet host. Admission (three noop runs): 8, 12 and 38 bad s; the harm depends on how many requests take over a second, so it is load-dependent (A/A 2 of 3).'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: [config/initializers/rack_timeout.rb, lib/gitlab/cluster/rack_timeout_observer.rb]

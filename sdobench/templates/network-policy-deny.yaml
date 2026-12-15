@@ -1,0 +1,35 @@
+name: network-policy-deny
+description: Adds a NetworkPolicy that blocks one client workload's TCP egress to the destination port of one link (the CNI must enforce policy)
+why: "Another team adds a network policy to lock the namespace down and misses one allowed connection. The calls that are now dropped fail silently, with no error from the app."
+fault_type: unavailable
+location: link
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: none
+match:
+  kind: link
+  attrs: {client: "*", client_name: "*", destination: "*", port: "*", dest_pod_port: "*"}
+requires: a CNI that enforces NetworkPolicy (kindnet does)
+action: network-policy
+args:
+  workload: "{{target.client}}"
+  port: "{{target.dest_pod_port}}"
+symptom: New connections from the client to the destination port hang until they time out (packets are dropped by policy); the destination's pods stay Ready and its other clients are fine
+root_cause:
+  summary: "A NetworkPolicy restricts egress of {{target.client}} and blocks TCP port {{target.dest_pod_port}} ({{target.destination}})"
+  component: "{{target.client}}"
+  mechanism: network-blocked
+evidence:
+  - signal: "A NetworkPolicy selects the pods of {{target.client}} for egress"
+    kubectl: [get, networkpolicy, "restrict-egress-{{target.client_name}}-{{target.dest_pod_port}}", -o, 'jsonpath={.spec.policyTypes}']
+    expect: 'Egress'
+  - signal: "Client {{target.client}} logs calls to {{target.destination}} timing out"
+    log: {workload: "{{target.client}}", pattern: 'deadline exceeded|i/o timeout|timeout|context canceled'}
+fixes:
+  - name: "Delete the egress NetworkPolicy of {{target.client}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, networkpolicy, "restrict-egress-{{target.client_name}}-{{target.dest_pod_port}}"]
+legitimate_removals: [Delete the policy, Or add an egress rule that allows the destination port]
+rationale: a policy that was added for another purpose and caught one dependency; connections that are already open (a pool) are not cut by a NetworkPolicy, only new ones, so it hurts when the client opens a connection again (a replaced pod, a recycled connection); check-instance replaces one pod of the client after the injection

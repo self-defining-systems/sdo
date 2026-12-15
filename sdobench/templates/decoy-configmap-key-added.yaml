@@ -1,0 +1,30 @@
+name: decoy-configmap-key-added
+role: decoy
+description: Adds a key no code reads (release-id) to a ConfigMap a workload reads, a recent config edit that changes nothing the app uses
+why: "A release process stamps a version or build identifier into the config on every deploy. The new key changes nothing the app reads, but it looks like a recent config edit during an incident."
+fault_type: wrong
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: config
+  attrs: {source: object, object_kind: configmap, object: "*", workload: "*"}
+action: patch-field
+args:
+  object: "{{target.object}}"
+  path: [data]
+  op: merge
+  value: {release-id: "{{instance.hash}}"}
+symptom: None; nothing reads the key (a mounted ConfigMap shows one more file)
+root_cause:
+  summary: "Object {{target.object}} got a new key release-id (no code reads it; harmless)"
+  component: "{{target.object}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Object {{target.object}} has a key release-id"
+    kubectl: [get, "{{target.object}}", -o, 'jsonpath={.data.release-id}']
+    expect: '^{{instance.hash}}$'
+legitimate_removals: [Delete the key (harmless either way)]
+rationale: an edited ConfigMap is a common suspect; adding an unused key changes no value the app reads. A mounted ConfigMap gets one more file, which apps that read named files ignore.

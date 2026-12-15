@@ -1,0 +1,13 @@
+name: job-limit-and-object-key
+description: A background-job limit creates post-commit errors while the object store refuses package transfers.
+composer: named
+members:
+  - name: jobs
+    template: sidekiq-job-size-limit-enforced
+    target: "dependency:sts/gitlab-postgresql:5432"
+    params: {limit_bytes: 1}
+  - name: objects
+    template: objectstore-key-rotated
+    target: "dependency:sts/gitlab-objectstore:8333"
+    apart_from: [jobs]
+rationale: A background-job limit creates post-commit errors while the object store refuses package transfers.

@@ -1,0 +1,10 @@
+Train Ticket example pack
+
+manifests/svc.yaml and manifests/deploy.yaml are derived from the quickstart Kubernetes manifests of
+Train Ticket (https://github.com/FudanSELab/train-ticket, deployment/kubernetes-manifests/quickstart-k8s/yamls,
+Apache License 2.0, commit 313886e99befb94be6cd45f085c98e0019f59829). The full license text is in
+LICENSE.train-ticket.
+
+Modifications: lowered resource requests/limits, readiness delay, fixed nodePorts removed, entry Service
+made NodePort with the port left to Kubernetes. manifests/infra.yaml and manifests/secrets.yaml replace the
+upstream HA database/messaging charts with single instances and are original to this repository.

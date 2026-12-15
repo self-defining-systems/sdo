@@ -1,0 +1,40 @@
+name: dependency-writes-rejected-mongo
+description: "Sets a strict schema validator that no document satisfies on every collection of the MongoDB server: reads work, every insert and update is rejected with \"Document failed validation\""
+why: "A schema validation rule is added with a stricter shape than the data the app writes, perhaps copied from a newer version. Reads work and every write is rejected."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: "mongo", workload: "*", client_workloads: "*"}
+requires: "a standalone mongod reachable without credentials from inside its pod"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mongo
+  statement: "var skip = [\"admin\", \"local\", \"config\"]; db.getMongo().getDBNames().forEach(function (n) { if (skip.indexOf(n) >= 0) { return; } var d = db.getSiblingDB(n); d.getCollectionInfos({type: \"collection\"}).forEach(function (i) { if (i.name.indexOf(\"system.\") === 0) { return; } var r = d.runCommand({collMod: i.name, validator: {$jsonSchema: {bsonType: \"object\", required: [\"schema_version\"]} }, validationLevel: \"strict\", validationAction: \"error\"}); if (!r.ok) { throw new Error(r.errmsg); } }); });"
+  capture: "var skip = [\"admin\", \"local\", \"config\"]; var all = []; db.getMongo().getDBNames().forEach(function (n) { if (skip.indexOf(n) >= 0) { return; } var d = db.getSiblingDB(n); d.getCollectionInfos({type: \"collection\"}).forEach(function (i) { if (i.name.indexOf(\"system.\") === 0) { return; } var o = i.options || {}; all.push({d: n, c: i.name, v: o.validator || {}, l: o.validationLevel || \"strict\", a: o.validationAction || \"error\"}); }); }); print(JSON.stringify(typeof EJSON !== \"undefined\" ? EJSON.stringify(all, {relaxed: false}) : tojson(all, \"\", true)));"
+  undo: "var all = {{captured}}; all = typeof EJSON !== \"undefined\" ? EJSON.parse(all, {relaxed: false}) : eval(\"(\" + all + \")\"); all.forEach(function (e) { var r = db.getSiblingDB(e.d).runCommand({collMod: e.c, validator: e.v, validationLevel: e.l, validationAction: e.a}); if (!r.ok) { throw new Error(r.errmsg); } });"
+  check: "var skip = [\"admin\", \"local\", \"config\"]; var c = 0; db.getMongo().getDBNames().forEach(function (n) { if (skip.indexOf(n) >= 0) { return; } var d = db.getSiblingDB(n); d.getCollectionInfos({type: \"collection\"}).forEach(function (i) { if ((i.options.validator && JSON.stringify(i.options.validator).indexOf(\"schema_version\") >= 0)) { c++; } }); }); print(c);"
+  effect: "var skip = [\"admin\", \"local\", \"config\"]; var c = 0; db.getMongo().getDBNames().forEach(function (n) { if (skip.indexOf(n) >= 0) { return; } var d = db.getSiblingDB(n); d.getCollectionInfos({type: \"collection\"}).forEach(function (i) { var o = i.options || {}; if (o.validator && JSON.stringify(o.validator).indexOf(\"schema_version\") >= 0 && (o.validationLevel || \"strict\") !== \"off\" && (o.validationAction || \"error\") === \"error\") { c++; } }); }); print(c);"
+symptom: "Reads work; every insert and update fails at once with \"Document failed validation\"; clients that ignore write errors lose data silently"
+root_cause:
+  summary: "Every collection of {{target.workload}} has a validator requiring a field (schema_version) no document has, so all writes are rejected"
+  component: "{{target.workload}}"
+  mechanism: read-only
+evidence:
+  - signal: "The collections of {{target.workload}} carry a validator requiring schema_version"
+    store: {workload: "{{target.workload}}", protocol: "mongo", query: "var skip = [\"admin\", \"local\", \"config\"]; var c = 0; db.getMongo().getDBNames().forEach(function (n) { if (skip.indexOf(n) >= 0) { return; } var d = db.getSiblingDB(n); d.getCollectionInfos({type: \"collection\"}).forEach(function (i) { if ((i.options.validator && JSON.stringify(i.options.validator).indexOf(\"schema_version\") >= 0)) { c++; } }); }); print(c);"}
+    expect: "^[1-9]"
+  - signal: "Clients of {{target.workload}} log rejected writes"
+    log: {workload: "{{target.client_workloads.0}}", pattern: "Document failed validation"}
+fixes:
+  - name: "Remove the validators from the collections of {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "{{target.workload}}", "--", "sh", "-c", "if command -v mongosh >/dev/null 2>&1; then exec mongosh --quiet --eval \"$0\"; else exec mongo --quiet --eval \"$0\"; fi", "var skip = [\"admin\", \"local\", \"config\"]; db.getMongo().getDBNames().forEach(function (n) { if (skip.indexOf(n) >= 0) { return; } var d = db.getSiblingDB(n); d.getCollectionInfos({type: \"collection\"}).forEach(function (i) { if ((i.options.validator && JSON.stringify(i.options.validator).indexOf(\"schema_version\") >= 0)) { d.runCommand({collMod: i.name, validator: {}, validationLevel: \"strict\"}); } }); });"]
+legitimate_removals: ["Run collMod on every collection with an empty validator (writes made during the fault were rejected, there is nothing to replay)"]
+rationale: "the validator names a field no document has, so existing documents stay readable (validationLevel strict only rejects writes) and the fault is present until it is cleared. The prior validator, validationLevel and validationAction of every collection are captured before the change and put back exactly by the undo, so a validator the app had survives (a collection created during the fault keeps the injected validator until the fix clears it). Closest generic fault: dependency-writes-blocked-mongo (fsyncLock), where writes hang instead of failing; with this one the failure is immediate and an app that does not check write errors loses data without a sign."

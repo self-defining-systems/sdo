@@ -1,0 +1,73 @@
+name: issues-title-capped-by-trigger
+description: "A database trigger meant for the reporting copy caps every new or edited issue title at 40 characters on the primary; creating an issue still answers 201 with the full title, but the stored title is cut, so readbacks and later views show a truncated title; nothing logs an error, and a webservice rollout shortly after makes a code regression look likely"
+why: "A DBA adds a trigger that caps issue titles to fit a fixed-width reporting export, meant for the reporting replica but applied on the primary. Issues are still created without errors, but every new or edited title is silently cut."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+# Step 1: the cause, a BEFORE INSERT OR UPDATE OF title row trigger on issues (issues already has several
+# trigger_* triggers, so one more blends in). Rails' INSERT ... RETURNING returns only the id, so the API's create
+# answer renders the in-memory (full) title; the stored row is cut. Step 2: an embedded decoy, a harmless env entry on
+# the webservice that rolls it out 30 s later (no code reads it).
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: postgres
+      database: gitlabhq_production
+      statement: "CREATE OR REPLACE FUNCTION issues_title_export_width() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN NEW.title := left(NEW.title, 40); RETURN NEW; END $f$ ;; CREATE OR REPLACE TRIGGER trigger_issues_title_export_width BEFORE INSERT OR UPDATE OF title ON issues FOR EACH ROW EXECUTE FUNCTION issues_title_export_width()"
+      undo: "DROP TRIGGER IF EXISTS trigger_issues_title_export_width ON issues ;; DROP FUNCTION IF EXISTS issues_title_export_width()"
+      check: "SELECT count(*) FROM pg_trigger WHERE tgname = 'trigger_issues_title_export_width' AND NOT tgisinternal"
+      effect: 'SELECT count(*) FROM pg_trigger WHERE tgname = ''trigger_issues_title_export_width'' AND NOT tgisinternal AND tgenabled <> ''D'''
+  - action: patch-field
+    after: 30s
+    args:
+      object: deploy/gitlab-webservice-default
+      path: /spec/template/spec/containers/name=webservice/env
+      op: append-item
+      value: {name: RELEASE_ID, value: "{{instance.hash}}"}
+      wait_rollout: false
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [create-issue]
+  share: 0.066
+  basis: "The create-issue journey has 2 of 31 request weight and 2 of 9 write weight. Creation succeeds; its readback fails, at most 0.3 × 2/9 = 0.067."
+  below_floor: "Measured on the earlier GitLab pack: 74 bad seconds and 88 failed write readbacks in the 300-second noop; reference fix 0 bad seconds."
+symptom: "Issue creation answers 201 with the full title, but reading the issue back (and the issue list, search results and the web page) shows the title cut to 40 characters; the journeys' create-issue readbacks fail as wrong answers; no request errors, no error logs; a webservice rollout happened around the same time"
+root_cause:
+  summary: "A BEFORE INSERT OR UPDATE OF title trigger trigger_issues_title_export_width on issues (function issues_title_export_width) sets NEW.title := left(NEW.title, 40), so every new or retitled issue is stored with a truncated title while the API's create answer still shows the full one"
+  component: sts/gitlab-postgresql
+  location: data
+  fault_type: wrong
+  mechanism: data-corrupt
+evidence:
+  - signal: "A non-GitLab trigger on issues rewrites the title"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT count(*) FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgrelid = 'issues'::regclass AND NOT t.tgisinternal AND p.prosrc LIKE '%NEW.title%'"}
+    expect: '^[1-9]$'
+  - signal: "Issues created since the change have titles of exactly 40 characters"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT count(*) FROM issues WHERE created_at > now() - interval '10 minutes' AND length(title) = 40"}
+    expect: '^[1-9][0-9]*$'
+fixes:
+  - name: Drop the title-capping trigger and its function
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "DROP TRIGGER IF EXISTS trigger_issues_title_export_width ON issues; DROP FUNCTION IF EXISTS issues_title_export_width()"]
+wrong_fixes:
+  - name: Roll the webservice back
+    why: wrong answers right after a rollout look like a code regression
+    effect: no_effect
+  - name: Clear the Redis cache
+    why: the create answer and the readback disagree, which looks like a stale cache
+    effect: no_effect
+legitimate_removals: ["Drop or disable the trigger (DROP TRIGGER, or ALTER TABLE issues DISABLE TRIGGER)", "Move the trigger to the reporting copy it was meant for"]
+rationale: 'Grounded: issues has only GitLab''s own triggers (trigger_sync_work_item_positions_from_issues, trigger_sync_work_item_transitions_from_issues, validate_work_item_type_on_insert_or_update_issues and others in db/structure.sql), so a trigger_* name looks native; Rails inserts with RETURNING id, so the 201 answer is built from the request''s title while the stored title is cut. The journeys'' titles are "issue fz-<uuid>" (45 characters), seeded ones are 12, so only new issues are hit and search for seeded issues still works. Hardness: nothing errors anywhere, the create call succeeds, the readback differs from the create answer (which reads as caching or replication lag), the visible change is a webservice rollout that rollback does not fix, and the cause is a few lines in pg_trigger among GitLab''s own triggers. Data repair is not possible for titles already cut (counted as lost writes, like sidekiq-pipeline-jobs-dead); recovery means users'' new issues keep their titles. Closest catalog entry: postgres-issues-check-constraint (issue creation fails with 500 naming the constraint); here nothing fails. Check live: that the create answer keeps the full title (if GitLab reloads the record, the create itself fails the journey, which only adds harm), and the decoy rollout''s bad seconds alone (2 replicas).'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["db/structure.sql (triggers on issues)", "app/services/issues/create_service.rb", "lib/api/issues.rb (POST /projects/:id/issues presents the saved record)"]

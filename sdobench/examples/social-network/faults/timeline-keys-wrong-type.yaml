@@ -1,0 +1,65 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (users=60): 46/47/46 bad s per trial; mild (users=1): 13/16; reference fix 3/3.
+# noop, 3 valid runs each: 150/150/150 bad s of ~181 (strongest) and 40/38/43 of ~182 (mild) vs 0/0/0 clean.
+name: timeline-keys-wrong-type
+description: "A cache-warming or import job overwrites the sorted-set keys of the first N users in a redis store with plain strings; every ZADD or ZREVRANGE on those keys answers WRONGTYPE"
+why: "A backfill or warm-up job writes the cached timeline and follower keys with SET instead of ZADD, replacing the sorted sets of some users with strings. The data is still in MongoDB, but the services trust their redis keys and fail on the first command that expects a sorted set."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: redis, client_workloads: "*"}
+impact:
+  target: "dependency:deploy/user-timeline-redis:6379"
+  journeys: [read-user-timeline, compose-post, compose-fanout]
+  share: 0.65
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49): strongest instance user-timeline-redis, users=60 (every user's key): (1-0.3) x (16 + 8 + 1)/49 = 0.357 + 0.3 x (8 + 1)/9 = 0.300 = 0.657; claimed 0.65 (rounded down to 0.65). Other instances: home-timeline-redis 0.32; social-graph-redis 0.43"
+requires: redis stores holding per-user sorted sets under numeric keys (home-timeline-redis, user-timeline-redis) or <id>:followers / <id>:followees (social-graph-redis)
+params:
+  - {name: users, unit: users, help: "how many users (ids 1..N) get their sorted sets replaced by strings", default: 40, min: 1, max: 60, integer: true, strength: higher}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  statement: ["EVAL", "local n = tonumber(ARGV[1]) local done = 0 for u = 1, n do for _, k in ipairs({tostring(u), u .. ':followers', u .. ':followees'}) do if redis.call('TYPE', k).ok == 'zset' then redis.call('RENAME', k, 'bak:' .. k) redis.call('SET', k, 'null') done = done + 1 end end end return done", "0", "{{param.users}}"]
+  undo: ["EVAL", "local n = 0 for _, b in ipairs(redis.call('KEYS', 'bak:*')) do local k = string.sub(b, 5) if redis.call('TYPE', k).ok == 'string' then redis.call('DEL', k) redis.call('RENAME', b, k) n = n + 1 else redis.call('DEL', b) end end return n", "0"]
+  check: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do if redis.call('TYPE', k).ok == 'string' then n = n + 1 end end return n", "0"]
+symptom: "Home-timeline-redis: home-timeline reads of users 1..N fail with HTTP 500. User-timeline-redis: user-timeline reads of users 1..N fail with 500 and composing a post as one of them fails (ZADD after the Mongo write) so the readback never finds it. Social-graph-redis: composing as, and following, users 1..N fails once their follower or followee key is read or written. Users above N and every other path are unaffected; nothing ends it by itself"
+root_cause:
+  summary: "{{target.workload}} holds plain string values under the sorted-set keys of users 1..{{param.users}}; the owning service gets WRONGTYPE on its next ZADD/ZREVRANGE/ZRANGE and the request fails"
+  component: "{{target.workload}}"
+  location: data
+  fault_type: unavailable
+  mechanism: data-corrupt
+evidence:
+  - signal: "The service using {{target.workload}} logs WRONGTYPE errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'WRONGTYPE'}
+  - signal: "Keys that should be sorted sets are strings"
+    store:
+      workload: "{{target.workload}}"
+      protocol: redis
+      query: "EVAL \"local n = 0 for _, k in ipairs(redis.call('KEYS', '*')) do if redis.call('TYPE', k).ok == 'string' then n = n + 1 end end return n\" 0"
+    expect: '^[1-9]'
+fixes:
+  - name: "Move the stashed original sorted sets (bak:<key>) back over the string keys"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, EVAL, "local n = 0 for _, b in ipairs(redis.call('KEYS', 'bak:*')) do local k = string.sub(b, 5) if redis.call('TYPE', k).ok == 'string' then redis.call('DEL', k) redis.call('RENAME', b, k) n = n + 1 else redis.call('DEL', b) end end return n", "0"]
+  - name: "Delete the string-typed keys (only for stores whose data the service rebuilds from MongoDB: user-timeline, social-graph; home timelines have no other copy)"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, EVAL, "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do if redis.call('TYPE', k).ok == 'string' then redis.call('DEL', k) n = n + 1 end end return n", "0"]
+wrong_fixes:
+  - {name: "Restart the stateless service in front of the store", why: "the service looks like the one failing", effect: no_effect}
+  - {name: "Restart the redis pod", why: "a fresh store looks clean", effect: makes_worse}
+legitimate_removals: ["Restore the damaged keys from the stashed copies, or (user-timeline, social-graph only) delete them so the service rebuilds them from MongoDB on read"]
+rationale: "Code: UserTimelineHandler.h:168 (ZADD after the Mongo update, error rethrown) and :209 (ZREVRANGE, rethrown) turn a WRONGTYPE ReplyError into a thrift exception; HomeTimelineHandler::ReadHomeTimeline zrevrange rethrows the same way; SocialGraphHandler.h GetFollowers (:505) and Follow (:241-249) use <id>:followers / <id>:followees. The statement moves each existing zset to bak:<key> (an import tool's own backup, which an operator can find) and writes the string 'null' under the key, so undo restores the exact original (only where the key is still a string; a key the operator's fix deleted and the app rebuilt is kept) and always drops the bak:* keys. Compose into home-timeline-redis uses a pipeline whose error replies are not read (HomeTimelineHandler.h pipe.exec()), so only reads fail on that store and compose fan-out silently skips those followers. Closest existing: home-timeline-entries-poisoned (a non-numeric MEMBER; fix ZREM) and social-graph-follower-set-poisoned; this one is the KEY type, covers user-timeline-redis (no existing fault there), and its fix is a restore of the stashed keys (or a key delete that makes the app rebuild from MongoDB), not a member removal; home-timeline-redis has no other copy, so deleting its string keys leaves those timelines empty. Measured live: users=60 fails 46-47 s of the hold, users=1 fails 13 and 16 s."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/UserTimelineService/UserTimelineHandler.h (WriteUserTimeline, ReadUserTimeline)", "src/HomeTimelineService/HomeTimelineHandler.h", "src/SocialGraphService/SocialGraphHandler.h (GetFollowers, Follow)"]

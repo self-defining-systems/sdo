@@ -1,0 +1,23 @@
+# What the shop's users do: create orders and look them up again.
+# Same traffic as the built-in shop checker (half of the requests re-read a confirmed order).
+rate: 20
+readback_share: 0.5
+journeys:
+  - name: create-order
+    write: true
+    vars:
+      item: "{{pick widget,gadget,gizmo,doohickey,sprocket}}"
+      qty: "{{rand_int 1 9}}"
+    request:
+      method: POST
+      path: /orders
+      body: '{"item":"{{item}}","qty":{{qty}}}'
+    expect:
+      status: [201]
+      body_contains: ['"item":"{{item}}"', '"qty":{{qty}}', '"status":"new"']
+    capture: {id: "$.id"}
+    readback:
+      request: {method: GET, path: "/orders/{{id}}"}
+      expect:
+        status: [200]
+        body_contains: ['"id":"{{id}}"', '"item":"{{item}}"', '"qty":{{qty}}']

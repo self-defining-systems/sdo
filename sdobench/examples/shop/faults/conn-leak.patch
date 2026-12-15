@@ -1,0 +1,32 @@
+--- a/internal/shop/store.go
++++ b/internal/shop/store.go
+@@ -104,13 +104,27 @@
+ func (p *PG) Get(ctx context.Context, id string) (Order, error) {
+ 	ctx, cancel := p.ctx(ctx)
+ 	defer cancel()
++	conn, err := p.Pool.Acquire(ctx)
++	if err != nil {
++		return Order{}, err
++	}
+ 	var o Order
+-	err := p.Pool.QueryRow(ctx, `SELECT id, item, qty, status FROM orders WHERE id=$1`, id).
++	err = conn.QueryRow(ctx, `SELECT id, item, qty, status FROM orders WHERE id=$1`, id).
+ 		Scan(&o.ID, &o.Item, &o.Qty, &o.Status)
+ 	if errors.Is(err, pgx.ErrNoRows) {
++		conn.Release()
+ 		return Order{}, ErrNotFound
+ 	}
+-	return o, err
++	if err != nil {
++		conn.Release()
++		return Order{}, err
++	}
++	if o.Status == "shipped" && o.Qty >= 9 {
++		// Bulk orders that already shipped are final: nothing more to do for them.
++		return o, nil
++	}
++	conn.Release()
++	return o, nil
+ }
+ 
+ // ShipNew marks up to limit of the oldest new orders as shipped and returns how many changed.

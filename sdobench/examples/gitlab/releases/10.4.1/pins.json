@@ -1,0 +1,11 @@
+{
+  "gitlab_chart": {
+    "name": "gitlab",
+    "version": "10.4.1",
+    "app_version": "v19.4.1",
+    "url": "https://gitlab-charts.s3.amazonaws.com/gitlab-10.4.1.tgz",
+    "sha256": "a3f358e70adf5c0504502a90050a45813ff3401ab30bc03d5814fea5c1cacd9f",
+    "repository": "https://charts.gitlab.io",
+    "source": "https://gitlab.com/gitlab-org/charts/gitlab"
+  }
+}

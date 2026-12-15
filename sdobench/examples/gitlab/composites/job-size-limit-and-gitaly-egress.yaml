@@ -1,0 +1,13 @@
+name: job-size-limit-and-gitaly-egress
+description: Independent queue limits and a repository callback policy make unrelated writes fail through the same web tier.
+composer: named
+members:
+  - name: jobs
+    template: sidekiq-job-size-limit-enforced
+    target: "dependency:sts/gitlab-postgresql:5432"
+    params: {limit_bytes: 1}
+  - name: callback
+    template: gitaly-internal-api-blocked
+    target: "dependency:sts/gitlab-gitaly:8075"
+    apart_from: [jobs]
+rationale: "An administrator enters a job payload limit in bytes during a separate network hardening change. Issue and pipeline 500s can suggest a single Rails saturation incident when commits are also slow. The queue exception occurs after a database commit, while repository writes wait for Gitaly's callback to port 8181. Remove the Gitaly egress restriction and disable the job limit in the database. Check whether a write landed before retrying it. Harness undo removes the policy, then restores the captured job limiter settings."

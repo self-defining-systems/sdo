@@ -1,0 +1,56 @@
+name: user-seed-unique-index
+description: A unique index on user-db.user.username (a sensible schema hardening) is added; the next restart of the user service crash-loops, because its startup re-inserts all 501 seed users unconditionally
+why: "A unique index is added to a collection as a sensible integrity improvement, without checking how the service starts. On its next restart the service re-inserts its seed records, hits the index and crash-loops."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/mongodb-user:27017"
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: user-db
+      statement: 'var r = db.user.createIndex({username: 1}, {unique: true, name: "username_1_unique"}); if (!r.ok) { throw new Error(r.errmsg); }'
+      undo: 'db.user.dropIndex("username_1_unique")'
+      check: 'print(db.user.getIndexes().filter(function (i) { return i.name == "username_1_unique"; }).length)'
+  - action: process-signal
+    args: {workload: deploy/user, signal: kill}
+impact:
+  target: "dependency:deploy/mongodb-user:27017"
+  journeys: [login-user0, login-user1, login-user2, login-user3, login-user4, login-badpass, reserve-one-room]
+  share: 0.52
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); only logins and bookings need the user service: 0.7 x (22 + 8)/90 + 0.3 x 8/8 = 0.53. Measured (check-instance): 363 of 695 requests failed (52%), 46/46 bad s; claimed 0.52"
+symptom: The running user service is fine until it restarts; then it exits at startup on every attempt (CrashLoopBackOff), and every login and every booking (which checks the user) fails with HTTP 500; searches and recommendations keep working
+root_cause:
+  summary: "A unique index on username in user-db.user (mongodb-user) makes the user service's startup seed (InsertMany of the 501 users it already stored) fail with E11000 duplicate key, and the service exits"
+  component: deploy/mongodb-user
+  mechanism: schema-changed
+evidence:
+  - signal: The user service exits at startup with a duplicate key error from user-db
+    log: {workload: deploy/user, pattern: 'E11000 duplicate key error collection: user-db.user'}
+  - signal: The deploy/user's pod is in CrashLoopBackOff
+    kubectl: [get, pods, -l, app=user, -o, 'jsonpath={.items[*].status.containerStatuses[*].state.waiting.reason}']
+    expect: 'CrashLoopBackOff|Error'
+  - signal: The user-db.user has a unique index on username
+    store: {workload: deploy/mongodb-user, protocol: mongo, database: user-db, query: 'db.user.getIndexes().forEach(function (i) { if (i.unique) print(i.name); })'}
+    expect: 'username'
+fixes:
+  - name: Drop the unique index, then restart the user service
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/mongodb-user, --, mongo, --quiet, --eval, 'db.user.getIndexes().forEach(function (i) { if (i.unique) db.user.dropIndex(i.name); })', user-db]
+      - kubectl: [delete, pod, -l, app=user]
+      - wait: 20s
+legitimate_removals: [Drop the unique index (or make the service seed idempotently with a fixed build)]
+rationale: 'cmd/user/db.go:50 inserts the 501 seed users with InsertMany on every start and calls log.Fatal on any error; services/user/server.go:45 then loads all users into memory once (loadUsers). A unique index is harmless while the service runs and fatal at its next start. The fault is latent (on next restart); the entry kills the user container right after adding the index (the restart a deploy, an eviction or an OOM would cause), so its trigger is immediate. Rollback has nothing to roll back; restarting the crash-looping pod repeats the crash; restarting mongodb-user keeps the index. Requires a fresh deploy: once the user service has restarted, user-db holds duplicate users and the index cannot be created (inject then fails). Closest generic fault: dependency-unreachable on mongodb-user does nothing to users (users are served from memory), and a crash of the user pod alone recovers in seconds.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [cmd/user/db.go (initializeDatabase, InsertMany + log.Fatal), services/user/server.go (Run, loadUsers)]

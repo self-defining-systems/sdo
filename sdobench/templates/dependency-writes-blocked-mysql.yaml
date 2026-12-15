@@ -1,0 +1,46 @@
+name: dependency-writes-blocked-mysql
+description: Puts the MySQL server into super_read_only mode (read_only for everyone)
+why: "An operator sets the server read-only for a maintenance step, such as a failover or a snapshot, and forgets to set it back. Reads still work and writes are refused."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: mysql, workload: "*", client_workloads: "*"}
+requires: a mysql dependency; the server's pod has MYSQL_ROOT_PASSWORD set
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mysql
+  capture: "SELECT @@GLOBAL.read_only, @@GLOBAL.super_read_only"
+  capture_pattern: '(\d)\s+(\d)'
+  statement: "SET GLOBAL super_read_only = ON"
+  undo: "SET GLOBAL super_read_only = {{captured.2}}; SET GLOBAL read_only = {{captured}}"
+  check: "SELECT @@GLOBAL.super_read_only"
+symptom: Reads work; every insert, update and delete fails with "running with the --read-only option"
+root_cause:
+  summary: "Workload {{target.workload}} runs in read-only mode (super_read_only = ON)"
+  component: "{{target.workload}}"
+  mechanism: read-only
+evidence:
+  - signal: "The super_read_only is on in {{target.workload}}"
+    store: {workload: "{{target.workload}}", protocol: mysql, query: "SELECT @@GLOBAL.read_only, @@GLOBAL.super_read_only"}
+    expect: '1\s+1'
+  - signal: "Clients of {{target.workload}} log read-only errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'read-only|1290|1836'}
+fixes:
+  - name: "Turn read-only mode off on {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot -e 'SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF'"
+legitimate_removals: [Turn read_only and super_read_only off]
+rationale: SET GLOBAL does not survive a restart of the server, so a restart also clears it; read_only is captured too because super_read_only implies it

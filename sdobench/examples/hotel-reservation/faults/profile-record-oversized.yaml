@@ -1,0 +1,81 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (description_kb=4000): 47/49/46 bad s per trial; mild (description_kb=1000): 48/47. The mild end was first 100 KB, which hurt nobody (0/0 bad s), so the parameter minimum is 1000.
+# noop at the strongest point, 3 valid runs: 139/144/140 bad s of ~178 with the fault vs 0/0/0 clean; no noop run at the revised mild point.
+# Cache steps changed after admission (step 1 is now a flush that always runs on undo, after the data is restored; before, its undo was
+# skipped and stale cache entries kept the app failing); not re-run live: re-admit pending.
+name: profile-record-oversized
+description: A content import pastes inline images into the descriptions of many hotel profiles; once the profile cache is cleared, a search lists hotels whose profiles together exceed gRPC's 4 MB message limit and fails
+why: "A content tool saves inline base64 images into the description text of hotel profiles. The database accepts it, cached profiles hide it, and the first cache clear turns every hotel list into a multi-megabyte reply that the message limit rejects."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: mongo, workload: deploy/mongodb-profile}
+params:
+  - {name: description_kb, unit: KB, help: "size of the pasted image text appended to each affected hotel's description; a search lists about five hotels, so about 820 KB per hotel is where search replies pass 4 MB, and one hotel alone passes it near 4000 KB", default: 1500, min: 1000, max: 4000, integer: true, strength: higher}
+impact:
+  target: "dependency:deploy/mongodb-profile:27017"
+  journeys: [search]
+  share: 0.23
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90): strongest instance mongodb-profile (search only, the claim), description_kb=4000 (strongest; search alone is claimed): (1-0.3) x (30)/90 = 0.233 = 0.233; claimed 0.23 (the claim keeps only search, as before: 0.23). Other instances: mongodb-profile at 4000 KB (upper bound: hotel 39 also crosses the limit) 0.39"
+steps:
+  - action: store-statement
+    args:
+      workload: deploy/memcached-profile
+      protocol: memcached
+      statement: 'true'
+      undo: 'sleep 1; mc flush_all >/dev/null'
+      check: 'echo 1'
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: profile-db
+      statement: 'var pad = "iVBORw0KGgo".repeat(Math.ceil({{param.description_kb}} * 1024 / 11)); var ids = []; for (var i = 30; i <= 50; i++) { ids.push(String(i)); } db.hotels.updateMany({id: {$in: ids}, description: {$not: /data:image\/png;base64,/}}, [{$set: {description: {$concat: ["$description", " data:image/png;base64,", pad]}}}]);'
+      undo: 'db.hotels.updateMany({description: /data:image\/png;base64,/}, [{$set: {description: {$substrCP: ["$description", 0, {$indexOfCP: ["$description", " data:image/png;base64,"]}]}}}])'
+      check: 'print(db.hotels.countDocuments({description: /data:image\/png;base64,/}))'
+  - action: store-statement
+    args:
+      workload: deploy/memcached-profile
+      protocol: memcached
+      statement: 'mc flush_all >/dev/null; sleep 1; mc "set cache_cleared_c 0 0 1" 1 >/dev/null'
+      undo: 'mc flush_all >/dev/null'
+      check: 'mc "get cache_cleared_c" | grep -c "^VALUE" || true'
+      momentary: true
+symptom: Every search (/hotels) fails with HTTP 500 "ResourceExhausted ... received message larger than max"; recommendations of small profiles, logins and bookings are fine, and no pod restarts
+root_cause:
+  summary: "profile-db.hotels descriptions of hotels 30-50 carry megabytes of inline image text; GetProfiles returns them and the reply exceeds gRPC's 4 MB receive limit in the frontend; memcached refuses the items over 1 MB, so nothing hides it"
+  component: deploy/mongodb-profile
+  mechanism: data-volume
+evidence:
+  - signal: "A search sent from inside the frontend pod fails on gRPC's message size limit"
+    exec:
+      workload: deploy/frontend
+      command: [curl, -s, -m, '20', 'http://localhost:5000/hotels?inDate=2015-04-12&outDate=2015-04-20&lat=38.02&lon=-122.09']
+    expect: 'larger than max'
+  - signal: "Hotel profiles in profile-db carry inline image text in the description"
+    store: {workload: deploy/mongodb-profile, protocol: mongo, database: profile-db, query: 'print(db.hotels.countDocuments({description: /data:image\/png;base64,/}))'}
+    expect: '^[1-9]'
+  - signal: "The description of hotel 39 is hundreds of kilobytes long"
+    store: {workload: deploy/mongodb-profile, protocol: mongo, database: profile-db, query: 'print(db.hotels.findOne({id: "39"}).description.length)'}
+    expect: '^[0-9]{6,}$'
+fixes:
+  - name: "Cut the inline image text out of the descriptions, then clear the profile cache (profiles under 1 MB are cached with it)"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/mongodb-profile, --, mongo, --quiet, --eval, 'db.hotels.updateMany({description: /data:image\/png;base64,/}, [{$set: {description: {$substrCP: ["$description", 0, {$indexOfCP: ["$description", " data:image/png;base64,"]}]}}}])', profile-db]
+      - kubectl: [exec, deploy/memcached-profile, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+wrong_fixes:
+  - {name: "Restart the profile service or the frontend", why: "the error comes from the profile reply", effect: no_effect}
+  - {name: "Flush the profile cache alone", why: "a cache fault is the usual cause of wrong profiles", effect: no_effect}
+legitimate_removals: [Remove the pasted image text from the descriptions, then clear memcached-profile]
+rationale: 'services/profile/server.go:136-155 reads each missed hotel with FindOne into pb.Hotel (Description is the whole string), marshals it and caches it with go MemcClient.Set (error ignored); GetProfiles returns all listed hotels in one reply. The frontend client uses grpc default MaxCallRecvMsgSize (4 MB), so a search with about five oversized profiles fails with ResourceExhausted; the frontend turns the error into HTTP 500 without logging it (services/frontend/server.go searchHandler), so the evidence is a reproduced request and the data. Items over 1 MB are refused by memcached, which only matters for the cost of re-reading; the failure is the reply size. Hotel ids 30-50 cover the hotels nearest to the journeys search area (lat 38.00-38.05, lon -122.12 to -122.07). The update is a pipeline update (mongod 4.4) and the undo cuts exactly at the marker, which the seed descriptions do not contain. Closest existing: rate-plan-import-overflow (same limit on the rate path with 10000 added plans, cause is volume of rows); this one is one oversized field on the profile path and a data fix. Pad built in the shell because an argument over 128 KB cannot be passed on a command line. Step 1 changes nothing at inject: its undo, which runs last, flushes the cache after the data is restored, so nothing cached from the damaged data survives the undo.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/profile/server.go (GetProfiles), services/frontend/server.go (searchHandler), cmd/profile/db.go (seed hotels 1-80)]

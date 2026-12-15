@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: __NAMESPACE__
+  labels: {app: worker}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker}
+    spec:
+      containers:
+        - name: worker
+          image: __IMAGE__
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/local/bin/worker"]
+          env:
+            - {name: DB_TIMEOUT, value: 2s}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: postgres, key: DATABASE_URL}}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}

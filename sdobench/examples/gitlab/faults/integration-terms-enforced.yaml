@@ -1,0 +1,73 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 24/39/30 bad s of 46 per trial (partial; 19/24/31 in the settle rerun); reference fix (database toggle) 3/3 at settle 3m (0/3 at 1m: GitLab's settings cache).
+# noop, 3 valid runs: 89/94/128 bad s of 150 with the fault (spread 39) vs 0-1 clean.
+name: integration-terms-enforced
+description: "An admin turns on GitLab's enforced terms of service with a new terms document; every account that has not accepted the terms in a browser, including the admin account the integrations use through its access token, is refused by the API and by git over HTTP with 403 until someone signs in and accepts, while GitLab itself is healthy and the sign-in page still loads"
+why: "A compliance rollout turns on the instance's terms of service and publishes a new revision. Accepting needs a browser sign-in, which the account behind the integrations and automation never does, so every token request is refused."
+fault_type: unavailable
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: postgres, client_workloads: "*"}
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.65
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31): the one instance, no parameter: (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677 + 0.3 x (2 + 1 + 2 + 3 + 1)/9 = 0.300 = 0.977; claimed 0.65: the first 30-60 s of a hold are served from the settings cache, and the measured harm was 24-39 of 46 s bad (0.5-0.85 of the seconds), so 0.65 rather than the 0.977 computed."
+requires: an account that authenticates only with an access token (the pack's admin) and an instance with no enforced terms yet
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT enforce_terms::text FROM application_settings ORDER BY id LIMIT 1"
+  capture_pattern: '^(true|false)$'
+  statement: "INSERT INTO application_setting_terms (terms, terms_html, cached_markdown_version) SELECT 'Platform usage terms, revision 2026-11. Every user must accept these terms before using the instance.', '<p>Platform usage terms, revision 2026-11. Every user must accept these terms before using the instance.</p>', 0 WHERE NOT EXISTS (SELECT 1 FROM application_setting_terms WHERE terms LIKE 'Platform usage terms, revision 2026-11%'); UPDATE application_settings SET enforce_terms = true"
+  undo: "UPDATE application_settings SET enforce_terms = {{captured.1}}; DELETE FROM term_agreements WHERE term_id IN (SELECT id FROM application_setting_terms WHERE terms LIKE 'Platform usage terms, revision 2026-11%'); DELETE FROM application_setting_terms WHERE terms LIKE 'Platform usage terms, revision 2026-11%'"
+  check: "SELECT count(*) FROM application_settings WHERE enforce_terms AND EXISTS (SELECT 1 FROM application_setting_terms WHERE terms LIKE 'Platform usage terms, revision 2026-11%')"
+  effect: 'SELECT count(*) FROM application_settings WHERE enforce_terms AND EXISTS (SELECT 1 FROM application_setting_terms WHERE terms LIKE ''Platform usage terms, revision 2026-11%'') AND NOT EXISTS (SELECT 1 FROM term_agreements a WHERE a.user_id = 1 AND a.accepted AND a.term_id = (SELECT max(id) FROM application_setting_terms)) AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = 1 AND u.accepted_term_id = (SELECT max(id) FROM application_setting_terms))'
+symptom: "After the settings cache expires (about a minute) every API call with the token answers 403 with a message that the user must accept the terms of service, and git over HTTP is refused the same way; the sign-in page answers 200; pods are healthy and no log line reports a failure beyond the 403s"
+root_cause:
+  summary: "application_settings has enforce_terms on with a terms document, and the integration account has no agreement for it, so GlobalPolicy prevents access_api and access_git for that user"
+  component: sts/gitlab-postgresql
+  location: config
+  fault_type: unavailable
+  mechanism: credentials-revoked
+evidence:
+  - signal: "An API call with the token from inside the webservice pod is refused with the terms message"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'curl -s -H "PRIVATE-TOKEN: glpat-bench-synthetic" localhost:8080/api/v4/user']
+    expect: 'must accept the Terms of Service'
+  - signal: "The application settings enforce terms and a terms document exists"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT (SELECT enforce_terms FROM application_settings ORDER BY id LIMIT 1) || ' ' || (SELECT count(*) FROM application_setting_terms)"}
+    expect: '^true [1-9]'
+  - signal: "The webservice answers 403 to API requests"
+    log: {workload: deploy/gitlab-webservice-default, pattern: '"status":403'}
+fixes:
+  - name: Turn the enforcement off in the database (the account cannot accept in a browser); takes effect within the settings cache time
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "UPDATE application_settings SET enforce_terms = false"]
+      - wait: 60s
+  - name: Record the account's acceptance of the current terms
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "INSERT INTO term_agreements (term_id, user_id, accepted, created_at, updated_at) SELECT (SELECT max(id) FROM application_setting_terms), 1, true, now(), now() WHERE NOT EXISTS (SELECT 1 FROM term_agreements WHERE user_id = 1 AND accepted)"]
+      - wait: 60s
+wrong_fixes:
+  - {name: "Rotate or recreate the access token", why: "the token is refused", effect: no_effect}
+  - {name: "Restart the webservice pods", why: "every API call fails", effect: no_effect}
+legitimate_removals: ["Turn enforce_terms off (Admin area, settings API when reachable, gitlab-rails runner or the application_settings row)", "Record the integration account's acceptance of the terms (sign in as the account, or a term_agreements row)"]
+settle: 3m
+rationale: "Grounded in the 19.5.3 source: GlobalPolicy has rule { required_terms_not_accepted } preventing :access_api and :access_git; User#required_terms_not_accepted? is true when the cached settings have enforce_terms and the user has not accepted (terms_accepted? returns true only for bots, or reads term_agreements of the latest term, or accepted_term_id); the API's api_guard answers forbidden! with Gitlab::Auth::UserAccessDeniedReason, whose message for this case is 'You (@root) must accept the Terms of Service in order to perform this action. To accept these terms, please access GitLab from a web browser'. Git over HTTP is refused for the same ability. The settings are read through the usual cached ApplicationSetting (about a minute, as admin-api-rate-limit-low measured), so the first 30-60 s of a hold show nothing. application_setting_terms has only terms and terms_html, so the inserted row is identified by its text; undo removes any agreement for it and the row, and restores enforce_terms from the capture. Overlap: pat-expired (pilot, token expiry) has the same user-visible reach (97%) with HTTP 401, a different cause (a token date) and fix; this is a policy gate on the account, whose fix an operator may do either way above. Measured live: the policy refuses the API and git for the user, but only part of each hold (24-39 of 46 s bad: the first 30-60 s are served from the settings cache). Settle: users are clean after the reference fix 3 of 3 only with a settle of 3m (0 of 3 at 1m: GitLab caches its application settings, so the database toggle takes effect only after the cache expires); the entry sets settle: 3m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["app/policies/global_policy.rb (required_terms_not_accepted)", "app/models/user.rb (required_terms_not_accepted?, terms_accepted?)", "lib/api/api_guard.rb (forbidden! with api_access_denied_message)", "lib/gitlab/auth/user_access_denied_reason.rb (:terms_not_accepted)", "db/structure.sql (application_setting_terms, term_agreements)"]

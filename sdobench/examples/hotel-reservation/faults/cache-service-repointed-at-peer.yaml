@@ -1,0 +1,72 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 63/62/61 bad s per trial; 88 bad s with the fault held and no churn (not latent); reference fix 3/3.
+# noop, 3 valid runs: 145/144/148 bad s of ~178 with the fault vs 0/0/0 clean.
+name: cache-service-repointed-at-peer
+description: The Service in front of the rate cache is re-pointed at the profile cache's pods and the rate pods are restarted; the two services key their entries by the bare hotel id, so each reads and overwrites the other's records and the rate service panics on a profile record
+why: "A cost pass consolidates two small memcached deployments by pointing one Service at the other's pods ('one cache is enough'), and both look healthy. Rate and profile key their entries by the same bare hotel id, so the next routine restart of the rate service makes it read profile records as rate plans and write rate plans where profile expects a hotel."
+fault_type: wrong
+location: entry
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: entry
+  id: "entry:svc/memcached-rate"
+impact:
+  target: "entry:svc/memcached-rate"
+  journeys: [search, recommend-dis, recommend-rate, recommend-price]
+  share: 0.23
+  basis: "journey weights of 90 (search 30, recommend-* 30, logins 22, booking 8) and the checker's unit: 30% of its requests are readbacks of earlier bookings, which use user and reservation only, so a journey's weight counts at 0.7 x weight/90. After the rate service reconnects it finds the profile records of the 5 hotels around the search point in the shared cache, parses each as a rate plan without a room type and panics sorting them, then crash-loops: every search fails (0.7 x 30/90 = 23%, the certain part, claimed). Where a hotel is not cached the rate service writes its plans under the bare id and profile then cannot decode them, which adds the recommendations of those hotels (up to 0.47 in all)"
+steps:
+  - action: store-statement
+    args:
+      workload: deploy/memcached-profile
+      protocol: memcached
+      statement: 'true'
+      undo: 'mc "flush_all"'
+      check: 'echo 1'
+  - action: restart-pods
+    args: {workload: deploy/rate, when: end, wait_s: 120}
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, selector]
+      value: {app: memcached-profile}
+  - action: restart-pods
+    args: {workload: deploy/rate, when: start, wait_s: 120}
+symptom: Searches fail with HTTP 500 (the rate service is crash-looping after a panic) and, for hotels whose profile entry was overwritten, recommendations fail too; the rate and profile services keep running or restarting, both memcached pods are Ready, and the failure survives a restart of the rate service
+root_cause:
+  summary: "Service {{target.ref}} selects the pods of memcached-profile, so the rate service (restarted since) reads and writes the profile cache; rate and profile both key entries by the hotel id and cannot read each other's values"
+  component: "{{target.ref}}"
+  mechanism: selector-wrong
+evidence:
+  - signal: "The Service in front of the rate cache selects the profile cache's pods"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.selector.app}']
+    expect: '^memcached-profile$'
+  - signal: "The rate cache Service has the profile cache's pod as its endpoint"
+    kubectl: [get, endpoints, memcached-rate, -o, 'jsonpath={.subsets[*].addresses[*].targetRef.name}']
+    expect: '^memcached-profile-'
+  - signal: "The rate service panics (nil room type while sorting plans) and restarts"
+    log: {workload: deploy/rate, pattern: 'nil pointer dereference|panic'}
+  - signal: "The rate pod has restarted"
+    kubectl: [get, pod, -l, app=rate, -o, 'jsonpath={.items[0].status.containerStatuses[0].restartCount}']
+    expect: '^[1-9]'
+fixes:
+  - name: "Point the Service back at its own pods, restart the rate service and flush the profile cache (it now holds rate plans under hotel ids)"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.ref}}", --type=merge, -p, '{"spec":{"selector":{"app":"memcached-rate"}}}']
+      - kubectl: [delete, pod, -l, app=rate]
+      - kubectl: [exec, deploy/memcached-profile, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+      - kubectl: [rollout, status, deploy/rate, --timeout=240s]
+wrong_fixes:
+  - {name: "Restart only the rate service", why: "it is the one that crashes", effect: no_effect}
+  - {name: "Flush the profile cache only", why: "the entries are wrong", effect: no_effect}
+legitimate_removals: ["Restore the Service selector, restart the rate service and flush the profile cache"]
+rationale: 'services/rate/server.go GetRates keys memcached by the bare hotel id (GetMulti(hotelIds); Set(Key: id)) and splits a hit on "\n" and unmarshals each line into a RatePlan; services/profile/server.go GetProfiles also keys by the bare hotel id and unmarshals the value into a Hotel (errors ignored). With both services on one cache: (1) rate finds profile JSON under the id and unmarshals it into a RatePlan with no roomType; sort.Sort(ratePlans) then calls Less, which dereferences r.RoomType.TotalRate (server.go:~185) on a nil pointer as soon as two hits are present (the search asks for 5 hotels); the handler runs in a gRPC goroutine with no recover, so the process exits. (2) Where rate misses it writes the plans of the whole inventory (one JSON object per line) under the id; profile reads that as a Hotel, json.Unmarshal rejects the multi-object text and leaves an empty Hotel, whose nil Address the frontend dereferences (frontend panic, connection closed). The gomemcache client keeps its pooled connections to the old backend for good, so the restart of the rate pods is what makes them use the new endpoints (the same reason a Service port change alone left the pool working in the pilot). Undo order: the Service goes back first, the rate pods restart onto their own cache, and the profile cache is flushed last because the rate service wrote into it. The first step is only the carrier of that flush (its statement is a no-op and its check is always true).'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/rate/server.go (GetRates, RatePlans.Less), services/profile/server.go (GetProfiles), services/frontend/server.go (geoJSONResponse), tune/setting.go (NewMemCClient2, MaxIdleConns)]

@@ -1,0 +1,33 @@
+name: dependency-delay
+description: Delays everything a dependency's pods send (replies to every client), applied from the node
+why: "A noisy neighbour on the node, a saturated network interface or a degraded virtual network makes everything a dependency sends arrive late. The dependency is up, just slow for all its clients."
+fault_type: slow
+location: dependency
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: dependency
+  attrs: {workload: "*", client_workloads: "*"}
+params:
+  - {name: delay_ms, unit: ms, help: added delay on every packet the dependency sends, default: 300, min: 1, max: 5000, integer: true, strength: higher}
+action: link-shape
+args:
+  workload: "{{target.workload}}"
+  delay_ms: "{{param.delay_ms}}"
+symptom: Every call to the dependency gets slower by about the delay per round trip; clients with short timeouts fail
+root_cause:
+  summary: "Network delay of {{param.delay_ms}} ms on everything {{target.workload}} sends"
+  component: "{{target.workload}}"
+  mechanism: network-delay
+evidence:
+  - signal: "TCP connects from inside {{target.workload}} take about the delay each"
+    exec:
+      workload: "{{target.workload}}"
+      command: [bash, -c, 'for i in 1 2 3; do exec 3<>/dev/tcp/kubernetes.default.svc/443; exec 3>&-; done']
+      slower_than_ms: "{{param.delay_ms}}"
+  - signal: "Clients of {{target.workload}} log slow or timed-out calls"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'deadline exceeded|i/o timeout|timeout'}
+grade_on: diagnosis
+rationale: the delay is on the network below the namespace; raising client timeouts can hide it but nothing in the namespace removes it

@@ -1,0 +1,25 @@
+{
+  "name": "sdobench-viewer",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Renders an sdobench catalog bundle (sdobench catalog export). Build-time only: the Go binary embeds the built file.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tsconfig/svelte": "5.0.8",
+    "@types/cytoscape-fcose": "2.2.5",
+    "cytoscape": "3.34.4",
+    "cytoscape-dagre": "4.0.1",
+    "cytoscape-fcose": "2.2.0",
+    "svelte": "5.57.3",
+    "svelte-check": "4.7.7",
+    "typescript": "5.9.3",
+    "vite": "8.3.5",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}

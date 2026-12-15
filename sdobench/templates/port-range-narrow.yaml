@@ -1,0 +1,40 @@
+name: port-range-narrow
+description: Narrows the ephemeral port range of a client's pods (the per-pod sysctl net.ipv4.ip_local_port_range, set through the pod spec) so new outgoing connections run out of local ports under load
+why: "A hardening or tuning change narrows the range of local ports a pod may use. Under load the pod runs out of ports and new outgoing connections fail."
+fault_type: exhausted
+location: link
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: link
+  attrs: {client: "*", destination: "*", port: "*"}
+requires: a CNI-independent pod-level sysctl; the kubelet must allow net.ipv4.ip_local_port_range (a safe sysctl since Kubernetes 1.27)
+params:
+  - {name: last_port, unit: port, help: "last port of the range that starts at 40000 (a smaller range runs out sooner)", default: 40007, min: 40000, max: 40100, integer: true, strength: lower}
+action: patch-field
+args:
+  object: "{{target.client}}"
+  path: [spec, template, spec, securityContext, sysctls]
+  value: [{name: net.ipv4.ip_local_port_range, value: "40000 {{param.last_port}}"}]
+  wait_rollout: true
+symptom: While connections are being opened faster than they close (load, no keep-alive, a pool that grows) new connections and name lookups from the client fail with "cannot assign requested address"; connections already open keep working
+root_cause:
+  summary: "The pods of {{target.client}} were rolled out with net.ipv4.ip_local_port_range 40000 {{param.last_port}}, too few local ports for the connections they open"
+  component: "{{target.client}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The pod template of {{target.client}} sets net.ipv4.ip_local_port_range"
+    kubectl: [get, "{{target.client}}", -o, 'jsonpath={.spec.template.spec.securityContext.sysctls}']
+    expect: 'ip_local_port_range'
+  - signal: "Client {{target.client}} logs failed connects with no local address"
+    log: {workload: "{{target.client}}", pattern: 'cannot assign requested address|EADDRNOTAVAIL'}
+fixes:
+  - name: "Roll {{target.client}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.client}}"]
+      - kubectl: [rollout, status, "{{target.client}}", --timeout=240s]
+legitimate_removals: [Remove the sysctl from the pod spec (roll back the workload)]
+rationale: set through securityContext.sysctls, so the narrow range is visible in the pod spec the way a real change would be and belongs to the pods of that workload only; no node-wide setting changes

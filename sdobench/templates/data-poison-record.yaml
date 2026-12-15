@@ -1,0 +1,38 @@
+name: data-poison-record
+description: Damages stored records in a dependency with app-specific statements (from a content file)
+why: "A buggy import, a bad migration or a script run against the wrong environment writes malformed records into a store. The app keeps running and only fails on the requests that read the damaged records."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: generated
+match:
+  kind: dependency
+  attrs: {kind: postgres, workload: "*"}
+requires: a postgres dependency
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: "{{content.database}}"
+  user: "{{content.user}}"
+  statement: "{{content.poison}}"
+  undo: "{{content.restore}}"
+  check: "{{content.check}}"
+symptom: Requests that read a damaged record answer wrong data or fail; other requests are fine; restarts do not help
+root_cause:
+  summary: "Records in {{target.workload}} were damaged: {{content.poison}}"
+  component: "{{target.workload}}"
+  mechanism: data-corrupt
+evidence:
+  - signal: "A query finds damaged records in {{target.workload}}"
+    store: {workload: "{{target.workload}}", protocol: postgres, database: "{{content.database}}", user: "{{content.user}}", query: "{{content.check}}"}
+    expect: '^[1-9]'
+fixes:
+  - name: Repair the damaged records
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, psql, -U, "{{content.user}}", -d, "{{content.database}}", -c, "{{content.restore}}"]
+legitimate_removals: [Repair the damaged records (without losing the others)]
+rationale: records read during the fault may be cached by the app and keep answering wrong data for up to the cache TTL after the repair

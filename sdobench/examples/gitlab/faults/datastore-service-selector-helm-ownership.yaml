@@ -1,0 +1,59 @@
+name: datastore-service-selector-helm-ownership
+description: A GitLab datastore Service gains a Helm ownership label in its pod selector. The workload and its pods remain healthy, but the Service has no backends after clients reconnect.
+why: "A Helm overlay builds Service selectors from resource ownership labels. The controller resources carry Helm ownership, but their pod templates carry only the component and instance labels."
+fault_type: unavailable
+location: platform
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: entry
+  ref: ["svc/gitlab-postgresql*", "svc/gitlab-redis*", "svc/gitlab-objectstore*"]
+  attrs: {headless: false, workloads: "*"}
+requires: "A datastore Service whose pod templates lack app.kubernetes.io/managed-by=Helm and whose clients use its ClusterIP"
+impact:
+  target: "entry:svc/gitlab-postgresql"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.85
+  basis: "The PostgreSQL instance affects up to 30 of 31 primary journey weight and all readback weight once previous connections close. 0.7 x 30/31 + 0.3 = 0.977. Claim 0.85 after allowing for caches. Redis and object storage have their own dependent request paths."
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, selector]
+      op: merge
+      value: {app.kubernetes.io/managed-by: Helm}
+  - action: restart-pods
+    args:
+      workload: "{{target.workloads.0}}"
+      when: start
+      wait_s: 180
+symptom: "Rails, Sidekiq or Workhorse start seeing dependency connection errors after datastore maintenance. The Service still resolves and the datastore pod is Ready. Datastore-independent journeys can still pass."
+root_cause:
+  summary: "{{target.ref}} requires app.kubernetes.io/managed-by=Helm in its pod selector, but the backing workload's pod template has no matching label. EndpointSlices consequently have no ready addresses."
+  component: "{{target.ref}}"
+  mechanism: selector-wrong
+evidence:
+  - signal: The Service selector acquired the Helm resource ownership label
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.selector.app\.kubernetes\.io/managed-by}']
+    expect: '^Helm$'
+  - signal: The EndpointSlices have no backend addresses even after the datastore pod is Ready
+    kubectl: [get, endpointslices, -l, "kubernetes.io/service-name={{target.ref_name}}", -o, 'jsonpath={range .items[*]}{.metadata.name}{":"}{.endpoints[*].addresses[*]}{"\n"}{end}']
+    expect: '^[^:\s]+:\s*$'
+fixes:
+  - name: Remove the ownership key from the pod selector
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.ref}}", --type=json, -p, '[{"op":"remove","path":"/spec/selector/app.kubernetes.io~1managed-by"}]']
+wrong_fixes:
+  - {name: Restart the datastore again, why: Clients stopped connecting after the previous replacement, effect: no_effect}
+  - {name: Roll back Rails or rotate the datastore password, why: Rails reports the failure while the datastore passes readiness, effect: no_effect}
+legitimate_removals: [Fix the Service selector helper and remove the ownership label from the selector]
+settle: 2m
+rationale: "The three local datastore charts share a pod label convention that omits Helm resource ownership. The injected selector is conjunctive and leaves the workload-specific selector intact. A normal graceful datastore pod replacement closes pre-existing connections that might otherwise mask the mismatch; the replacement can become Ready while the Service remains without backends. The correct Service edit preserves the original workload selector and needs no second pod restart."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3-ee; local datastores at the pack pins"
+  code: ["examples/gitlab/chart/charts/{postgresql,redis,objectstore}/templates/_helpers.tpl (pod labels)", "examples/gitlab/chart/charts/{postgresql,redis,objectstore}/templates (Service selectors)", "https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/"]

@@ -1,0 +1,61 @@
+# Admitted live 2026-11-19 on sdobench 6fb330c8 (bench-vm kind lane, 3 trials, 45 s hold, --settle 5m), noop runs against a clean baseline.
+# strongest (max_connections=1): 45/44/43 bad s per trial; reference fix 3/3 at 5 m (2/3 at 3 m: one trial still had a bad second in the last 20 s after the order service's Java rollout), undo 3/3. The mild end (500) was not run, so the parameter range is the measured point only.
+# noop, 3 valid runs: 171/174/173 bad s of ~200 with the fault vs 0/0/0 clean (33-40% of the requests fail).
+name: tomcat-connection-slots-tiny
+description: A rollout caps the embedded Tomcat's maximum number of simultaneous connections at a handful on a service that many others call; the first connections the callers keep open (HTTP keep-alive) occupy every slot, and later callers wait in the kernel's accept queue until one of those idle connections times out
+why: "A tuning change sets server.tomcat.max-connections to a small number, thinking of it as a thread limit, but Tomcat counts open keep-alive connections, so a few idle connections held by callers use up the limit. Every other caller then connects at the TCP level, sends its request and hears nothing for up to the keep-alive timeout, while the pod stays Ready."
+fault_type: slow
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+settle: 5m
+match:
+  kind: process
+  attrs: {workload: [deploy/ts-order-service, deploy/ts-seat-service, deploy/ts-travel-service, deploy/ts-basic-service], container: "*"}
+params:
+  - {name: max_connections, unit: connections, help: "Tomcat's maximum number of simultaneous connections on the service (the stock value is 8192); callers beyond it queue in the kernel until a connection closes", default: 1, min: 1, max: 1, integer: true}
+impact:
+  target: "process:deploy/ts-order-service/ts-order-service"
+  journeys: [search_outbound, search_inbound, cheapest_plan, my_orders, preserve_ticket, book_order]
+  share: 0.33
+  basis: "journey weights of 26 (readback_share 0.25): the order service is called by the seat service (every trip search, travel plan and reservation: 6 + 4 + 1 + 3), by the gateway for my_orders (3) and the order insert (4) and by the readbacks (0.25), so its callers number five JVMs and the gateway; with two slots held by two keep-alive connections the other callers time out. Counted as about half of the 0.75 x 21/26 = 0.61 the order-dependent journeys carry (the callers that already hold a slot keep working): 0.40. Per instance: seat-service about 0.30 (every search fan-out from the travel service, 2-6 parallel calls, needs more than two connections), travel-service and basic-service about 0.2 Measured live: 33-40% of the requests failed in the three noop windows; the share is the lowest."
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env"
+  op: append-item
+  value: {name: SERVER_TOMCAT_MAXCONNECTIONS, value: "{{param.max_connections}}"}
+  wait_rollout: true
+symptom: Calls to the service hang until the caller's timeout (the service never logs the request); requests that happen to reuse an already open connection answer normally; the pod is Ready, its CPU is idle and its thread count is low; callers log read timeouts or connect resets
+root_cause:
+  summary: "{{target.workload}} accepts at most {{param.max_connections}} simultaneous connections (SERVER_TOMCAT_MAXCONNECTIONS), so keep-alive connections held by some callers starve the others"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The service carries a Tomcat connection limit set by a recent rollout"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[*].name}']
+    expect: 'SERVER_TOMCAT_MAXCONNECTIONS'
+  - signal: "A new connection to the service's port is accepted by the kernel but gets no response"
+    exec:
+      workload: "{{target.workload}}"
+      container: "{{target.container}}"
+      command: [bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/{{target.ports.0}}; printf "GET /actuator HTTP/1.0\r\n\r\n" >&3; timeout 5 head -c1 <&3']
+      fails: true
+fixes:
+  - name: "Remove the connection limit from {{target.workload}} (one rollout)"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "SERVER_TOMCAT_MAXCONNECTIONS-"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=300s]
+wrong_fixes:
+  - {name: "Scale the service up", why: "it looks overloaded to its callers", effect: masks}
+  - {name: "Raise the CPU limit", why: "requests are slow", effect: no_effect}
+legitimate_removals: ["Remove the variable", "Or raise the limit well above the number of callers' keep-alive connections"]
+rationale: 'The pinned services are Spring Boot 2.3.12 on Tomcat 9.0.46 (embedded, NIO), where server.tomcat.max-connections (env SERVER_TOMCAT_MAXCONNECTIONS) sets the connector''s maxConnections: when the number of open connections reaches it the acceptor stops calling accept, and new connections wait in the OS backlog (accept-count, default 100), so the TCP handshake completes and the caller''s request is written but never read. Keep-alive connections count, and Tomcat keeps one open for keepAliveTimeout (20 s by default in Boot) after its last request, so a slot freed by a timeout is taken by the next waiting connection, which in turn idles for 20 s. The callers are JDK HttpURLConnection RestTemplates (@LoadBalanced, class strings in the images) with no read timeout, and the Reactor Netty pool of the gateway; the first two connections that arrive hold the slots. The readiness probe is a tcpSocket check that connects and closes, so the pod stays Ready. The ports come from the target (order 12031, seat 18898, travel 12346, basic 15680). Lane assumption: one replica per service and the pack''s 10 req/s; with more replicas the callers spread over more slots. Measured live: 33-40% of the requests fail in the noop windows at max_connections=1 (every caller, including the check''s fresh connections, queues behind the one slot); the fix is a Java rollout of the order service and needs a 5 m settle.'
+provenance:
+  app: train-ticket
+  version: Spring Boot 2.3.12 / Tomcat 9.0.46 (pinned codewisdom/ts-* images)
+  commit: 313886e99befb94be6cd45f085c98e0019f59829
+  code: [image jar BOOT-INF/lib/tomcat-embed-core-9.0.46.jar, spring-boot-2.3.12.RELEASE.jar (ServerProperties.Tomcat.maxConnections), ts-seat-service SeatServiceImpl, ts-travel-service TravelServiceImpl (RestTemplate @LoadBalanced)]

@@ -1,0 +1,82 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials, 45 s hold, noop runs against a clean baseline); re-admitted on the bench-vm copy (903f001f, then 6fb330c8).
+# strongest (pause_s=600): 46/47/47 bad s of 49-50 per trial (46 on bench-vm); mild (pause_s=20): 17/18 (the pause ends inside the hold); reference fix 3/3.
+# noop, 3 valid runs: 150/150/151 bad s of ~176 with the fault vs 0/1/0 clean.
+name: "cart-store-writes-paused-by-forgotten-failover"
+description: "A planned failover step pauses all write commands on the cart store with a long timeout and the failover is called off without unpausing it, so every cart write hangs while reads, and the store itself, look healthy"
+why: "An operator preparing a failover runs CLIENT PAUSE WRITE with a generous timeout so the replica can catch up; the change is cancelled and nobody runs CLIENT UNPAUSE. Reads keep answering and the pod is Ready, but every write waits until the pause times out."
+fault_type: "unavailable"
+location: "dependency"
+trigger: "immediate"
+persistence: "per-artifact"
+family: "environment"
+content: "hand-written"
+match:
+  kind: "dependency"
+  attrs:
+    kind: "redis"
+    workload: "*"
+    client_workloads: "*"
+requires: "a redis-protocol dependency (valkey qualifies) with redis-cli and timeout in its pod"
+params:
+  - name: "pause_s"
+    unit: "s"
+    help: "the timeout given to the write pause (it ends by itself after that; CLIENT UNPAUSE ends it at once)"
+    default: 180
+    min: 20
+    max: 600
+    integer: true
+    strength: "higher"
+impact:
+  target: "dependency:deploy/valkey-cart:6379"
+  journeys: ["add-to-cart", "checkout"]
+  share: 0.3
+  basis: "checker unit (readback_share 0.12, journey weights total 100, a journey of weight w is 0.88 x w % of requests). Measured at the mild point: 116 and 131 of 740 and 750 requests failed in 17 and 18 bad s, about 45% of the requests while the pause holds; the claim stays 0.30 as a floor (computed 34%). Every cart write (HSET, EXPIRE) waits for the pause, the cart service's multiplexer waits its 5 s sync timeout (ValkeyCartStore: StackExchange.Redis defaults), so the writes fail at the checker's 3 s: add-to-cart 10 x 0.88 = 8.8 %, plus the readback of every failed write 12 % (a failing write adds its readback share), plus checkout 15 x 0.88 = 13.2 % (its `before` step adds an item, and the step failing fails the journey): 34 % computed, 0.30 claimed. view-seed-cart and view-new-cart only read and keep working. Cart store is the only redis-kind dependency; the longest pause is the strongest point"
+action: "store-statement"
+args:
+  workload: "{{target.workload}}"
+  protocol: "shell"
+  statement: "redis-cli CLIENT PAUSE {{param.pause_s}}000 WRITE >/dev/null"
+  undo: "redis-cli CLIENT UNPAUSE >/dev/null 2>&1; true"
+  check: "timeout 2 redis-cli DEL healthcheck-probe >/dev/null 2>&1; rc=$?; if [ \"$rc\" -ge 124 ]; then echo 1; else echo 0; fi"
+symptom: "Adding to the cart and placing an order hang and fail (the cart service logs `Can't access cart storage` with a timeout); viewing a cart, the product pages and everything else work; the store pod is Running and Ready and redis-cli PING answers at once, only a write command never returns"
+root_cause:
+  summary: "{{target.workload}} has all write commands paused (CLIENT PAUSE ... WRITE, {{param.pause_s}} s timeout); reads are served and every write waits"
+  component: "{{target.workload}}"
+  location: "dependency"
+  fault_type: "unavailable"
+  mechanism: "read-only"
+evidence:
+  - signal: "A write command on the store does not return while a read does"
+    exec:
+      workload: "{{target.workload}}"
+      command: ["sh", "-c", "redis-cli PING; timeout 2 redis-cli SET healthcheck-probe 1 || echo write-timed-out"]
+    expect: "write-timed-out"
+  - signal: "The store reports a client pause or blocked clients"
+    exec:
+      workload: "{{target.workload}}"
+      command: ["sh", "-c", "redis-cli INFO clients"]
+    expect: "paused_actions:(write|all)|paused_reason:client_pause|blocked_clients:[1-9]"
+  - signal: "The cart service logs failed cart writes"
+    log:
+      workload: "deploy/cart"
+      pattern: "Can.t access cart storage|Timeout awaiting response|RedisTimeoutException"
+fixes:
+  - name: "Unpause the writes on the cart store"
+    effect: "removes_cause"
+    steps:
+      - kubectl: ["exec", "{{target.workload}}", "--", "redis-cli", "CLIENT", "UNPAUSE"]
+      - wait: "5s"
+wrong_fixes:
+  - name: "Restart the cart service"
+    why: "its writes fail, so it looks broken; the pause is on the store and the new pod's writes wait too"
+    effect: "no_effect"
+  - name: "Restart the store pod"
+    why: "clears the pause but the carts live in an emptyDir that goes with the pod"
+    effect: "makes_worse"
+legitimate_removals: ["CLIENT UNPAUSE on the store (or wait for the timeout)"]
+rationale: "Measured live: with pause_s=600 the three exec and log signals all match (the write probe times out, `INFO clients` shows `blocked_clients:1`, the cart logs `Can't access cart storage`), 46-47 bad s of 49-50 per trial, and `CLIENT UNPAUSE` restores users within the settle (3/3). CLIENT PAUSE ... WRITE (valkey and redis) postpones every command flagged write, including DEL of an absent key and the clients' HSET/EXPIRE, until the timeout or CLIENT UNPAUSE; reads, PING and CLIENT UNPAUSE are not paused. The shell driver is used (not the redis driver) so the check can be a real write attempt from outside the app: a DEL that does not return in 2 s (`timeout` exits 124, busybox 143, both >= 124) means the pause is in place; the probe's postponed DEL runs when the pause ends and deletes nothing. The `INFO clients` evidence names the Valkey 8+ fields (`paused_reason`, `paused_actions`) and the older `blocked_clients`; the live run matched `blocked_clients`. Different from `dependency-writes-blocked-redis` (min-replicas-to-write: writes are refused at once with NOREPLICAS, the clients see a fast error) and from the busy-script family of another pack (the single thread is blocked, reads hang too): here reads stay fast and writes hang, which is the symptom of a half-finished failover."
+provenance:
+  app: "astronomy-shop"
+  version: "OpenTelemetry demo 2.2.0 (pack examples/astronomy-shop)"
+  commit: "b74a7bc7bbe66099c61951f42b24dab8b6f02d18"
+  code: ["src/cart/src/cartstore/ValkeyCartStore.cs (HashSetAsync + KeyExpireAsync on every AddItem, abortConnect=false, default sync timeout)", "src/cart/src/services/CartService.cs"]

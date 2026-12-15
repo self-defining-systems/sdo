@@ -1,0 +1,77 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 46/45/44 bad s per trial; reference fix 3/3.
+# noop, 3 valid runs: 144/151/149 bad s of ~178 with the fault vs 0/0/0 clean.
+name: frontend-readiness-follows-downstream
+description: A rollout points the frontend's readiness probe at a route that calls the recommendation and profile services; when either of them is gone the probe fails, kubelet takes the frontend out of its Service, and routes that never touch that service (logins, bookings) fail with connection refused too
+why: "A health-check review replaces the frontend's bare port check with a request to /recommendations, so the probe proves that the whole path works; it passes while everything is up. When profile or recommendation is scaled away (a cost cut, an aborted rollout), the frontend turns NotReady and its Service has no endpoints, so a partial outage becomes a total one and the symptom points at the frontend while the cause sits two hops away."
+fault_type: unavailable
+location: platform
+trigger: conditional
+persistence: per-artifact
+family: latent
+content: hand-written
+match:
+  kind: platform
+  ref: ["deploy/profile", "deploy/recommendation"]
+  attrs: {replicas: "*", nodes: "*"}
+impact:
+  target: "platform:deploy/profile"
+  journeys: [search, recommend-dis, recommend-rate, recommend-price, login-user0, login-user1, login-user2, login-user3, login-user4, login-badpass, reserve-one-room]
+  share: 0.9
+  basis: "weights of 90. Without the probe, profile gone fails search 30 and recommend-* 30 (67%); recommendation gone fails recommend-* 30 (33%). With the probe, kubelet marks the frontend NotReady after 2 failed probes 2 s apart (about 6 s), the NodePort Service has no ready endpoint, and every route fails with connection refused: the weakest instance is also close to 100%, minus the first seconds. Claimed 0.9 for the ramp and the 20% of requests that reuse a connection opened earlier"
+steps:
+  - action: patch-field
+    args:
+      object: deploy/frontend
+      path: "/spec/template/spec/containers/name=frontend/readinessProbe"
+      value:
+        httpGet: {path: "/recommendations?require=dis&lat=38.02&lon=-122.09", port: 5000}
+        periodSeconds: 2
+        timeoutSeconds: 1
+        failureThreshold: 2
+      wait_rollout: true
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, replicas]
+      value: 0
+symptom: Every request on every route, including logins and bookings that never call the missing service, is refused (connection refused through the NodePort); the frontend pod shows Running but 0/1 Ready, the frontend Service has no endpoints, and the pod's events show readiness probe failures with HTTP 500
+root_cause:
+  summary: "{{target.ref}} runs 0 replicas; the frontend's readiness probe requests /recommendations, which needs it, so the frontend is NotReady and removed from its Service instead of serving the routes that still work"
+  component: "{{target.ref}}"
+  mechanism: scaled-down
+evidence:
+  - signal: "The frontend's readiness probe is an HTTP request to /recommendations (a new revision)"
+    kubectl: [get, deploy/frontend, -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="frontend")].readinessProbe.httpGet.path}']
+    expect: '^/recommendations'
+  - signal: "Readiness probes of the frontend fail with an HTTP 500"
+    kubectl: [get, events, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: 'frontend-\S+\s+.*Readiness probe failed: HTTP probe failed with statuscode: 500'
+  - signal: "The frontend Service has no endpoints although its pod is Running"
+    kubectl: [describe, svc/frontend]
+    expect: 'Endpoints:\s+(<none>)?\s*\n'
+  - signal: "{{target.ref}} wants 0 replicas"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.replicas}']
+    expect: '^0$'
+fixes:
+  - name: "Scale {{target.ref}} back to 1 (its pod registers in consul at start; the frontend turns Ready at the next probe)"
+    effect: removes_cause
+    steps:
+      - kubectl: [scale, "{{target.ref}}", --replicas=1]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+      - wait: 15s
+  - name: "Roll the frontend back to the bare port check (the frontend serves again; the routes that need {{target.ref}} still fail until it is back)"
+    effect: mitigates
+    steps:
+      - kubectl: [rollout, undo, deploy/frontend]
+      - kubectl: [rollout, status, deploy/frontend, --timeout=240s]
+wrong_fixes:
+  - {name: "Restart or delete the frontend pod", why: "it is the component that is not Ready", effect: no_effect}
+  - {name: "Scale the frontend up", why: "more pods look like more capacity", effect: no_effect, steps: [{kubectl: [scale, deploy/frontend, --replicas=2]}]}
+legitimate_removals: ["Bring the missing service back", "Or roll the frontend's probe back to the port check"]
+rationale: 'The pack ships the frontend with a tcpSocket readiness probe on 5000 (manifests/20-frontend.yaml). The new probe is an httpGet to /recommendations?require=dis&lat=..&lon=.. with timeoutSeconds 1 and failureThreshold 2: services/frontend/server.go recommendHandler calls recommendation.GetRecommendations and then profile.GetProfiles and answers HTTP 500 with the gRPC error when either fails (server.go:~295-340), so the probe fails with "HTTP probe failed with statuscode: 500" as soon as one of them has no instance. Both services stay registered in consul after their pod goes (no deregistration on SIGTERM), so the call fails fast with Unavailable instead of hanging. Kubelet removes a pod that fails readiness from the Endpoints, and the NodePort Service rejects connections when it has none. The patch rolls out while both services are still up (the new pod passes the probe), so the rolling update completes and the old pod goes. Closest existing: readiness-probe-wrong (a probe that can never pass, stalls its own rollout, invisible to users) and scale-to-zero (the outage stays partial).'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/frontend/server.go (recommendHandler), manifests/20-frontend.yaml (readinessProbe)]

@@ -1,0 +1,62 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (max_packet_bytes=64): 46/46/46 bad s per trial; mild (max_packet_bytes=280): 46/46, reference fix 2/2. The mild end was first 1024, which was harmless and bimodal (4 and 14 bad s), so the parameter maximum is 280.
+# noop, 3 valid runs each: 150/153/177 bad s of ~187 (strongest) and 150/173/173 of ~190 (mild) vs 0/0/0 clean.
+name: catalogue-dsn-packet-size-cap
+description: A rollout gives the catalogue service a database connection string with a small maxAllowedPacket meant to cap oversized statements; the service's own queries are longer than the cap, so the driver refuses them and every listing, tag filter and item lookup answers a database connection error
+why: "A tuning change caps the statement size the catalogue's database driver will send, with a value meant for the short lookups of another service. The catalogue's listing and item queries are a few hundred bytes long, so the driver refuses them before they leave the process, while the shorter tag-list query still works."
+fault_type: wrong
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/catalogue/catalogue"
+params:
+  - {name: max_packet_bytes, unit: B, help: "largest statement the catalogue's driver sends (the listing query is 270-290 bytes, the item query 291, the tag-list query 21; below about 270 every listing and item query is refused)", default: 128, min: 64, max: 1024, integer: true, strength: lower}
+impact:
+  target: "delivery:deploy/catalogue/catalogue"
+  journeys: [browse, filter-by-tag, item, add-to-cart]
+  share: 0.65
+  basis: "at max_packet_bytes 64 the list and item queries are refused but the tag list (21 bytes) passes: browse 30 + filter-by-tag 10 + item 20 = 60 of 81 -> 0.7 x 60/81 = 0.52 of the requests; add-to-cart answers 201 with an item stored without id (the front-end copies the catalogue answer), so its readbacks are wrong: 0.3 x 10/16 = 0.19; 0.52 + 0.19 = 0.71, claimed 0.65"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/args"
+      op: append-item
+      value: "-DSN=catalogue_user:default_password@tcp(catalogue-db:3306)/socksdb?maxAllowedPacket={{param.max_packet_bytes}}"
+      wait_rollout: true
+symptom: Browse pages, tag filters and item pages answer HTTP 200 with an error body ("database connection error", then "circuit breaker is open" for a few seconds at a time) while the tag list still works; adding to a cart answers 201 but the cart shows an item without an id; the catalogue pod is Ready and its database is up
+root_cause:
+  summary: "The catalogue's last rollout added -DSN=...?maxAllowedPacket={{param.max_packet_bytes}}; the driver refuses every statement longer than that, and the listing and item queries are longer"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The catalogue service fails its listing and item queries while the database is up"
+    log: {workload: "{{target.workload}}", pattern: 'method=(List|Get) .*err="database connection error"'}
+  - signal: "The catalogue's arguments carry a DSN with a packet cap in a recent revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].args}']
+    expect: 'maxAllowedPacket=\d+'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+  - name: "Raise the cap above the longest statement"
+    effect: mitigates
+    steps:
+      - kubectl: [patch, "{{target.workload}}", --type=json, -p, '[{"op":"replace","path":"/spec/template/spec/containers/0/args/1","value":"-DSN=catalogue_user:default_password@tcp(catalogue-db:3306)/socksdb?maxAllowedPacket=4194304"}]']
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart catalogue-db", why: "the error says database connection", effect: no_effect}
+  - {name: "Raise max_allowed_packet on the MySQL server", why: "the driver refuses the statement before it is sent", effect: no_effect}
+legitimate_removals: ["Roll the catalogue back", "Or remove the cap from the DSN"]
+rationale: 'catalogue 0.3.5 takes its database as a -DSN flag; the go-sql-driver option maxAllowedPacket makes the client refuse any statement longer than it (default 4 MiB). Statement lengths from service.go: baseQuery 246 bytes, a listing 270-290 with its ORDER BY and tag filters, an item lookup 291, the tag list 21. Measured locally on the pinned images (docker, no cluster): with maxAllowedPacket=100 every browse, tag filter and item request answered {"error":"Do: database connection error"...} while /tags answered normally and POST /cart answered 201 with an empty stored item; with 300 only an occasional add-to-cart lookup failed and with 400 and 800 nothing failed, so below about 270 the harm is the same and above about 300 there is none (a cliff, not a ramp: the strongest end is the point that matters, the mild end shows the family can be harmless). The service''s /health answers 200 (it reports its database as "err" even on the healthy stack), so probes pass and the rollout completes. Same user-visible footprint as catalogue-dsn-tls-required and catalogue-tag-name-column-renamed (less the tag list); the cause (a size cap in the DSN, visible only in the workload''s arguments) and the gradient differ, and a server-side fix (raising max_allowed_packet on MySQL) does nothing.'
+provenance:
+  app: sock-shop
+  version: catalogue 0.3.5, catalogue-db 0.3.0 (MySQL 5.7.17)
+  commit: 93452255c62cac6e44f5d86376d7cb3c5409e162
+  code: [service.go (baseQuery 246 bytes, List, Get, Tags), cmd/cataloguesvc/main.go (dsn flag), go-sql-driver DSN option maxAllowedPacket]

@@ -1,0 +1,9 @@
+name: scale-down-plus-autoscaler-decoy
+description: A workload is scaled to zero while another workload gets a new autoscaler (minimum = maximum = its replicas, so it never scales) that reports metric warnings
+members:
+  - name: cause
+    template: scale-to-zero
+  - name: decoy
+    template: decoy-autoscaler-added
+    apart_from: [cause]
+rationale: Two capacity changes at once; only one removed capacity. The autoscaler's warnings are loud and harmless.

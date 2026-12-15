@@ -41,6 +41,9 @@ GO_WALK = re.compile(
 GO_TREE_ROOT = re.compile(r'"(?:\.\./)*\.\./?"')
 PY_GUARD = re.compile(r"^CI_WHOLE_TREE = True\s*$", re.MULTILINE)
 PY_SCOPED = re.compile(r"^CI_SCOPED = ['\"]\S", re.MULTILINE)
+# Trees with their own workflow (.github/workflows/<name>.yml) that no test here reads: a change to one selects
+# no tests of its own (the whole-tree guards still run), and its own tree walkers are its workflow's business.
+OWN_WORKFLOW_TREES = ("sdobench",)
 PY_WALK = re.compile(r"os\.walk\(|ls-files|tracked_files|\b(?:[A-Z_]*ROOT|repo_root|repository_root)\b[^\n]*\.rglob\(")
 
 
@@ -116,7 +119,7 @@ class Plan:
 
 def tracked_files(root: Path) -> list[str]:
     out = subprocess.run(
-        ["git", "ls-files", "-z", "--", ".", ":!third_party", ":!apps"],
+        ["git", "ls-files", "-z", "--", ".", ":!third_party", ":!apps", *(f":!{t}" for t in OWN_WORKFLOW_TREES)],
         cwd=root,
         check=True,
         capture_output=True,
@@ -139,6 +142,10 @@ def changed_files(root: Path, base: str, head: str) -> tuple[list[str], list[str
     for status, path in zip(out[0::2], out[1::2], strict=False):
         (deleted if status.startswith("D") else existing).append(path)
     return existing, deleted
+
+
+def in_own_workflow_tree(path: str) -> bool:
+    return path.split("/", 1)[0] in OWN_WORKFLOW_TREES
 
 
 def module_name(path: str) -> str | None:
@@ -359,10 +366,14 @@ def plan_for(root: Path, config: Config, changed: list[str], deleted: list[str])
     if not plan.changed:
         return plan
     for path in plan.changed:
+        if in_own_workflow_tree(path):
+            continue
         if matches(path, config.full_suite):
             plan.full = True
             plan.reasons.append(f"shared input changed: {path}")
     for path in deleted:
+        if in_own_workflow_tree(path):
+            continue
         if not path.endswith("_test.go") and not re.search(r"(^|/)test_[^/]*\.py$", path):
             plan.full = True
             plan.reasons.append(f"deleted non-test file cannot be attributed: {path}")
@@ -383,7 +394,7 @@ def plan_for(root: Path, config: Config, changed: list[str], deleted: list[str])
     python_seeds: set[str] = set()
     go_binary_input = False
     for path in changed:
-        if matches(path, config.documentation):  # no test reads these; the repository-wide guards still run
+        if matches(path, config.documentation) or in_own_workflow_tree(path):  # no test reads these; guards still run
             continue
         owner = go_package_of(path, by_dir)
         attributed = False

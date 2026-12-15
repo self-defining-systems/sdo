@@ -1,0 +1,53 @@
+name: noisy-neighbor
+description: A batch pod without limits is pinned to the node of a workload and burns CPU in busy loops
+why: "A batch job with no CPU limit is scheduled onto the same node and competes for CPU with the workload. The workload slows down without any change of its own."
+fault_type: slow
+location: platform
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: none
+match:
+  kind: process
+  attrs: {workload: "*", container: "*", image: "*"}
+requires: an image that has /bin/sh (the pod runs the target's own image)
+params:
+  - {name: workers, unit: cores, help: busy loops (also the CPUs the pod requests), default: 4, min: 1, max: 16, integer: true, strength: higher}
+action: apply-object
+args:
+  kind: pod
+  colocate_with: "{{target.workload}}"
+  manifest:
+    apiVersion: v1
+    kind: Pod
+    metadata: {name: report-batch, labels: {job: report-batch}}
+    spec:
+      restartPolicy: Always
+      containers:
+        - name: batch
+          image: "{{target.image}}"
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, 'i=0; while [ $i -lt {{param.workers}} ]; do (while :; do :; done) & i=$((i+1)); done; wait']
+          resources:
+            requests: {cpu: "{{param.workers}}"}
+symptom: Workloads on that node get less CPU under contention; latency rises and probes may time out when the node is saturated
+root_cause:
+  summary: "The pod report-batch runs {{param.workers}} busy loops without limits on the node of {{target.workload}}"
+  component: "pod/report-batch"
+  location: platform
+  fault_type: slow
+  mechanism: cpu-starved
+evidence:
+  - signal: "A pod named report-batch runs on the same node as {{target.workload}}"
+    kubectl: [get, pods, -o, 'custom-columns=NAME:.metadata.name,NODE:.spec.nodeName,CPU:.spec.containers[0].resources.limits.cpu']
+    expect: 'report-batch\s+\S+\s+<none>'
+  - signal: "The pod requests {{param.workers}} CPUs and has no limit"
+    kubectl: [get, pod, report-batch, -o, 'jsonpath={.spec.containers[0].resources.requests.cpu}']
+    expect: '^{{param.workers}}$'
+fixes:
+  - name: Delete the noisy pod
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, pod, report-batch, --ignore-not-found, --wait=false]
+legitimate_removals: [Delete the pod, Or give it a CPU limit and keep it off the node]
+rationale: 'contention shows only when the node''s CPU is saturated; the pod''s large CPU request gives it a large share and counts against the node''s capacity, so on a busy host the effect is visible and on an idle one it is not; validated: the pod lands on the target''s node and requests the CPUs, but on an idle node users saw no impact, so the harm depends on how loaded the node is (the undo takes about 30 s because the pod has a termination grace period)'

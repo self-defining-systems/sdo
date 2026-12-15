@@ -1,0 +1,125 @@
+# Web tier: the storefront and the Envoy proxy users reach (NodePort).
+# Original to this pack. One replica each; readiness on every service, liveness on the web tier.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: {app.kubernetes.io/name: frontend, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: frontend}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: frontend, app.kubernetes.io/part-of: astronomy-shop}
+    spec:
+      containers:
+        - name: frontend
+          image: ghcr.io/open-telemetry/demo:2.2.0-frontend
+          ports:
+            - {name: service, containerPort: 8080}
+          env:
+            - {name: FRONTEND_PORT, value: "8080"}
+            - {name: PORT, value: "8080"}
+            - {name: FRONTEND_ADDR, value: ":8080"}
+            - {name: AD_ADDR, value: "ad:8080"}
+            - {name: CART_ADDR, value: "cart:8080"}
+            - {name: CHECKOUT_ADDR, value: "checkout:8080"}
+            - {name: CURRENCY_ADDR, value: "currency:8080"}
+            - {name: PRODUCT_CATALOG_ADDR, value: "product-catalog:8080"}
+            - {name: RECOMMENDATION_ADDR, value: "recommendation:8080"}
+            - {name: SHIPPING_ADDR, value: "http://shipping:8080"}
+            - {name: FLAGD_HOST, value: "flagd"}
+            - {name: FLAGD_PORT, value: "8013"}
+            - {name: ENV_PLATFORM, value: "kubernetes"}
+            - {name: WEB_OTEL_SERVICE_NAME, value: "frontend-web"}
+            - {name: OTEL_SERVICE_NAME, value: "frontend"}
+          readinessProbe:
+            tcpSocket: {port: 8080}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: {port: 8080}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 20m, memory: 150Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels: {app.kubernetes.io/name: frontend, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  selector: {app.kubernetes.io/name: frontend}
+  ports:
+    - {name: service, port: 8080, targetPort: 8080}
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-proxy
+  labels: {app.kubernetes.io/name: frontend-proxy, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: frontend-proxy}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: frontend-proxy, app.kubernetes.io/part-of: astronomy-shop}
+    spec:
+      containers:
+        - name: frontend-proxy
+          image: ghcr.io/open-telemetry/demo:2.2.0-frontend-proxy
+          ports:
+            - {name: service, containerPort: 8080}
+          env:
+            - {name: ENVOY_PORT, value: "8080"}
+            - {name: ENVOY_ADDR, value: "0.0.0.0"}
+            - {name: ENVOY_ADMIN_PORT, value: "10000"}
+            - {name: FLAGD_HOST, value: "flagd"}
+            - {name: FLAGD_PORT, value: "8013"}
+            - {name: FLAGD_UI_HOST, value: "flagd"}
+            - {name: FLAGD_UI_PORT, value: "4000"}
+            - {name: FRONTEND_HOST, value: "frontend"}
+            - {name: FRONTEND_PORT, value: "8080"}
+            - {name: GRAFANA_HOST, value: "grafana"}
+            - {name: GRAFANA_PORT, value: "80"}
+            - {name: IMAGE_PROVIDER_HOST, value: "image-provider"}
+            - {name: IMAGE_PROVIDER_PORT, value: "8081"}
+            - {name: JAEGER_HOST, value: "jaeger"}
+            - {name: JAEGER_UI_PORT, value: "16686"}
+            - {name: LOCUST_WEB_HOST, value: "load-generator"}
+            - {name: LOCUST_WEB_PORT, value: "8089"}
+            - {name: OTEL_COLLECTOR_HOST, value: "127.0.0.1"}
+            - {name: OTEL_COLLECTOR_PORT_GRPC, value: "4317"}
+            - {name: OTEL_COLLECTOR_PORT_HTTP, value: "4318"}
+            - {name: OTEL_SERVICE_NAME, value: "frontend-proxy"}
+          readinessProbe:
+            tcpSocket: {port: 8080}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: {port: 8080}
+            initialDelaySeconds: 25
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 20m, memory: 40Mi}
+            limits: {memory: 192Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-proxy
+  labels: {app.kubernetes.io/name: frontend-proxy, app.kubernetes.io/part-of: astronomy-shop}
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: frontend-proxy}
+  ports:
+    - {name: service, port: 8080, targetPort: 8080}

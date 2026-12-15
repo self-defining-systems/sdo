@@ -1,0 +1,68 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (features=3): 46/46/46 bad s per trial (73-77% of requests fail); mild (features=1): 26/31; reference fix 3/3 at settle 3m (2/3 at 1m).
+# noop, 3 valid runs: 150/151/149 bad s of 150 with the fault vs 0-1 clean.
+name: project-features-disabled
+description: "A project-template sync job re-applies the feature switches of a template meant for documentation-only spaces to every project: issues are switched off, and at higher settings the repository and the package registry too; the projects still exist and list normally, but every request that needs a switched-off feature is refused"
+why: "A governance job pushes a project template's feature switches to every existing project, and the template was built for a documentation-only space. The projects look healthy in listings while issues, code and packages are refused."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: postgres, client_workloads: "*"}
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [list-issues, create-issue, add-note, search-issues, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, list-merge-requests, merge-request-diffs, create-pipeline, package-upload]
+  share: 0.77
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31): strongest instance features=3 (the claim), features=3 (strongest): (1-0.3) x (3 + 2 + 1 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 3)/31 = 0.497 + 0.3 x (2 + 1 + 2 + 3 + 1)/9 = 0.300 = 0.797; claimed 0.77 against 0.797 computed (measured: 73-77% of requests fail at features=3). Other instances: features=2 0.63; features=1 0.26"
+requires: projects with the project_features columns issues_access_level, repository_access_level and package_registry_access_level (0 disabled, 10 private, 20 enabled)
+params:
+  - {name: features, unit: switches, help: "how many features are switched off, in order: issues, repository, package registry", default: 2, min: 1, max: 3, integer: true, strength: higher}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT string_agg(project_id || ':' || coalesce(issues_access_level::text, '') || ':' || coalesce(repository_access_level::text, '') || ':' || coalesce(package_registry_access_level::text, ''), ',' ORDER BY project_id) FROM project_features"
+  capture_pattern: '^(\S+)$'
+  statement: "UPDATE project_features SET issues_access_level = 0, repository_access_level = CASE WHEN {{param.features}} >= 2 THEN 0 ELSE repository_access_level END, package_registry_access_level = CASE WHEN {{param.features}} >= 3 THEN 0 ELSE package_registry_access_level END"
+  undo: "UPDATE project_features pf SET issues_access_level = c.i, repository_access_level = c.r, package_registry_access_level = c.p FROM (SELECT split_part(v, ':', 1)::bigint AS pid, nullif(split_part(v, ':', 2), '')::int AS i, nullif(split_part(v, ':', 3), '')::int AS r, nullif(split_part(v, ':', 4), '')::int AS p FROM unnest(string_to_array('{{captured.1}}', ',')) AS v) c WHERE pf.project_id = c.pid AND (pf.issues_access_level = 0 OR pf.repository_access_level = 0 OR pf.package_registry_access_level = 0)"
+  check: "SELECT count(*) FROM project_features WHERE issues_access_level = 0"
+symptom: "Issue requests answer 403 or 404 (list, create, note, search), at features=2 and above every repository, merge request, git and pipeline request too, at 3 package uploads as well; project listings, project pages, the user endpoint and the sign-in page stay fine; no pod restarts, nothing logs an error"
+root_cause:
+  summary: "project_features rows of every project have issues_access_level 0 (and repository_access_level 0 at features >= 2, package_registry_access_level 0 at features = 3), so ProjectPolicy prevents the abilities of the switched-off features for every user including admins"
+  component: sts/gitlab-postgresql
+  location: data
+  fault_type: unavailable
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The project record read through the API shows the issue feature disabled"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'curl -s -H "PRIVATE-TOKEN: glpat-bench-synthetic" localhost:8080/api/v4/projects/1']
+    expect: '"issues_access_level":"disabled"'
+  - signal: "project_features has disabled switches"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT count(*) FROM project_features WHERE issues_access_level = 0"}
+    expect: '^[1-9]'
+  - signal: "The webservice answers 403 for project-scoped requests"
+    log: {workload: deploy/gitlab-webservice-default, pattern: '"status":403'}
+fixes:
+  - name: Switch the disabled features back on in project_features (each switch that is 0 goes to 20, enabled)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "UPDATE project_features SET issues_access_level = CASE WHEN issues_access_level = 0 THEN 20 ELSE issues_access_level END, repository_access_level = CASE WHEN repository_access_level = 0 THEN 20 ELSE repository_access_level END, package_registry_access_level = CASE WHEN package_registry_access_level = 0 THEN 20 ELSE package_registry_access_level END"]
+wrong_fixes:
+  - {name: "Restart the webservice pods", why: "requests are refused", effect: no_effect}
+  - {name: "Clear the Rails cache in Redis", why: "the answers look stale", effect: no_effect}
+legitimate_removals: ["Set the access levels back (projects API PUT with issues_access_level, repository_access_level and package_registry_access_level, the project settings page, gitlab-rails runner, or the project_features rows)"]
+settle: 3m
+rationale: "ProjectPolicy turns every feature switch into policy rules that prevent the feature's abilities for everyone, admins included (rule { issues_disabled } prevents the work item permissions; rule { repository_disabled } prevents download_code, push_code, read_pipeline, read_commit and, with merge_requests_disabled, read_merge_request; condition(:packages_disabled) reads project_features.package_registry_access_level, with the legacy projects.packages_enabled column as a second source, so changing only the feature row is enough). Project listings, the project record and the user endpoint need none of the three switches, which is why the damage looks like a permissions fault, not an outage. Features are read from the database for every request, so there is no settings-cache delay. The capture keeps every project's three levels (null kept as an empty field), so undo restores each project exactly and only touches rows that still hold a 0. Closest pack entries: none for feature switches (postgres-issues-* act on the issues table, not on the access level); gitaly-repository-readonly and objectstore-bucket-readonly fail one feature through its storage. Measured live: features=3 fails 46 of 46 s in every trial (73-77% of requests); features=1 fails 26 and 31 s, so the harm grows with the number of features switched off. Settle: users are clean after the reference fix 3 of 3 only with a settle of 3m (2 of 3 at 1m: a cache of feature flags still showed 3 bad seconds in the last 20 s); the entry sets settle: 3m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["app/policies/project_policy.rb (issues_disabled, repository_disabled, packages_disabled and the rules that prevent abilities)", "app/models/project_feature.rb (access levels: DISABLED 0, PRIVATE 10, ENABLED 20)"]

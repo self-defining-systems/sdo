@@ -1,0 +1,63 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (limit_mi=64): 38/42/44 bad s per trial (44/43/43 in the settle rerun); mild (limit_mi=768): 6/2; reference fix 3/3 at settle 2m (2/3 at 1m).
+# noop, 3 valid runs: 148/150/149 bad s of 150 with the fault vs 0-1 clean.
+name: datastore-memory-limit-cut
+description: "A right-sizing rollout cuts the memory request and limit of PostgreSQL or Gitaly to roughly what the pod uses when idle; the pod starts and passes its readiness check, but under real traffic its working set passes the limit, the container is OOM-killed, and every client request that crosses it fails while it restarts, again and again"
+why: "A cost-saving pass reads memory use from a quiet period and shrinks the requests and limits of the datastore pods to match. The pods start and stay Ready, then are killed as soon as traffic raises their working set."
+fault_type: exhausted
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["sts/gitlab-postgresql", "sts/gitlab-gitaly"], container: "*"}
+impact:
+  target: "process:sts/gitlab-postgresql/postgresql"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.50
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31): strongest instance postgresql (requests that cross it, while it is down), limit_mi=64 (strongest): (1-0.3) x (2 + 3 + 3 + 3 + 1 + 1 + 1 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 3 + 1)/31 = 0.677 + 0.3 x (2 + 1 + 2 + 3 + 1)/9 = 0.300 = 0.977; claimed 0.50 (the store is down about half the time: 0.5 x 0.977 = 0.49, claimed 0.50; measured at limit_mi=64: 38-44 of 42-44 s bad). Other instances: gitaly (requests that cross it, while it is down) 0.35"
+requires: 'a StatefulSet datastore that holds more memory under traffic than at idle (PostgreSQL: shared buffers and one backend per connection; Gitaly: git subprocesses)'
+params:
+  - {name: limit_mi, unit: MiB, help: "the container memory request and limit", default: 128, min: 64, max: 768, integer: true, strength: lower}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/resources"
+  op: merge
+  value:
+    requests: {cpu: "{{target.requests.cpu}}", memory: "{{param.limit_mi}}Mi"}
+    limits: {memory: "{{param.limit_mi}}Mi"}
+symptom: "Requests that need the store fail in bursts: with PostgreSQL connections drop ('server closed the connection unexpectedly', crash recovery in the postgres log) and the API answers 500 while it recovers, with Gitaly every repository and git request fails while it restarts; the pod shows restarts with last state OOMKilled and goes into back-off; other paths of the app keep working when only Gitaly is cut"
+root_cause:
+  summary: "Container {{target.container}} of {{target.workload}} has a memory request and limit of {{param.limit_mi}}Mi, below its working set under traffic, so it is OOM-killed repeatedly"
+  component: "{{target.workload}}"
+  location: process
+  fault_type: exhausted
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The memory limit of {{target.container}} in {{target.workload}} is {{param.limit_mi}}Mi"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].resources.limits.memory}']
+    expect: '^{{param.limit_mi}}Mi$'
+  - signal: "A pod of {{target.workload}} was OOMKilled"
+    kubectl: [get, pods, -o, 'jsonpath={range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].lastState.terminated.reason}{" "}{.status.containerStatuses[*].state.terminated.reason}{"\n"}{end}']
+    expect: '(?m)^{{target.ref_name}}-\S+ .*OOMKilled'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision (its original memory request and limit)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart the webservice and sidekiq pods", why: "they log connection or repository errors", effect: no_effect}
+  - {name: "Restart the datastore pod", why: "it keeps being killed", effect: no_effect}
+legitimate_removals: ["Raise the memory request and limit again (roll the StatefulSet back or edit resources)"]
+settle: 2m
+rationale: "The StatefulSet replaces its one pod, so unlike a gradual Deployment rollout the damage is not hidden by old pods (the reason webservice, sidekiq and workhorse are not in the pattern: a Deployment whose new pod cannot become Ready keeps its old pods serving). The value is chosen so the pod starts (requests below the old ones, limit above the idle footprint) and is killed under traffic, which is how right-sizing mistakes look in production, unlike the generic memory-limit-low (1-32Mi: killed at start). PostgreSQL's working set is shared buffers (128MB default) plus one backend of a few MB per client connection (webservice and sidekiq keep dozens open: 244 and 661 observed in the target map's link samples), so below about 300-400Mi it is OOM-killed and goes through crash recovery, dropping every connection; Gitaly runs git pack-objects and upload-pack subprocesses in its container's cgroup. The request is cut with the limit (a limit under the request is rejected by the API) and the CPU request is copied from the target; the memory limit of gitaly was unset, so undo (rollback) removes it. Measured live (postgres): at limit_mi=64 the pod is OOMKilled and goes through crash recovery, 38-44 bad s of 42-44 s in the hold; at limit_mi=768 only 6 and 2 bad s, so the harm grows as the limit falls. The gitaly instance was not admitted. Closest generic faults: memory-limit-low and process-cpu-starved. Settle: users are clean after the reference fix 3 of 3 only with a settle of 2m (2 of 3 at 1m: the postgres rollback restart still showed a bad second in the last 20 s); the entry sets settle: 2m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["examples/gitlab/chart/charts/postgresql/templates/postgresql.yaml (resources from values: limit 2Gi, request 256Mi)", "chart gitaly sts (requests cpu 100m memory 200Mi, no limit)"]

@@ -1,0 +1,37 @@
+name: runtime-gc-aggressive
+description: Rolls a Go workload out with GOGC=1, so its garbage collector runs almost continuously and steals CPU from requests
+why: "A tuning flag meant for a memory-constrained environment is applied to the wrong service. The garbage collector runs almost all the time and takes CPU from requests."
+fault_type: slow
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*", runtime: go}
+requires: a container whose main process is a Go binary (detected from the node by the build marker, not from names); other runtimes ignore GOGC
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env"
+  op: append-item
+  value: {name: GOGC, value: "1"}
+symptom: Requests get slower and CPU use rises as the collector runs on every allocation burst; a container with a CPU limit is throttled sooner
+root_cause:
+  summary: "Container {{target.container}} of {{target.workload}} runs with GOGC=1 (a garbage collection at every 1% of heap growth)"
+  component: "{{target.workload}}"
+  mechanism: runtime-tuning-wrong
+evidence:
+  - signal: "Container {{target.container}} of {{target.workload}} sets GOGC=1"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[?(@.name=="GOGC")].value}']
+    expect: '^1$'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Remove the GOGC variable (or roll the workload back)]
+rationale: only 1-2 bad s at the checker rate; the effect scales with load, so it is mostly a latency fault; only Go is covered, a JVM equivalent needs a java runtime match and a different value shape

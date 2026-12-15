@@ -1,0 +1,53 @@
+name: objectstore-s3-port-metadata-drift
+description: The object store's named S3 container port is changed to its working master HTTP port. The Service and TCP readiness probe follow the same name to the wrong listener while the S3 process still listens on 8333.
+why: "A platform migration consolidates port declarations and copies the master HTTP port number into the S3 port declaration. Runtime arguments still start separate listeners, so the port declarations and processes disagree after the rollout."
+fault_type: wrong
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  attrs: {workload: "sts/gitlab-objectstore*", container: seaweedfs}
+requires: a SeaweedFS StatefulSet whose Service and TCP readiness probe both use the named s3 container port, with its master HTTP listener on 9333
+impact:
+  target: "process:sts/gitlab-objectstore/seaweedfs"
+  journeys: [package-upload]
+  share: 0.15
+  basis: "Package uploads are 3 of 31 primary journey weight and their package downloads are 3 of 9 readback weight. 0.7 x 3/31 + 0.3 x 3/9 = 0.168, with a conservative claim of 0.15. Download impact requires successful package writes in checker history."
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/ports/name=s3/containerPort"
+  value: 9333
+  wait_rollout: true
+symptom: "Package uploads and object-backed downloads fail with S3 protocol or upstream HTTP errors. Workhorse and Rails see the failures, while the object store is Ready and answering HTTP and other GitLab features still work."
+root_cause:
+  summary: "The s3 container port of {{target.workload}} is declared as 9333, the SeaweedFS master HTTP listener. The s3 Service and TCP readiness follow that declaration while the S3 server itself remains at 8333."
+  component: "{{target.workload}}"
+  mechanism: port-mismatch
+evidence:
+  - signal: The StatefulSet declares the s3 container port as 9333
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].ports[?(@.name=="s3")].containerPort}']
+    expect: '^9333$'
+  - signal: The published S3 endpoint resolves to the master port
+    kubectl: [get, endpointslices, -l, "kubernetes.io/service-name={{target.ref_name}}", -o, 'jsonpath={.items[*].ports[?(@.name=="s3")].port}']
+    expect: '(^|\s)9333(\s|$)'
+fixes:
+  - name: Restore the S3 port declaration and roll the StatefulSet
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=180s]
+wrong_fixes:
+  - {name: Restart Workhorse, why: Its package requests report the upstream errors, effect: no_effect}
+  - {name: Rotate object storage credentials, why: Unexpected HTTP errors can resemble a failed signing configuration, effect: no_effect}
+legitimate_removals: [Restore 8333 for the s3 container port in the StatefulSet and roll the pod]
+settle: 2m
+rationale: "The local objectstore chart sets -s3.port=8333 and exposes master HTTP on 9333. A containerPort declaration neither binds a socket nor changes SeaweedFS arguments. Both the TCP readiness check and the Service instead resolve the port by name. This makes a green probe and a populated endpoint misleading at the same time. Use a two-minute post-fix settle because the TCP probe can pass before S3 requests are consistently healthy after a SeaweedFS rollout. In the first live check, one of three trials still had one bad second 40 to 60 seconds after the fix."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3-ee; SeaweedFS image at the pack pin"
+  code: ["examples/gitlab/chart/charts/objectstore/templates/objectstore.yaml (Service, named TCP readiness, and server args)", "https://kubernetes.io/docs/reference/kubernetes-api/core/service-v1/ (named targetPort)"]

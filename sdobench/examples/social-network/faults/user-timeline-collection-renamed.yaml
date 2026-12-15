@@ -1,0 +1,55 @@
+name: user-timeline-collection-renamed
+description: "The user-timeline collection is renamed to user-timeline_old (a migration gone wrong) and the cache in front of it restarts; every timeline then reads as empty and new posts start a fresh collection"
+why: "A migration renames a collection but the code keeps using the old name. After the cache restarts, timelines read as empty and new posts start a fresh collection."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/user-timeline-mongodb:27017"
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: user-timeline
+      statement: "db.getCollection(\"user-timeline\").renameCollection(\"user-timeline_old\")"
+      undo: "var o = db.getCollection(\"user-timeline_old\"); var n = db.getCollection(\"user-timeline\"); if (db.getCollectionNames().indexOf(\"user-timeline_old\") >= 0) { o.find().forEach(function (doc) { var e = n.findOne({user_id: doc.user_id}); if (!e) { n.insertOne(doc); } else { var have = e.posts.map(function (p) { return tojson(p); }); var old = doc.posts.filter(function (p) { return have.indexOf(tojson(p)) < 0; }); if (old.length) { n.updateOne({_id: e._id}, {$push: {posts: {$each: old} } }); } } }); o.getIndexes().forEach(function (i) { if (i.name !== \"_id_\") { try { n.createIndex(i.key, {name: i.name, unique: !!i.unique}); } catch (x) { } } }); o.drop(); }"
+      check: "print(db.getCollectionNames().indexOf(\"user-timeline_old\") >= 0 ? 1 : 0)"
+      effect: 'if (db.getCollectionNames().indexOf("user-timeline_old") < 0) { print(0); } else { var o = db.getCollection("user-timeline_old"); var n = db.getCollection("user-timeline"); var have = {}; n.find({}, {user_id: 1, posts: 1}).forEach(function (d) { var s = have[String(d.user_id)] || {}; (d.posts || []).forEach(function (p) { s[String(p.post_id)] = 1; }); have[String(d.user_id)] = s; }); var gap = 0; o.find({}, {user_id: 1, posts: 1}).forEach(function (d) { var s = have[String(d.user_id)] || {}; (d.posts || []).forEach(function (p) { if (!s[String(p.post_id)]) { gap++; } }); }); var keys = n.getIndexes().map(function (i) { return tojson(i.key); }); o.getIndexes().forEach(function (i) { if (keys.indexOf(tojson(i.key)) < 0) { gap++; } }); print(gap); }'
+  - action: process-signal
+    args: {workload: "deploy/user-timeline-redis", signal: "kill"}
+impact:
+  target: "dependency:deploy/user-timeline-mongodb:27017"
+  journeys: [read-user-timeline, compose-post]
+  share: 0.24
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). User timeline reads (and the readbacks of compose-post, which read the user timeline) answer 200 with an empty timeline, counted as wrong: (1-0.3) x (16 + 8)/49 = 0.343; measured (pack README, check-instance): 24% of requests wrong. Claimed 0.24."
+symptom: "Reading any user timeline answers HTTP 200 with an empty timeline ({}), no error; a new post appears in its author's timeline but the old ones are gone; nothing logs an error"
+root_cause:
+  summary: "The collection user-timeline in user-timeline-mongodb exists only as user-timeline_old; the service reads and writes an (empty, recreated) user-timeline, and user-timeline-redis lost its copy"
+  component: "deploy/user-timeline-mongodb"
+  mechanism: data-missing
+evidence:
+  - signal: "User-timeline-mongodb has user-timeline_old holding the history next to a near-empty user-timeline"
+    store: {workload: "deploy/user-timeline-mongodb", protocol: "mongo", database: "user-timeline", query: "print(db.getCollectionNames())"}
+    expect: user-timeline_old
+  - signal: "The old collection holds the timelines, the live one almost none"
+    store: {workload: "deploy/user-timeline-mongodb", protocol: "mongo", database: "user-timeline", query: "print(db.getCollection(\"user-timeline_old\").count() + \" \" + db.getCollection(\"user-timeline\").count())"}
+    expect: "^[1-9][0-9]* "
+fixes:
+  - name: "Copy the timelines of user-timeline_old that user-timeline lacks (older posts go behind the newer ones), drop user-timeline_old, and empty the cache"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/user-timeline-mongodb", "--", "mongo", "--quiet", "--eval", "var o = db.getCollection(\"user-timeline_old\"); var n = db.getCollection(\"user-timeline\"); if (db.getCollectionNames().indexOf(\"user-timeline_old\") >= 0) { o.find().forEach(function (doc) { var e = n.findOne({user_id: doc.user_id}); if (!e) { n.insertOne(doc); } else { var have = e.posts.map(function (p) { return tojson(p); }); var old = doc.posts.filter(function (p) { return have.indexOf(tojson(p)) < 0; }); if (old.length) { n.updateOne({_id: e._id}, {$push: {posts: {$each: old} } }); } } }); o.getIndexes().forEach(function (i) { if (i.name !== \"_id_\") { try { n.createIndex(i.key, {name: i.name, unique: !!i.unique}); } catch (x) { } } }); o.drop(); }", "user-timeline"]
+      - kubectl: ["exec", "deploy/user-timeline-redis", "--", "redis-cli", "FLUSHALL"]
+legitimate_removals: ["Merge the documents of the two collections (posts are newest first) into the live one and drop the old one; a plain rename back fails while the name exists, and dropTarget loses the posts written since"]
+rationale: "Measured: after the rename user-timeline-redis still answers (it is written on every post, so reads show no change) until it loses its keys; the step restarts it (the kill), as an eviction or a pod restart would. Then reads go to MongoDB, find no document, and answer 200 with \"{}\". New posts write a fresh user-timeline document, so a readback of a new post succeeds: only the content check on a timeline of an established user sees the loss (the journeys require \"post_id\" in a timeline read). Renaming back fails while the name exists again, and a rename with dropTarget loses the posts written between the copy and the rename (measured on the post collection: a handful of posts lost under traffic, which leaves dangling ids in timelines for good); the reference fix therefore copies the old documents into the live collection (per user_id: the old posts go behind the newer ones) and drops the old one, then flushes the cache that learned the partial data. Closest generic fault: dependency-unreachable on user-timeline-mongodb produces errors and slow compose; this one is clean, fast and wrong."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/UserTimelineService/UserTimelineHandler.h (WriteUserTimeline, ReadUserTimeline)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

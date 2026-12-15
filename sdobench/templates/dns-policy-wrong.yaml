@@ -1,0 +1,39 @@
+name: dns-policy-wrong
+description: Rolls a workload out with dnsPolicy Default, so its new pods use the node's resolver and cannot resolve cluster Service names
+why: "A manifest copied from a host-networked workload sets the node's resolver instead of the cluster's. The new pods can no longer resolve in-cluster service names."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*", "ds/*"]
+  attrs: {nodes: "*"}
+requires: a workload that reaches other components by Service name
+action: patch-field
+args:
+  object: "{{target.ref}}"
+  path: [spec, template, spec, dnsPolicy]
+  value: Default
+symptom: The new pods cannot resolve Service names ("no such host"), so every call to a dependency by name fails; a Deployment that rolls gradually keeps its old pods serving
+root_cause:
+  summary: "The pod template of {{target.ref}} has dnsPolicy Default instead of ClusterFirst"
+  component: "{{target.ref}}"
+  mechanism: dns-misconfigured
+evidence:
+  - signal: "The pod template of {{target.ref}} has dnsPolicy Default"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.template.spec.dnsPolicy}']
+    expect: '^Default$'
+  - signal: "Workload {{target.ref}} logs failing name lookups"
+    log: {workload: "{{target.ref}}", pattern: 'no such host|Name or service not known|Temporary failure in name resolution|lookup .* on'}
+fixes:
+  - name: "Roll {{target.ref}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.ref}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Set dnsPolicy back to ClusterFirst (or roll the workload back)]
+rationale: impact depends on the readiness probe - a probe that checks dependencies keeps the broken pods out of service (0 bad s), a plain TCP probe lets them replace the good pod (36 of 40 s bad)

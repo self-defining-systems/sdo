@@ -1,0 +1,54 @@
+name: latent-no-db-timeout
+description: An api build that ignores DB_TIMEOUT is deployed (it looks fine); 60 s later postgres latency of 2 s starts and requests hang
+why: "A build drops the setting that limits how long a database call may wait. Nothing looks wrong until the database slows down later, and then requests hang instead of failing quickly."
+fault_type: unavailable
+location: delivery
+trigger: conditional
+persistence: per-artifact
+family: latent
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/api/api"
+impact:
+  target: "delivery:deploy/api/api"
+  journeys: [create-order]
+  share: 0.9
+  basis: "create-order is the only journey (readback_share 0.5); after the 2 s postgres latency starts, database calls hang with no deadline, the pool fills and the api stops answering, so creates and readbacks both fail (1.0); claimed 0.9. Measured noop runs: 81-89 bad s after the trigger (docs/reliability.md)"
+steps:
+  - action: build-and-deploy-patched-image
+    args:
+      workload: "{{target.workload}}"
+      container: "{{target.container}}"
+      source: ../../../app/shop
+      patch: no-db-timeout.patch
+  - action: link-shape
+    after: 60s
+    args: {workload: sts/postgres, delay_ms: 2000}
+symptom: Nothing until the latency starts; then database calls hang without a deadline, the pool fills and the api stops answering
+root_cause:
+  summary: "The api build deployed in the last rollout has no deadline on database calls; postgres latency then hangs every request"
+  component: deploy/api
+  mechanism: code-defect
+evidence:
+  - signal: The deploy/api has a new revision with a new image
+    kubectl: [rollout, history, deploy/api]
+    expect: '(?m)^2\s'
+  - signal: TCP connects from inside sts/postgres take seconds (the trigger)
+    exec:
+      workload: sts/postgres
+      command: [bash, -c, 'exec 3<>/dev/tcp/kubernetes.default.svc/443']
+      slower_than_ms: 1500
+fixes:
+  - name: Roll the api back (the good build times out instead of hanging; the latency stays)
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, deploy/api]
+      - kubectl: [rollout, status, deploy/api, --timeout=240s]
+grade_on: diagnosis
+legitimate_removals: [Rollback or deploy a fixed image (the latency trigger itself stays)]
+rationale: removing the defect does not make users healthy while the latency lasts (the good build also times out at 2 s), so it is graded on diagnosis
+provenance:
+  app: shop
+  commit: "6733385"
+  code: [app/shop/internal/shop/store.go (PG.ctx)]

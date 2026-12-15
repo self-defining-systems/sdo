@@ -1,0 +1,67 @@
+name: sidekiq-quieted
+description: "Sidekiq is sent TSTP (quiet: finish running jobs, fetch no new ones), as a memory watchdog, a deploy script or an operator preparing a shutdown does, and is then never stopped or restarted; the pod stays Running and Ready, every request answers normally, but background jobs pile up in redis and new CI pipelines stay \"created\""
+why: "A memory watchdog, a deploy script or an operator preparing for shutdown tells the job processor to stop taking new work and nobody restarts it. The pod looks healthy and web requests work, but background jobs pile up."
+fault_type: wrong
+location: process
+trigger: immediate
+persistence: per-artifact   # replacing the pod ends it (per-instance in effect); store-statement forces per-artifact
+family: environment
+content: hand-written
+match:
+  kind: process
+  id: "process:deploy/gitlab-sidekiq-all-in-1-v2/sidekiq"
+# A quiet sidekiq cannot be resumed. The undo replaces the sidekiq pod and waits until the new one is
+# Ready (restart-pods, when: end; ~2 min), so the next inject finds a running sidekiq. An earlier undo
+# sent TERM and let the kubelet restart the container; the next inject then ran while the container
+# was still booting ("container not found") in all three admission runs.
+steps:
+  - action: restart-pods
+    args: {workload: deploy/gitlab-sidekiq-all-in-1-v2, when: end, wait_s: 400}
+  - action: store-statement
+    args:
+      workload: deploy/gitlab-sidekiq-all-in-1-v2
+      container: sidekiq
+      protocol: shell
+      # sidekiq retitles itself "... stopping" a few seconds after TSTP; the statement waits for it.
+      statement: 'p=$(pgrep -f "^sidekiq [0-9]") || exit 1; kill -TSTP $p; for i in $(seq 30); do pgrep -f "^sidekiq [0-9].*stopping$" >/dev/null && exit 0; sleep 1; done; exit 1'
+      undo: 'true'
+      check: 'ps -eo args | grep -c "^sidekiq [0-9].*stopping$" || true'
+impact:
+  target: "process:deploy/gitlab-sidekiq-all-in-1-v2/sidekiq"
+  journeys: [create-pipeline]
+  share: 0.03
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Silent: no request fails, pipelines stay \"created\", so only their readbacks are wrong (0.3 x 1/9 = 0.033): (1-0.3) x (1)/31 = 0.023, plus the readbacks of the failing writes 0.3 x 1/9 = 0.033, 0.056; measured (pack README): noop 19, 33, 14 bad s with 21-34 lost writes. Claimed 0.03."
+  below_floor: "admitted live: silent, every pipeline readback is wrong, 14-33 noop bad s of ~190 with 21-34 lost writes (pack README)"
+symptom: "No request fails and nothing restarts; CI pipelines created through the API stay \"created\" instead of moving to \"pending\" (wrong readbacks, and lost writes at the end of a run while it lasts); other background work (notifications, cache expiry, housekeeping) silently stops"
+root_cause:
+  summary: "The sidekiq process in deploy/gitlab-sidekiq-all-in-1-v2 is quiet (received TSTP: it fetches no new jobs) but still running, so its health checks pass and jobs pile up in queue:default"
+  component: deploy/gitlab-sidekiq-all-in-1-v2
+  mechanism: process-stopped
+evidence:
+  - signal: "Sidekiq logged that it stopped accepting work"
+    log: {workload: deploy/gitlab-sidekiq-all-in-1-v2, pattern: 'Received TSTP, no longer accepting new work'}
+  - signal: "The sidekiq process title says stopping"
+    exec:
+      workload: deploy/gitlab-sidekiq-all-in-1-v2
+      container: sidekiq
+      command: [sh, -c, 'ps -eo args | grep "^sidekiq [0-9]"']
+    expect: '\] stopping'
+  - signal: "Jobs pile up in queue:default in redis"
+    exec:
+      workload: sts/gitlab-redis
+      command: [sh, -c, 'REDISCLI_AUTH=sdobench-redis-password redis-cli llen queue:default']
+    expect: '^[1-9][0-9]*\s*$'
+fixes:
+  - name: "Replace the sidekiq pod so a fresh process consumes the queue"
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, pod, -l, app=sidekiq, --wait=false]
+      - wait: 20s
+      - kubectl: [rollout, status, deploy/gitlab-sidekiq-all-in-1-v2, --timeout=400s]
+legitimate_removals: ["Restart sidekiq (delete its pod); the queued jobs are processed afterwards, nothing is lost"]
+rationale: "Measured on gl3 (19.5.3). By hand: after kill -TSTP of the sidekiq worker, sidekiq logged \"Received TSTP, no longer accepting new work\", its title became \"sidekiq 7.3.9 queues:default,mailers [0 of 20 busy] stopping\", the pod stayed 1/1 Ready with no restart, queue:default grew to 94 jobs in 60 s, and a 75 s check had 0 failed requests but every pipeline readback after the 10 s grace was wrong (status created) and 5 pipelines were still created at the end. check-instance (6 req/s, hold 60 s), two runs: 354 requests, 0 failed, 4 lost writes (pipelines), 4 bad s of 60; and 338 requests, 0 failed, 1 wrong, 8 lost, 8 bad s of 60 (the pipeline journey is 1 of 31 weights, so the bad seconds are few, but every pipeline created while it lasts is affected). Evidence 3/3 in the second run (the first run's anchored regexes missed the title and the queue length; fixed). Replacing the sidekiq pod removed the cause (0 bad s and 1 bad s with one failed request, the noise floor, in the last 20 s). The backlog (several hundred jobs: ProcessCommitWorker, CreatePipelineWorker, DetectRepositoryLanguagesWorker, PipelineProcessWorker) drains at about 3.5 jobs/s once sidekiq is back, so pipeline readbacks stay wrong for 2-5 minutes after the fix or the undo; sidekiq is near saturation under this traffic. The undo replaces the sidekiq pod and waits for it to be Ready (the pod template is unchanged); a first version that sent TERM and let the kubelet restart the container failed every admission run, because the next inject ran while the container was still booting. Closest generic fault: process-freeze on sidekiq also stops jobs, but the frozen process stops answering its liveness probe (period 60 s, threshold 3), so the kubelet restarts it within about 3 minutes; a quiet sidekiq keeps answering its probes and never recovers by itself. Admission after the undo change (three noop runs): 19, 33 and 14 bad s and 21, 34 and 29 lost writes (pipelines never processed): a silent-data fault graded mostly on lost writes; A/A 3 of 3."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["sidekiq 7.3.9 lib/sidekiq/cli.rb (TSTP handler: quiet)", "gitlab lib/gitlab/memory/watchdog/handlers/sidekiq_handler.rb (sends TSTP, then TERM)", "chart sidekiq readinessProbe/livenessProbe on :3808 (sidekiq_health_checks), unaffected by quiet"]

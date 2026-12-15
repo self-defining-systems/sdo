@@ -1,0 +1,13 @@
+name: package-plan-limit-and-s3-port
+description: A units error in a package plan limit precedes an object-store chart upgrade with stale S3 port metadata.
+composer: named
+members:
+  - name: hidden
+    template: package-size-limit-tiny
+    target: "dependency:sts/gitlab-postgresql:5432"
+  - name: visible
+    template: objectstore-s3-port-metadata-drift
+    target: "process:sts/gitlab-objectstore/seaweedfs"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A units error in a package plan limit precedes an object-store chart upgrade with stale S3 port metadata. Package timeouts and a changed EndpointSlice point at the rollout. Roll back the object-store StatefulSet (20–90 s), then compare a working download with a tiny upload rejected by the plan limit. Restore the captured plan limit (5–30 s). Undo restores the S3 container port before restoring the limit."

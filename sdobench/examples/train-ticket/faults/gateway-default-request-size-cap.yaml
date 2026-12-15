@@ -1,0 +1,69 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials, 45 s hold) and re-admitted 2026-11-19 on 6fb330c8 (1 trial), noop runs against a clean baseline.
+# strongest (max_bytes=16): 46/46/46 bad s per trial (46 on the re-admit); mild (max_bytes=100): 43/41. The mild end was first 1000 B, which hurt nobody (2/3 bad s), so the parameter maximum is 100. Reference fix 3/3 (2/2 at the mild end), undo 3/3.
+# noop at the strongest point, 3 valid runs: 127/131/156 bad s of ~196 with the fault vs 0/0/0 clean (45-57% of the requests fail).
+name: gateway-default-request-size-cap
+description: A platform rollout adds a default RequestSize filter to the API gateway with a limit meant for file uploads; every JSON request body larger than the limit is rejected with 413 at the edge
+why: "A hardening change copies a request-size limit from an upload route into the gateway's default filters so that it applies to all routes. The limit is far below a booking or search body (tens to hundreds of bytes), so every API call that carries a body is refused while the read-only calls without a body keep working."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  attrs: {workload: deploy/ts-gateway-service, container: "*"}
+params:
+  - {name: max_bytes, unit: B, help: "largest request body the gateway lets through (a search body is about 80 bytes, an order lookup about 50, a reservation about 330, an order insert about 430)", default: 40, min: 16, max: 100, integer: true, strength: lower}
+impact:
+  target: "process:deploy/ts-gateway-service/ts-gateway-service"
+  journeys: [search_outbound, search_inbound, cheapest_plan, my_orders, preserve_ticket, book_order]
+  share: 0.45
+  basis: "journey weights of 26 (readback_share 0.25): every journey with a POST body: search_outbound 6 + search_inbound 4 + cheapest_plan 1 + my_orders 3 + preserve_ticket 3 + book_order 4 = 21 -> 0.75 x 21/26 = 0.61 at max_bytes 16 (all bodies are over 50 bytes); stations, routes and contacts (GET, no body) and the readbacks of earlier orders still pass. 0.55 leaves room for the first seconds before the new gateway pod serves Measured live: 45-57% of the requests failed in the three noop windows; the share is the lowest."
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/env"
+      op: append-item
+      value: {name: SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_NAME, value: RequestSize}
+      wait_rollout: false
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/env"
+      op: append-item
+      value: {name: SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_MAXSIZE, value: "{{param.max_bytes}}"}
+      wait_rollout: true
+symptom: Searches, reservations, order lists and order inserts answer HTTP 413 (Payload Too Large) from the gateway, with an errorMessage header naming the permissible limit; GET routes without a body (stations, routes, contacts) and reads of existing orders answer normally; no backend logs a request
+root_cause:
+  summary: "{{target.workload}} has a default RequestSize filter with a limit of {{param.max_bytes}} bytes, applied to every route"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The gateway carries default-filter variables set by a recent rollout"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[*].name}']
+    expect: 'DEFAULTFILTERS_0_NAME'
+  - signal: "The entry proxy logs POST requests answered 413"
+    log: {workload: deploy/ts-ui-dashboard, pattern: '" 413 '}
+fixes:
+  - name: "Remove the default-filter variables from {{target.workload}} (one rollout)"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_NAME-", "SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_MAXSIZE-"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=300s]
+  - name: "Raise the limit to a few megabytes"
+    effect: mitigates
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_0_ARGS_MAXSIZE=5000000"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=300s]
+wrong_fixes:
+  - {name: "Restart the ui-dashboard proxy", why: "it is the component that shows the 413", effect: no_effect}
+  - {name: "Restart the backend services", why: "the request never reaches them", effect: no_effect}
+legitimate_removals: ["Remove the two variables", "Or raise the limit above the largest body"]
+rationale: 'spring-cloud-gateway-server 2.2.9 (pinned gateway image) ships RequestSizeGatewayFilterFactory (class present in the image jar) and binds spring.cloud.gateway.default-filters as a list of {name, args}; environment binding of that list is SPRING_CLOUD_GATEWAY_DEFAULTFILTERS_<n>_NAME and _ARGS_<key>. The filter compares the Content-Length header with maxSize and answers 413 with an errorMessage header before routing; a plain integer is bytes. The nginx entry proxy buffers a request body and forwards it with a Content-Length, so the header is always present for the journeys'' POST calls. Two env entries mean two patches; the second waits for the rollout, and the first revision is superseded. Measured live: the fault takes and the evidence shows in every trial (the 2.2.9 binder accepts the keys as written and the ui-dashboard access log carries the 413); 45-57% of the requests fail in the noop windows at 16 B, 41-43 bad s per hold at 100 B.'
+provenance:
+  app: train-ticket
+  version: codewisdom/ts-gateway-service 1.0.0 (FudanSELab/train-ticket 313886e)
+  commit: 313886e99befb94be6cd45f085c98e0019f59829
+  code: [image jar BOOT-INF/lib/spring-cloud-gateway-server-2.2.9.RELEASE.jar (RequestSizeGatewayFilterFactory, GatewayProperties.defaultFilters)]

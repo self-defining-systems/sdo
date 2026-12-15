@@ -1,0 +1,53 @@
+name: namespace-quota-tight
+description: A ResourceQuota that limits the number of pods in the namespace is created below current use and a workload is restarted, so its replacement pods are rejected
+why: "A cost-control quota is set below current usage. Running pods are untouched, but any replacement pod is refused."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: latent
+content: none
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*"]
+params:
+  - {name: pods, unit: pods, help: pods the quota allows in the namespace (below current use blocks every new pod), default: 1, min: 0, max: 2, integer: true, strength: lower}
+steps:
+  - action: apply-object
+    args:
+      kind: resourcequota
+      nudge: "{{target.ref}}"
+      manifest:
+        apiVersion: v1
+        kind: ResourceQuota
+        metadata: {name: compute-quota}
+        spec:
+          hard: {pods: "{{param.pods}}"}
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, template, metadata, annotations]
+      value: {kubectl.kubernetes.io/restartedAt: "2026-01-01T00:00:00Z"}
+symptom: Nothing until a pod is replaced (the restart is the replacement); then the new pod is never created (exceeded quota), the old one keeps serving (a StatefulSet loses its pod first); every pod replaced later in the namespace is rejected too
+root_cause:
+  summary: "The ResourceQuota compute-quota allows {{param.pods}} pods in {{namespace}}, which is below current use"
+  component: "{{target.ref}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: resource-exhausted
+evidence:
+  - signal: "Creating pods of {{target.ref}} fails with exceeded quota (FailedCreate events)"
+    kubectl: [get, events, --field-selector, reason=FailedCreate, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}.*exceeded quota: compute-quota'
+  - signal: "The quota's used count is at or above its hard limit"
+    kubectl: [get, resourcequota, compute-quota, -o, 'jsonpath={.status.hard.pods}/{.status.used.pods}']
+    expect: '^{{param.pods}}/'
+fixes:
+  - name: Delete the quota, then restart the workload
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, resourcequota, compute-quota, --ignore-not-found]
+      - kubectl: [rollout, restart, "{{target.ref}}"]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Raise or delete the ResourceQuota]
+rationale: a quota below current use does not evict anything but rejects every creation; the restart makes it bite and the undo nudges the controller out of its back-off; validated on a StatefulSet and a Recreate Deployment

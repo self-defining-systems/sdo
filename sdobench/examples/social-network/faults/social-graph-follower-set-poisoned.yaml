@@ -1,0 +1,51 @@
+name: social-graph-follower-set-poisoned
+description: "A non-numeric member is added to the cached follower sets of the first N authors in social-graph-redis; composing a post as such an author fails after the post is stored, and the post is never delivered to followers"
+why: "A faulty writer adds an entry of the wrong kind to a cached set. Composing a post then fails after the post is stored, so followers never receive it."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/social-graph-redis:6379"
+params:
+  - {name: "users", unit: "users", help: "how many authors (ids 1..N) have a bad member in their follower set", default: 30, min: 1, max: 60, integer: true, strength: "higher"}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  statement: ["EVAL", "for a = 1, tonumber(ARGV[1]) do local k = a .. ':followers' if redis.call('EXISTS', k) == 1 then redis.call('ZADD', k, '5', ARGV[2]) end end return 0", "0", "{{param.users}}", "corrupt-0612"]
+  undo: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '*:followers')) do n = n + redis.call('ZREM', k, ARGV[1]) end return n", "0", "corrupt-0612"]
+  check: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '*:followers')) do if redis.call('ZSCORE', k, ARGV[1]) then n = n + 1 end end return n", "0", "corrupt-0612"]
+impact:
+  target: "dependency:deploy/social-graph-redis:6379"
+  journeys: [compose-post]
+  share: 0.07
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Composing as an affected author (ids 1..N) answers 500: (1-0.3) x (8)/49 = 0.114; measured (pack README, check-instance): 7% of requests failed. Claimed 0.07."
+  below_floor: "measured: 7% of requests failed in check-instance, evidence 2/2, fix 0 bad s (pack README)"
+symptom: "Composing a post as an affected author (ids 1..N) answers HTTP 500 (\"stoul\"); the post is stored on the author's timeline but never fans out to followers; other authors compose normally"
+root_cause:
+  summary: "The follower sets of authors 1..N in social-graph-redis contain the member \"corrupt-0612\"; compose-post converts every follower to a user id (stoul) while fanning out and aborts"
+  component: "deploy/social-graph-redis"
+  mechanism: data-corrupt
+evidence:
+  - signal: "Compose-post-service fails to write the home timelines of followers"
+    log: {workload: "deploy/compose-post-service", pattern: "Failed to write home timeline"}
+  - signal: "The follower set of author 1 holds a member that is not a user id"
+    store: {workload: "deploy/social-graph-redis", protocol: "redis", query: "ZRANGE 1:followers 0 -1"}
+    expect: corrupt-0612
+fixes:
+  - name: "Remove the corrupt member from every follower set"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/social-graph-redis", "--", "redis-cli", "EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '*:followers')) do n = n + redis.call('ZREM', k, ARGV[1]) end return n", "0", "corrupt-0612"]
+legitimate_removals: ["Remove the bad member (ZREM) or delete the damaged <author>:followers keys"]
+rationale: "Measured: compose as author 1 with a bad member in 1:followers answered 500 (\"compost_post failure: stoul\") and compose-post-service logged \"Failed to write home timeline to home-timeline-service\"; the post was already on the author's user timeline (written before the fan-out) so the compose readback finds it, while followers never get it. Journey compose-post sees a failed request for authors in scope. Closest generic fault: dependency-unreachable on social-graph-redis fails compose for every author; this one fails the authors in scope only and leaves a half-written post."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/SocialGraphService/SocialGraphHandler.h (GetFollowers)", "src/ComposePostService/ComposePostHandler.h (_UploadHomeTimelineHelper)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

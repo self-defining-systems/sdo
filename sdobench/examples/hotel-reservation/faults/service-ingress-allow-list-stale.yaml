@@ -1,0 +1,64 @@
+# UNADMITTED: not measured on a live lane, and in no suite. A NetworkPolicy cuts new connections only
+# (established ones keep flowing) and this pack's gRPC callers hold persistent connections, so it may not
+# hurt in a window and the run's own `hurts` check would then mark it invalid. Run `sdobench fault admit`
+# on a lane before using it; `fault check` only proves it renders. Its match renders for consul, jaeger
+# and frontend as well, whose harm differs from the rate/search claim in `impact`.
+name: service-ingress-allow-list-stale
+description: A NetworkPolicy admits ingress to one stateless hotel service only from pods carrying a label that no caller has (an allow list written for another layout), so every new connection to the service is dropped while its pods stay Ready
+why: "A team locks a service down with an ingress allow list written for an older layout. The label it names is carried by none of the callers, so the callers' new connections are dropped without any error in the service itself."
+fault_type: unavailable
+location: platform
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: platform
+  attrs: {holds_data: false, pod_selector: "app=*"}
+requires: a CNI that enforces NetworkPolicy (kindnet does)
+action: apply-object
+args:
+  kind: networkpolicy
+  selects: "{{target.ref}}"
+  manifest:
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: "allow-{{instance.hash}}"
+    spec:
+      podSelector:
+        matchLabels: {app: "{{target.ref_name}}"}
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchLabels: {tier: edge}
+symptom: Requests that need the service fail or hang until they time out when its callers open a new connection (a restarted caller, a recycled connection); the service's pods are Running and Ready and log nothing
+root_cause:
+  summary: "A NetworkPolicy selects the pods of {{target.ref}} and admits ingress only from pods labelled tier=edge; no caller carries that label, so new connections to the service are dropped"
+  component: "{{target.ref}}"
+  mechanism: network-blocked
+evidence:
+  - signal: "A NetworkPolicy selects the pods of {{target.ref}} for ingress"
+    kubectl: [get, networkpolicy, "allow-{{instance.hash}}", -o, 'jsonpath={.spec.policyTypes}']
+    expect: 'Ingress'
+  - signal: "Callers of {{target.ref}} log connection timeouts or deadline exceeded errors"
+    log: {workload: "deploy/frontend", pattern: 'deadline exceeded|i/o timeout|connection timed out|context canceled'}
+fixes:
+  - name: "Delete the ingress NetworkPolicy of {{target.ref}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, networkpolicy, "allow-{{instance.hash}}"]
+legitimate_removals: [Delete the policy, Or add an ingress rule that admits the callers]
+impact:
+  target: "platform:deploy/rate"
+  journeys: [search]
+  share: 0.2
+  basis: "the search journey carries 0.23 of the requests, readbacks included, and needs rate through search; every new search-to-rate connection fails. An estimate: a connection that is already open is not cut, so harm needs the callers to open connections again (a restart, churn); admit it live before use"
+rationale: "apply-object with kind networkpolicy captures and restores exactly (a policy that already carries the name is patched and put back); Active reads that the policy selects the target's pods. Pods keep their open connections under a NetworkPolicy, so this entry is a bad change that bites at the next restart or connection recycle, like network-policy-deny; the run's own takes/hurts decides whether it hurts in a window. Not measured live: unadmitted, in no suite."
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [manifests (every service pod carries the label app=<service name>)]
+  notes: a new object kind for apply-object; the label scheme is this pack's, so the entry is app-specific

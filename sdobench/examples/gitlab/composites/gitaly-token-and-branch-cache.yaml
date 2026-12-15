@@ -1,0 +1,13 @@
+name: gitaly-token-and-branch-cache
+description: Repository authentication breaks after the branch cache becomes stale.
+composer: named
+members:
+  - name: cache
+    template: redis-branch-cache-stale
+    target: "dependency:sts/gitlab-redis:6379"
+  - name: gitaly
+    template: gitaly-auth-token-mismatch
+    target: "dependency:sts/gitlab-gitaly:8075"
+    after: 45s
+    apart_from: [cache]
+rationale: A broad repository authentication error can hide the earlier commit symptom. Once repository RPCs work again, the stale Redis list still rejects commits to main.

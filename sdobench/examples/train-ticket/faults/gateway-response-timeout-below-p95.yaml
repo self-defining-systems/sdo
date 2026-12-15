@@ -1,0 +1,64 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials, 45 s hold) and re-admitted 2026-11-19 on 6fb330c8 (1 trial), noop runs against a clean baseline.
+# strongest (timeout_ms=20): 45/47/46 bad s per trial (46 on the re-admit); mild (timeout_ms=100): 33/32. The mild end was first 3000 ms, which hurt nobody (2/1 bad s), so the parameter maximum is 100. Reference fix 3/3 (2/2 at the mild end), undo 3/3.
+# noop at the strongest point, 3 valid runs: 132/125/174 bad s of ~180 with the fault vs 0/0/0 clean (38-41% of the requests fail; the third run had 50 bad s in its tail, the other two 1-2).
+name: gateway-response-timeout-below-p95
+description: A platform rollout sets a global upstream response timeout on the API gateway that is below the normal latency of the multi-service routes, so the gateway answers 504 for every request whose backend takes longer
+why: "An edge-latency objective is turned into a gateway-wide response timeout, with a value taken from the fast single-service routes (a list lookup answers in about 10 ms). The multi-hop routes (trip search, ticket reservation, travel plans) normally take 70 to 500 ms, so once the setting reaches the gateway they are cut off with 504 while the backends finish the work and log success."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  attrs: {workload: deploy/ts-gateway-service, container: "*"}
+params:
+  - {name: timeout_ms, unit: ms, help: "global response timeout of the gateway's upstream client; a route fails when its backend does not start answering within it", default: 60, min: 20, max: 100, integer: true, strength: lower}
+impact:
+  target: "process:deploy/ts-gateway-service/ts-gateway-service"
+  journeys: [search_outbound, search_inbound, cheapest_plan, preserve_ticket]
+  share: 0.38
+  basis: "journey weights of 26 (readback_share 0.25): search_outbound 6 + search_inbound 4 + cheapest_plan 1 + preserve_ticket 3 = 14 -> 0.75 x 14/26 = 0.40. At 20 ms every route that crosses more than two services (steady state 70-500 ms: trip search 70-180 ms, reservation 180-500 ms per the pack README) is cut off with a 504; stations, routes, contacts and order reads (about 10 ms) and the order insert/readback (single service) mostly stay under it, so they are not counted Measured live: 38-41% of the requests failed in the three noop windows; the share is the lowest."
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env"
+  op: append-item
+  value: {name: SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT, value: "{{param.timeout_ms}}ms"}
+  wait_rollout: true
+symptom: Trip searches, travel plans and reservations answer HTTP 504 (Gateway Timeout) after the timeout while the services behind them are Ready and log successful, slow-but-complete work; stations, routes, contacts and order reads still answer
+root_cause:
+  summary: "{{target.workload}} has a global upstream response timeout of {{param.timeout_ms}} ms (SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT), below the latency of its multi-service routes"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The gateway carries a response-timeout variable set by a recent rollout"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[*].name}']
+    expect: 'SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT'
+  - signal: "The gateway logs upstream calls that exceeded the timeout"
+    log: {workload: "{{target.workload}}", pattern: 'longer than timeout|GATEWAY_TIMEOUT|ReadTimeout'}
+  - signal: "The gateway is on a new revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.metadata.annotations.deployment\.kubernetes\.io/revision}']
+    expect: '^[3-9]'
+fixes:
+  - name: "Remove the response-timeout variable from {{target.workload}} (one rollout)"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT-"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=300s]
+  - name: "Raise the timeout above the slowest route (a few seconds)"
+    effect: mitigates
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT=10000ms"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=300s]
+wrong_fixes:
+  - {name: "Restart the services behind the failing routes", why: "their callers see errors", effect: no_effect}
+  - {name: "Scale the slow services up", why: "latency looks like a capacity problem", effect: no_effect}
+legitimate_removals: ["Remove the variable", "Or set it above the slowest route"]
+rationale: 'The pinned gateway image (codewisdom/ts-gateway-service 1.0.0) is Spring Boot 2.3.12 with spring-cloud-gateway-server 2.2.9, whose spring-configuration-metadata lists spring.cloud.gateway.httpclient.response-timeout (checked in the image jar). Environment variable binding is relaxed, so SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT sets it; a Duration accepts "60ms". The routes are lb://<service> over Nacos, so the timeout applies to every route at once. Reactor Netty throws a read timeout when no response header arrives in time and the gateway turns it into 504; the backends are not told and finish the request. New gateway pods become Ready (tcp readiness on 18888) because the timeout does not affect startup, so the rollout completes. The share counts only the multi-hop journeys (pack README latencies); the single-service routes and the order insert sit near or under the 20 ms point, which is why 20 ms and not 1 ms is the strong end. Measured live: 38-41% of the requests fail in the noop windows at 20 ms and every trial shows the evidence; a cold JIT makes every route slower, so the harm on a lane is a lower bound.'
+provenance:
+  app: train-ticket
+  version: codewisdom/ts-gateway-service 1.0.0 (FudanSELab/train-ticket 313886e)
+  commit: 313886e99befb94be6cd45f085c98e0019f59829
+  code: [image jar BOOT-INF/lib/spring-cloud-gateway-server-2.2.9.RELEASE.jar (HttpClientProperties), BOOT-INF/classes/application.yml (lb:// routes)]

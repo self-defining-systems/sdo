@@ -1,0 +1,34 @@
+#!/bin/sh
+# A toy operator's bench hooks: only `collect` does anything. It writes the
+# files a view plugin writes (sdobench.view/v1): view.json, a transcript, a raw
+# file it hides and a note it links. Used by the conformance tests.
+set -e
+[ "$1" = collect ] || exit 0
+out=${BENCH_OUT:?}
+mkdir -p "$out/view" "$out/raw"
+printf '{"secret": "raw transcript, never served"}\n' > "$out/raw/session.jsonl"
+printf 'toy notes\n' > "$out/notes.txt"
+cat > "$out/view/session.jsonl" <<'T'
+{"schema": "sdobench.transcript/v1", "title": "Toy session", "source": "raw/session.jsonl"}
+{"at": "2026-11-11T07:32:00Z", "role": "user", "text": "users report errors"}
+{"role": "reasoning", "text": "check the deployment"}
+{"role": "tool", "title": "exec", "text": "kubectl get deploy api"}
+{"role": "output", "text": "api 0/1"}
+{"role": "assistant", "text": "scaled api back to 1"}
+T
+cat > "$out/view.json" <<J
+{
+  "schema": "sdobench.view/v1",
+  "summary": {"incidents": 1, "auto_applied": false, "cause": "replicas", "run": "${BENCH_RUN:-r1}"},
+  "hide": ["raw/**"],
+  "events": [
+    {"at": "2026-11-11T07:31:59Z", "lane": "detect", "text": "alarm: api has no ready endpoints", "component": "Service/api"},
+    {"at": "2026-11-11T07:33:00Z", "end": "2026-11-11T07:33:02Z", "lane": "act", "text": "scale api to 1", "component": "Deployment/api", "file": "notes.txt"}
+  ],
+  "panels": [
+    {"type": "table", "title": "Incidents", "columns": ["id", "detected s", "ok", "notes"],
+     "rows": [["i1", 31, true, {"text": "notes", "file": "notes.txt"}]]},
+    {"type": "transcript", "title": "Session", "file": "view/session.jsonl"}
+  ]
+}
+J

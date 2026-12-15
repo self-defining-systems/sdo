@@ -1,0 +1,44 @@
+name: dependency-memory-full-redis
+description: Caps Redis memory at one byte with the noeviction policy, so writes are refused with OOM while reads keep working
+why: "Redis fills up with data that has no expiry, and the server is configured to refuse writes rather than evict anything. Reads still work, so it looks partly healthy."
+fault_type: exhausted
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: redis, workload: "*", client_workloads: "*"}
+requires: a redis dependency
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  capture: "CONFIG GET maxmemory maxmemory-policy"
+  capture_pattern: '(?s)maxmemory\s+(\S+)\s+maxmemory-policy\s+(\S+)'
+  statement: "CONFIG SET maxmemory 1 maxmemory-policy noeviction"
+  undo: "CONFIG SET maxmemory {{captured}} maxmemory-policy {{captured.2}}"
+  check: "CONFIG GET maxmemory"
+  check_match: 'maxmemory\s+1\s*$'
+  effect: "CONFIG GET maxmemory maxmemory-policy"
+  effect_match: '(?s)(?:^|\n)maxmemory\s+1\s.*maxmemory-policy\s+noeviction|maxmemory-policy\s+noeviction(?:\s.*)?\nmaxmemory\s+1\s*$'
+symptom: Reads work; writes fail with "OOM command not allowed when used memory > 'maxmemory'"; a cache fills no more
+root_cause:
+  summary: "Workload {{target.workload}} has maxmemory 1 with the noeviction policy: it is full"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "Maxmemory is tiny and the policy is noeviction on {{target.workload}}"
+    store: {workload: "{{target.workload}}", protocol: redis, query: "CONFIG GET maxmemory"}
+    expect: 'maxmemory\s+1\s*$'
+  - signal: "Clients of {{target.workload}} log OOM errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'OOM command not allowed|maxmemory'}
+fixes:
+  - name: "Remove the memory cap of {{target.workload}} and let it evict"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, CONFIG, SET, maxmemory, "0"]
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, CONFIG, SET, maxmemory-policy, allkeys-lru]
+legitimate_removals: [Raise or remove maxmemory, Or switch to an eviction policy]
+rationale: the policy is captured with the limit; a restart of the server also clears the change. The fix changes the policy to allkeys-lru, which differs from the captured one when that was noeviction (a harness undo puts the captured value back)

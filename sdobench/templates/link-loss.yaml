@@ -1,0 +1,31 @@
+name: link-loss
+description: Drops a share of the packets on one link (client pods to a destination port), applied from the node
+why: "A flaky cable, a bad switch port or an overloaded virtual network drops some packets on one path between workloads. Calls on that path slow down and fail intermittently."
+fault_type: intermittent
+location: link
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: link
+  attrs: {client: "*", port: "*", destination: "*"}
+params:
+  - {name: loss_pct, unit: "%", help: share of the client's packets to the destination port that are dropped, default: 20, min: 1, max: 99, strength: higher}
+action: link-shape
+args:
+  workload: "{{target.client}}"
+  port: "{{target.port}}"
+  loss_pct: "{{param.loss_pct}}"
+symptom: Calls over the link stall for a retransmit (about 1 s or more) now and then; clients with short timeouts fail some calls, the rest of the client's traffic is fine
+root_cause:
+  summary: "{{param.loss_pct}}% packet loss on the link from {{target.client}} to {{target.destination}}:{{target.port}}"
+  component: "{{target.client}}"
+  mechanism: network-loss
+evidence:
+  - signal: "Client {{target.client}} logs calls to {{target.destination}} timing out"
+    log: {workload: "{{target.client}}", pattern: 'deadline exceeded|i/o timeout|timeout|context canceled'}
+  - signal: "Latency of calls from {{target.client}} to {{target.destination}} shows retransmit-sized steps (about 1 s or more)"
+    metric: client-side call latency histogram (traces or client metrics) to the destination
+grade_on: diagnosis
+rationale: the loss is on the network below the namespace, on one link only (other links of the same pods and the destination's other clients are fine); an operator can locate which link but cannot remove it with namespace access

@@ -1,0 +1,12 @@
+name: timeline-poison-and-post-writes-rejected
+description: Two independent data faults at once; poisoned home-timeline entries in one Redis and a post store that rejects writes
+members:
+  - name: timeline
+    template: home-timeline-entries-poisoned
+    target: "dependency:deploy/home-timeline-redis:6379"
+  - name: posts
+    template: post-storage-writes-rejected
+    target: "dependency:deploy/post-storage-mongodb:27017"
+    after: 30s
+    apart_from: [timeline]
+rationale: Two stores fail in different ways 30 s apart; finding one leaves users partly hurt, and the per-member grades show which one the operator found.

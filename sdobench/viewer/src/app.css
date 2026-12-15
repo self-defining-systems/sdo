@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light dark;
+  --tabs-h: 38px;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --text: #1d1d1b;
+  --muted: #66655f;
+  --line: #e2e1dc;
+  --hover: #f1f0ec;
+  --sel: #eef2fb;
+  --chip: #f0efeb;
+  --accent: #3b5bdb;
+  --accent-soft: #e5ebfb;
+  --node: #ffffff;
+  --node-border: #a9a8a1;
+  --store: #eef3ee;
+  --service: #f4f1fa;
+  --users: #44433f;
+  --on-users: #ffffff;
+  --edge: #b9b8b1;
+  --hit: #3b5bdb;
+  --hit-bg: #e3e9fb;
+  --cause: #c92a2a;
+  --cause-bg: #fde8e8;
+  --cause-text: #a51d1d;
+  --decoy: #d9820b;
+  --decoy-bg: #fdf0db;
+  --decoy-text: #8f5304;
+  --journey: #2b8a3e;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #161615;
+    --surface: #1e1e1c;
+    --text: #ecebe6;
+    --muted: #a2a19a;
+    --line: #34332f;
+    --hover: #282825;
+    --sel: #232a3d;
+    --chip: #2a2a27;
+    --accent: #8ea5ff;
+    --accent-soft: #263055;
+    --node: #262624;
+    --node-border: #6c6b65;
+    --store: #1f2a21;
+    --service: #29243a;
+    --users: #d6d5cf;
+    --on-users: #1d1d1b;
+    --edge: #5a5954;
+    --hit: #8ea5ff;
+    --hit-bg: #26305a;
+    --cause: #ff6b6b;
+    --cause-bg: #4a1f1f;
+    --cause-text: #ffa8a8;
+    --decoy: #f5a524;
+    --decoy-bg: #45320f;
+    --decoy-text: #ffd08a;
+    --journey: #51cf66;
+  }
+}
+:root[data-theme='dark'] {
+  --bg: #161615;
+  --surface: #1e1e1c;
+  --text: #ecebe6;
+  --muted: #a2a19a;
+  --line: #34332f;
+  --hover: #282825;
+  --sel: #232a3d;
+  --chip: #2a2a27;
+  --accent: #8ea5ff;
+  --accent-soft: #263055;
+  --node: #262624;
+  --node-border: #6c6b65;
+  --store: #1f2a21;
+  --service: #29243a;
+  --users: #d6d5cf;
+  --on-users: #1d1d1b;
+  --edge: #5a5954;
+  --hit: #8ea5ff;
+  --hit-bg: #26305a;
+  --cause: #ff6b6b;
+  --cause-bg: #4a1f1f;
+  --cause-text: #ffa8a8;
+  --decoy: #f5a524;
+  --decoy-bg: #45320f;
+  --decoy-text: #ffd08a;
+  --journey: #51cf66;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+* {
+  box-sizing: border-box;
+}

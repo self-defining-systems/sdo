@@ -1,0 +1,41 @@
+name: node-selector-unsatisfiable
+description: A rollout adds a nodeSelector that no node satisfies, so the replacement pods stay Pending
+why: "A node selector is copied from a different cluster, or labels were renamed. The rollout creates pods that no node matches, so they stay Pending."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: "*", container: "*"}
+action: patch-field
+args:
+  nudge: "{{target.workload}}"
+  object: "{{target.workload}}"
+  path: [spec, template, spec, nodeSelector]
+  value: {disktype: nvme}
+symptom: The rollout never finishes; new pods stay Pending; the old pods keep serving (capacity does not grow back after a pod is lost, and a StatefulSet loses its pod at once)
+root_cause:
+  summary: "The pod template of {{target.workload}} requires a node label (disktype=nvme) that no node has"
+  component: "{{target.workload}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: unschedulable
+evidence:
+  - signal: "The new pods of {{target.workload}} cannot be scheduled (FailedScheduling: node affinity/selector mismatch)"
+    kubectl: [get, events, --field-selector, reason=FailedScheduling, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: "{{target.ref_name}}-.*didn't match Pod's node affinity/selector"
+  - signal: "The pod template of {{target.workload}} carries the nodeSelector"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.nodeSelector}']
+    expect: 'disktype'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, --field-selector=status.phase=Pending, --wait=false]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Remove the nodeSelector from the pod template (roll back)]
+rationale: the patch changes the pod template, so the rollout is the trigger; with a Deployment the old pods stay until the new one is Ready, so users notice only when capacity is needed; validated on a StatefulSet (store down at once) and a Recreate Deployment; a StatefulSet does not replace the Pending pod after a rollback, so the fix also deletes Pending pods and the undo nudge deletes them

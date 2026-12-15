@@ -1,0 +1,11 @@
+name: follower-poison-plus-graph-restart
+description: A poisoned follower set in the social-graph Redis while the social-graph service itself was just restarted (a rollout restart)
+members:
+  - name: cause
+    template: social-graph-follower-set-poisoned
+    target: "dependency:deploy/social-graph-redis:6379"
+  - name: decoy
+    template: decoy-rollout-restarted
+    target: "delivery:deploy/social-graph-service/*"
+    apart_from: [cause]
+rationale: The restart of the service in front of the store is the most tempting suspect; the bad data lives in the store and survives any restart of the service.

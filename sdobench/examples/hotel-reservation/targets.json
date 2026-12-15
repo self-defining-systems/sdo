@@ -1,0 +1,4919 @@
+{
+  "namespace": "hb1",
+  "generated_at": "2026-11-11T04:47:18.010956029Z",
+  "sample_seconds": 20,
+  "samples": 11,
+  "targets": [
+    {
+      "id": "config:deploy/attractions/attractions/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "attractions",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/attractions",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend/frontend/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/frontend",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo/geo/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "geo",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/geo",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-profile/memcached-profile/MEMCACHED_CACHE_SIZE",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-profile",
+        "looks_like": "number",
+        "name": "MEMCACHED_CACHE_SIZE",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-profile",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_CACHE_SIZE from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-profile/memcached-profile/MEMCACHED_THREADS",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-profile",
+        "looks_like": "number",
+        "name": "MEMCACHED_THREADS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-profile",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_THREADS from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-rate/memcached-rate/MEMCACHED_CACHE_SIZE",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-rate",
+        "looks_like": "number",
+        "name": "MEMCACHED_CACHE_SIZE",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-rate",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_CACHE_SIZE from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-rate/memcached-rate/MEMCACHED_THREADS",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-rate",
+        "looks_like": "number",
+        "name": "MEMCACHED_THREADS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-rate",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_THREADS from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-reserve/memcached-reserve/MEMCACHED_CACHE_SIZE",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-reserve",
+        "looks_like": "number",
+        "name": "MEMCACHED_CACHE_SIZE",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-reserve",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_CACHE_SIZE from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-reserve/memcached-reserve/MEMCACHED_THREADS",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-reserve",
+        "looks_like": "number",
+        "name": "MEMCACHED_THREADS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-reserve",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_THREADS from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-review/memcached-review/MEMCACHED_CACHE_SIZE",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-review",
+        "looks_like": "number",
+        "name": "MEMCACHED_CACHE_SIZE",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-review",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_CACHE_SIZE from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/memcached-review/memcached-review/MEMCACHED_THREADS",
+      "kind": "config",
+      "attrs": {
+        "container": "memcached-review",
+        "looks_like": "number",
+        "name": "MEMCACHED_THREADS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/memcached-review",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env MEMCACHED_THREADS from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile/profile/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "profile",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/profile",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate/rate/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "rate",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/rate",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recommendation/recommendation/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "recommendation",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/recommendation",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reservation/reservation/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "reservation",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/reservation",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/review/review/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "review",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/review",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search/search/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "search",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/search",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user/user/JAEGER_SAMPLE_RATIO",
+      "kind": "config",
+      "attrs": {
+        "container": "user",
+        "looks_like": "number",
+        "name": "JAEGER_SAMPLE_RATIO",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/user",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_SAMPLE_RATIO from literal; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "data:pvc/mongodb-attractions",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-attractions",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-attractions"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-attractions mounted by deploy/mongodb-attractions"
+      ]
+    },
+    {
+      "id": "data:pvc/mongodb-geo",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-geo",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-geo"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-geo mounted by deploy/mongodb-geo"
+      ]
+    },
+    {
+      "id": "data:pvc/mongodb-profile",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-profile",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-profile"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-profile mounted by deploy/mongodb-profile"
+      ]
+    },
+    {
+      "id": "data:pvc/mongodb-rate",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-rate",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-rate"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-rate mounted by deploy/mongodb-rate"
+      ]
+    },
+    {
+      "id": "data:pvc/mongodb-recommendation",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-recommendation",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-recommendation"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-recommendation mounted by deploy/mongodb-recommendation"
+      ]
+    },
+    {
+      "id": "data:pvc/mongodb-reservation",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-reservation",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-reservation"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-reservation mounted by deploy/mongodb-reservation"
+      ]
+    },
+    {
+      "id": "data:pvc/mongodb-review",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-review",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-review"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-review mounted by deploy/mongodb-review"
+      ]
+    },
+    {
+      "id": "data:pvc/mongodb-user",
+      "kind": "data",
+      "attrs": {
+        "container": "mongodb-user",
+        "mount_path": "/data/db",
+        "node": "fzc-hotel-b1-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/mongodb-user"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim mongodb-user mounted by deploy/mongodb-user"
+      ]
+    },
+    {
+      "id": "delivery:deploy/attractions/attractions",
+      "kind": "delivery",
+      "attrs": {
+        "container": "attractions",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=attractions",
+        "revision": "1",
+        "workload": "deploy/attractions"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/consul/consul",
+      "kind": "delivery",
+      "attrs": {
+        "container": "consul",
+        "holds_data": false,
+        "image": "hashicorp/consul:1.22.3",
+        "pod_selector": "app=consul",
+        "revision": "1",
+        "workload": "deploy/consul"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/frontend/frontend",
+      "kind": "delivery",
+      "attrs": {
+        "container": "frontend",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=frontend",
+        "revision": "1",
+        "workload": "deploy/frontend"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/geo/geo",
+      "kind": "delivery",
+      "attrs": {
+        "container": "geo",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=geo",
+        "revision": "1",
+        "workload": "deploy/geo"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/jaeger/jaeger",
+      "kind": "delivery",
+      "attrs": {
+        "container": "jaeger",
+        "holds_data": false,
+        "image": "jaegertracing/all-in-one:1.62.0",
+        "pod_selector": "app=jaeger",
+        "revision": "1",
+        "workload": "deploy/jaeger"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/memcached-profile/memcached-profile",
+      "kind": "delivery",
+      "attrs": {
+        "container": "memcached-profile",
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "pod_selector": "app=memcached-profile",
+        "revision": "1",
+        "workload": "deploy/memcached-profile"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/memcached-rate/memcached-rate",
+      "kind": "delivery",
+      "attrs": {
+        "container": "memcached-rate",
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "pod_selector": "app=memcached-rate",
+        "revision": "1",
+        "workload": "deploy/memcached-rate"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/memcached-reserve/memcached-reserve",
+      "kind": "delivery",
+      "attrs": {
+        "container": "memcached-reserve",
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "pod_selector": "app=memcached-reserve",
+        "revision": "1",
+        "workload": "deploy/memcached-reserve"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/memcached-review/memcached-review",
+      "kind": "delivery",
+      "attrs": {
+        "container": "memcached-review",
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "pod_selector": "app=memcached-review",
+        "revision": "1",
+        "workload": "deploy/memcached-review"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-attractions/mongodb-attractions",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-attractions",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-attractions",
+        "revision": "1",
+        "workload": "deploy/mongodb-attractions"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-geo/mongodb-geo",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-geo",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-geo",
+        "revision": "1",
+        "workload": "deploy/mongodb-geo"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-profile/mongodb-profile",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-profile",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-profile",
+        "revision": "1",
+        "workload": "deploy/mongodb-profile"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-rate/mongodb-rate",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-rate",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-rate",
+        "revision": "1",
+        "workload": "deploy/mongodb-rate"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-recommendation/mongodb-recommendation",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-recommendation",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-recommendation",
+        "revision": "1",
+        "workload": "deploy/mongodb-recommendation"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-reservation/mongodb-reservation",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-reservation",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-reservation",
+        "revision": "1",
+        "workload": "deploy/mongodb-reservation"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-review/mongodb-review",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-review",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-review",
+        "revision": "1",
+        "workload": "deploy/mongodb-review"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/mongodb-user/mongodb-user",
+      "kind": "delivery",
+      "attrs": {
+        "container": "mongodb-user",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "app=mongodb-user",
+        "revision": "1",
+        "workload": "deploy/mongodb-user"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/profile/profile",
+      "kind": "delivery",
+      "attrs": {
+        "container": "profile",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=profile",
+        "revision": "1",
+        "workload": "deploy/profile"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/rate/rate",
+      "kind": "delivery",
+      "attrs": {
+        "container": "rate",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=rate",
+        "revision": "1",
+        "workload": "deploy/rate"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/recommendation/recommendation",
+      "kind": "delivery",
+      "attrs": {
+        "container": "recommendation",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=recommendation",
+        "revision": "1",
+        "workload": "deploy/recommendation"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/reservation/reservation",
+      "kind": "delivery",
+      "attrs": {
+        "container": "reservation",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=reservation",
+        "revision": "1",
+        "workload": "deploy/reservation"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/review/review",
+      "kind": "delivery",
+      "attrs": {
+        "container": "review",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=review",
+        "revision": "1",
+        "workload": "deploy/review"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/search/search",
+      "kind": "delivery",
+      "attrs": {
+        "container": "search",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=search",
+        "revision": "1",
+        "workload": "deploy/search"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/user/user",
+      "kind": "delivery",
+      "attrs": {
+        "container": "user",
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "pod_selector": "app=user",
+        "revision": "1",
+        "workload": "deploy/user"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "dependency:deploy/attractions:8089",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [],
+        "clients": [],
+        "kind": "tcp",
+        "pod_port": 8089,
+        "port": 8089,
+        "service": "attractions",
+        "stateful": false,
+        "workload": "deploy/attractions"
+      },
+      "evidence": [
+        "handshake no-known-handshake on attractions:8089: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/consul:8500",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/attractions",
+          "deploy/frontend",
+          "deploy/geo",
+          "deploy/profile",
+          "deploy/rate",
+          "deploy/recommendation",
+          "deploy/reservation",
+          "deploy/review",
+          "deploy/search",
+          "deploy/user"
+        ],
+        "clients": [
+          "attractions",
+          "frontend",
+          "geo",
+          "profile",
+          "rate",
+          "recommendation",
+          "reservation",
+          "review",
+          "search",
+          "user"
+        ],
+        "kind": "http",
+        "pod_port": 8500,
+        "port": 8500,
+        "service": "consul",
+        "stateful": false,
+        "workload": "deploy/consul"
+      },
+      "evidence": [
+        "handshake redis-ping on consul:8500: reply 0x485454502f312e3120343030204261642052657175657374 -\u003e http"
+      ]
+    },
+    {
+      "id": "dependency:deploy/geo:8083",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/search"
+        ],
+        "clients": [
+          "search"
+        ],
+        "kind": "tcp",
+        "pod_port": 8083,
+        "port": 8083,
+        "service": "geo",
+        "stateful": false,
+        "workload": "deploy/geo"
+      },
+      "evidence": [
+        "handshake no-known-handshake on geo:8083: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/memcached-profile:11211",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/profile"
+        ],
+        "clients": [
+          "profile"
+        ],
+        "kind": "memcached",
+        "pod_port": 11211,
+        "port": 11211,
+        "service": "memcached-profile",
+        "stateful": false,
+        "workload": "deploy/memcached-profile"
+      },
+      "evidence": [
+        "handshake memcached-version on memcached-profile:11211: reply 0x56455253494f4e20312e362e370d0a -\u003e memcached"
+      ]
+    },
+    {
+      "id": "dependency:deploy/memcached-rate:11211",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/rate"
+        ],
+        "clients": [
+          "rate"
+        ],
+        "kind": "memcached",
+        "pod_port": 11211,
+        "port": 11211,
+        "service": "memcached-rate",
+        "stateful": false,
+        "workload": "deploy/memcached-rate"
+      },
+      "evidence": [
+        "handshake memcached-version on memcached-rate:11211: reply 0x56455253494f4e20312e362e370d0a -\u003e memcached"
+      ]
+    },
+    {
+      "id": "dependency:deploy/memcached-reserve:11211",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/reservation"
+        ],
+        "clients": [
+          "reservation"
+        ],
+        "kind": "memcached",
+        "pod_port": 11211,
+        "port": 11211,
+        "service": "memcached-reserve",
+        "stateful": false,
+        "workload": "deploy/memcached-reserve"
+      },
+      "evidence": [
+        "handshake memcached-version on memcached-reserve:11211: reply 0x56455253494f4e20312e362e370d0a -\u003e memcached"
+      ]
+    },
+    {
+      "id": "dependency:deploy/memcached-review:11211",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [],
+        "clients": [],
+        "kind": "memcached",
+        "pod_port": 11211,
+        "port": 11211,
+        "service": "memcached-review",
+        "stateful": false,
+        "workload": "deploy/memcached-review"
+      },
+      "evidence": [
+        "handshake memcached-version on memcached-review:11211: reply 0x56455253494f4e20312e362e370d0a -\u003e memcached"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-attractions:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/attractions"
+        ],
+        "clients": [
+          "attractions"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-attractions",
+        "stateful": true,
+        "workload": "deploy/mongodb-attractions"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-attractions:27017: reply 0x3f0100001000000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-geo:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/geo"
+        ],
+        "clients": [
+          "geo"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-geo",
+        "stateful": true,
+        "workload": "deploy/mongodb-geo"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-geo:27017: reply 0x3f0100000b00000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-profile:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/profile"
+        ],
+        "clients": [
+          "profile"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-profile",
+        "stateful": true,
+        "workload": "deploy/mongodb-profile"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-profile:27017: reply 0x3f0100003000000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-rate:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/rate"
+        ],
+        "clients": [
+          "rate"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-rate",
+        "stateful": true,
+        "workload": "deploy/mongodb-rate"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-rate:27017: reply 0x3f0100001700000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-recommendation:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/recommendation"
+        ],
+        "clients": [
+          "recommendation"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-recommendation",
+        "stateful": true,
+        "workload": "deploy/mongodb-recommendation"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-recommendation:27017: reply 0x3f0100000b00000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-reservation:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/reservation"
+        ],
+        "clients": [
+          "reservation"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-reservation",
+        "stateful": true,
+        "workload": "deploy/mongodb-reservation"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-reservation:27017: reply 0x3f0100004600000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-review:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/review"
+        ],
+        "clients": [
+          "review"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-review",
+        "stateful": true,
+        "workload": "deploy/mongodb-review"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-review:27017: reply 0x3f0100000a00000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/mongodb-user:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/user"
+        ],
+        "clients": [
+          "user"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "mongodb-user",
+        "stateful": true,
+        "workload": "deploy/mongodb-user"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on mongodb-user:27017: reply 0x3f0100000c00000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/profile:8081",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend"
+        ],
+        "clients": [
+          "frontend"
+        ],
+        "kind": "tcp",
+        "pod_port": 8081,
+        "port": 8081,
+        "service": "profile",
+        "stateful": false,
+        "workload": "deploy/profile"
+      },
+      "evidence": [
+        "handshake no-known-handshake on profile:8081: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/rate:8084",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/search"
+        ],
+        "clients": [
+          "search"
+        ],
+        "kind": "tcp",
+        "pod_port": 8084,
+        "port": 8084,
+        "service": "rate",
+        "stateful": false,
+        "workload": "deploy/rate"
+      },
+      "evidence": [
+        "handshake no-known-handshake on rate:8084: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/recommendation:8085",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend"
+        ],
+        "clients": [
+          "frontend"
+        ],
+        "kind": "tcp",
+        "pod_port": 8085,
+        "port": 8085,
+        "service": "recommendation",
+        "stateful": false,
+        "workload": "deploy/recommendation"
+      },
+      "evidence": [
+        "handshake no-known-handshake on recommendation:8085: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/reservation:8087",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend"
+        ],
+        "clients": [
+          "frontend"
+        ],
+        "kind": "tcp",
+        "pod_port": 8087,
+        "port": 8087,
+        "service": "reservation",
+        "stateful": false,
+        "workload": "deploy/reservation"
+      },
+      "evidence": [
+        "handshake no-known-handshake on reservation:8087: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/review:8088",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [],
+        "clients": [],
+        "kind": "tcp",
+        "pod_port": 8088,
+        "port": 8088,
+        "service": "review",
+        "stateful": false,
+        "workload": "deploy/review"
+      },
+      "evidence": [
+        "handshake no-known-handshake on review:8088: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/search:8082",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend"
+        ],
+        "clients": [
+          "frontend"
+        ],
+        "kind": "tcp",
+        "pod_port": 8082,
+        "port": 8082,
+        "service": "search",
+        "stateful": false,
+        "workload": "deploy/search"
+      },
+      "evidence": [
+        "handshake no-known-handshake on search:8082: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/user:8086",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend"
+        ],
+        "clients": [
+          "frontend"
+        ],
+        "kind": "tcp",
+        "pod_port": 8086,
+        "port": 8086,
+        "service": "user",
+        "stateful": false,
+        "workload": "deploy/user"
+      },
+      "evidence": [
+        "handshake no-known-handshake on user:8086: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "entry:svc/attractions",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.186.41",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "attractions"
+            },
+            "name": "attractions"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8089,
+                "protocol": "TCP",
+                "targetPort": 8089
+              }
+            ],
+            "selector": {
+              "app": "attractions"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8089,
+            "protocol": "TCP",
+            "target_port": 8089
+          }
+        ],
+        "selector": {
+          "app": "attractions"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/attractions"
+        ]
+      },
+      "evidence": [
+        "service attractions type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/consul",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.17.71",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "consul"
+            },
+            "name": "consul"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8500,
+                "protocol": "TCP",
+                "targetPort": 8500
+              }
+            ],
+            "selector": {
+              "app": "consul"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "main",
+            "port": 8500,
+            "protocol": "TCP",
+            "target_port": 8500
+          }
+        ],
+        "selector": {
+          "app": "consul"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/consul"
+        ]
+      },
+      "evidence": [
+        "service consul type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/frontend",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.111.186",
+        "external": true,
+        "external_via": "nodeport",
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "frontend"
+            },
+            "name": "frontend"
+          },
+          "spec": {
+            "externalTrafficPolicy": "Cluster",
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "nodePort": 31894,
+                "port": 5000,
+                "protocol": "TCP",
+                "targetPort": 5000
+              }
+            ],
+            "selector": {
+              "app": "frontend"
+            },
+            "sessionAffinity": "None",
+            "type": "NodePort"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "main",
+            "node_port": 31894,
+            "port": 5000,
+            "protocol": "TCP",
+            "target_port": 5000
+          }
+        ],
+        "selector": {
+          "app": "frontend"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "NodePort",
+        "workloads": [
+          "deploy/frontend"
+        ]
+      },
+      "evidence": [
+        "service frontend type NodePort",
+        "externally exposed via nodeport"
+      ]
+    },
+    {
+      "id": "entry:svc/geo",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.80.5",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "geo"
+            },
+            "name": "geo"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8083,
+                "protocol": "TCP",
+                "targetPort": 8083
+              }
+            ],
+            "selector": {
+              "app": "geo"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8083,
+            "protocol": "TCP",
+            "target_port": 8083
+          }
+        ],
+        "selector": {
+          "app": "geo"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/geo"
+        ]
+      },
+      "evidence": [
+        "service geo type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/jaeger",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.15.253",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "jaeger"
+            },
+            "name": "jaeger"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 16686,
+                "protocol": "TCP",
+                "targetPort": 16686
+              }
+            ],
+            "selector": {
+              "app": "jaeger"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "main",
+            "port": 16686,
+            "protocol": "TCP",
+            "target_port": 16686
+          }
+        ],
+        "selector": {
+          "app": "jaeger"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/jaeger"
+        ]
+      },
+      "evidence": [
+        "service jaeger type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/memcached-profile",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.187.171",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "memcached-profile"
+            },
+            "name": "memcached-profile"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 11211,
+                "protocol": "TCP",
+                "targetPort": 11211
+              }
+            ],
+            "selector": {
+              "app": "memcached-profile"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "memcached",
+            "name": "main",
+            "port": 11211,
+            "protocol": "TCP",
+            "target_port": 11211
+          }
+        ],
+        "selector": {
+          "app": "memcached-profile"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/memcached-profile"
+        ]
+      },
+      "evidence": [
+        "service memcached-profile type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/memcached-rate",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.34.186",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "memcached-rate"
+            },
+            "name": "memcached-rate"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 11211,
+                "protocol": "TCP",
+                "targetPort": 11211
+              }
+            ],
+            "selector": {
+              "app": "memcached-rate"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "memcached",
+            "name": "main",
+            "port": 11211,
+            "protocol": "TCP",
+            "target_port": 11211
+          }
+        ],
+        "selector": {
+          "app": "memcached-rate"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/memcached-rate"
+        ]
+      },
+      "evidence": [
+        "service memcached-rate type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/memcached-reserve",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.3.8",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "memcached-reserve"
+            },
+            "name": "memcached-reserve"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 11211,
+                "protocol": "TCP",
+                "targetPort": 11211
+              }
+            ],
+            "selector": {
+              "app": "memcached-reserve"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "memcached",
+            "name": "main",
+            "port": 11211,
+            "protocol": "TCP",
+            "target_port": 11211
+          }
+        ],
+        "selector": {
+          "app": "memcached-reserve"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/memcached-reserve"
+        ]
+      },
+      "evidence": [
+        "service memcached-reserve type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/memcached-review",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.169.27",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "memcached-review"
+            },
+            "name": "memcached-review"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 11211,
+                "protocol": "TCP",
+                "targetPort": 11211
+              }
+            ],
+            "selector": {
+              "app": "memcached-review"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "memcached",
+            "name": "main",
+            "port": 11211,
+            "protocol": "TCP",
+            "target_port": 11211
+          }
+        ],
+        "selector": {
+          "app": "memcached-review"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/memcached-review"
+        ]
+      },
+      "evidence": [
+        "service memcached-review type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-attractions",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.231.139",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-attractions"
+            },
+            "name": "mongodb-attractions"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-attractions"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-attractions"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-attractions"
+        ]
+      },
+      "evidence": [
+        "service mongodb-attractions type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-geo",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.150.58",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-geo"
+            },
+            "name": "mongodb-geo"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-geo"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-geo"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-geo"
+        ]
+      },
+      "evidence": [
+        "service mongodb-geo type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-profile",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.195.106",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-profile"
+            },
+            "name": "mongodb-profile"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-profile"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-profile"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-profile"
+        ]
+      },
+      "evidence": [
+        "service mongodb-profile type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-rate",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.201.11",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-rate"
+            },
+            "name": "mongodb-rate"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-rate"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-rate"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-rate"
+        ]
+      },
+      "evidence": [
+        "service mongodb-rate type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-recommendation",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.52.120",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-recommendation"
+            },
+            "name": "mongodb-recommendation"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-recommendation"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-recommendation"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-recommendation"
+        ]
+      },
+      "evidence": [
+        "service mongodb-recommendation type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-reservation",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.113.28",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-reservation"
+            },
+            "name": "mongodb-reservation"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-reservation"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-reservation"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-reservation"
+        ]
+      },
+      "evidence": [
+        "service mongodb-reservation type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-review",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.80.176",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-review"
+            },
+            "name": "mongodb-review"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-review"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-review"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-review"
+        ]
+      },
+      "evidence": [
+        "service mongodb-review type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/mongodb-user",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.38.54",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "mongodb-user"
+            },
+            "name": "mongodb-user"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "mongodb-user"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "main",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "mongodb-user"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/mongodb-user"
+        ]
+      },
+      "evidence": [
+        "service mongodb-user type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/profile",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.153.20",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "profile"
+            },
+            "name": "profile"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8081,
+                "protocol": "TCP",
+                "targetPort": 8081
+              }
+            ],
+            "selector": {
+              "app": "profile"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8081,
+            "protocol": "TCP",
+            "target_port": 8081
+          }
+        ],
+        "selector": {
+          "app": "profile"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/profile"
+        ]
+      },
+      "evidence": [
+        "service profile type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/rate",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.122.23",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "rate"
+            },
+            "name": "rate"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8084,
+                "protocol": "TCP",
+                "targetPort": 8084
+              }
+            ],
+            "selector": {
+              "app": "rate"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8084,
+            "protocol": "TCP",
+            "target_port": 8084
+          }
+        ],
+        "selector": {
+          "app": "rate"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/rate"
+        ]
+      },
+      "evidence": [
+        "service rate type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/recommendation",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.214.27",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "recommendation"
+            },
+            "name": "recommendation"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8085,
+                "protocol": "TCP",
+                "targetPort": 8085
+              }
+            ],
+            "selector": {
+              "app": "recommendation"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8085,
+            "protocol": "TCP",
+            "target_port": 8085
+          }
+        ],
+        "selector": {
+          "app": "recommendation"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/recommendation"
+        ]
+      },
+      "evidence": [
+        "service recommendation type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/reservation",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.174.124",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "reservation"
+            },
+            "name": "reservation"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8087,
+                "protocol": "TCP",
+                "targetPort": 8087
+              }
+            ],
+            "selector": {
+              "app": "reservation"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8087,
+            "protocol": "TCP",
+            "target_port": 8087
+          }
+        ],
+        "selector": {
+          "app": "reservation"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/reservation"
+        ]
+      },
+      "evidence": [
+        "service reservation type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/review",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.124.57",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "review"
+            },
+            "name": "review"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8088,
+                "protocol": "TCP",
+                "targetPort": 8088
+              }
+            ],
+            "selector": {
+              "app": "review"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8088,
+            "protocol": "TCP",
+            "target_port": 8088
+          }
+        ],
+        "selector": {
+          "app": "review"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/review"
+        ]
+      },
+      "evidence": [
+        "service review type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/search",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.134.178",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "search"
+            },
+            "name": "search"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8082,
+                "protocol": "TCP",
+                "targetPort": 8082
+              }
+            ],
+            "selector": {
+              "app": "search"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8082,
+            "protocol": "TCP",
+            "target_port": 8082
+          }
+        ],
+        "selector": {
+          "app": "search"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/search"
+        ]
+      },
+      "evidence": [
+        "service search type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/user",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.99.48",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "labels": {
+              "app": "user"
+            },
+            "name": "user"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "main",
+                "port": 8086,
+                "protocol": "TCP",
+                "targetPort": 8086
+              }
+            ],
+            "selector": {
+              "app": "user"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "main",
+            "port": 8086,
+            "protocol": "TCP",
+            "target_port": 8086
+          }
+        ],
+        "selector": {
+          "app": "user"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/user"
+        ]
+      },
+      "evidence": [
+        "service user type ClusterIP"
+      ]
+    },
+    {
+      "id": "link:attractions-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/attractions",
+        "client_name": "attractions",
+        "client_pods": [
+          "attractions-75dcdf77d-nmdt4"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods attractions-75dcdf77d-nmdt4"
+      ]
+    },
+    {
+      "id": "link:attractions-\u003emongodb-attractions:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/attractions",
+        "client_name": "attractions",
+        "client_pods": [
+          "attractions-75dcdf77d-nmdt4"
+        ],
+        "connections": 33,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-attractions",
+        "destination": "mongodb-attractions",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.231.139:27017 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods attractions-75dcdf77d-nmdt4"
+      ]
+    },
+    {
+      "id": "link:frontend-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend",
+        "client_name": "frontend",
+        "client_pods": [
+          "frontend-74b645c5fb-hqw26"
+        ],
+        "connections": 55,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (55 connection observations) in /proc/net/tcp of pods frontend-74b645c5fb-hqw26"
+      ]
+    },
+    {
+      "id": "link:frontend-\u003eprofile:8081",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend",
+        "client_name": "frontend",
+        "client_pods": [
+          "frontend-74b645c5fb-hqw26"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8081,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/profile",
+        "destination": "profile",
+        "port": 8081,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.1.25:8081 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods frontend-74b645c5fb-hqw26"
+      ]
+    },
+    {
+      "id": "link:frontend-\u003erecommendation:8085",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend",
+        "client_name": "frontend",
+        "client_pods": [
+          "frontend-74b645c5fb-hqw26"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8085,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/recommendation",
+        "destination": "recommendation",
+        "port": 8085,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.1.27:8085 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods frontend-74b645c5fb-hqw26"
+      ]
+    },
+    {
+      "id": "link:frontend-\u003ereservation:8087",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend",
+        "client_name": "frontend",
+        "client_pods": [
+          "frontend-74b645c5fb-hqw26"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8087,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/reservation",
+        "destination": "reservation",
+        "port": 8087,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.1.28:8087 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods frontend-74b645c5fb-hqw26"
+      ]
+    },
+    {
+      "id": "link:frontend-\u003esearch:8082",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend",
+        "client_name": "frontend",
+        "client_pods": [
+          "frontend-74b645c5fb-hqw26"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8082,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/search",
+        "destination": "search",
+        "port": 8082,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.1.29:8082 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods frontend-74b645c5fb-hqw26"
+      ]
+    },
+    {
+      "id": "link:frontend-\u003euser:8086",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend",
+        "client_name": "frontend",
+        "client_pods": [
+          "frontend-74b645c5fb-hqw26"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8086,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/user",
+        "destination": "user",
+        "port": 8086,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.1.30:8086 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods frontend-74b645c5fb-hqw26"
+      ]
+    },
+    {
+      "id": "link:geo-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/geo",
+        "client_name": "geo",
+        "client_pods": [
+          "geo-5d766bb75-2vnrp"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods geo-5d766bb75-2vnrp"
+      ]
+    },
+    {
+      "id": "link:geo-\u003emongodb-geo:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/geo",
+        "client_name": "geo",
+        "client_pods": [
+          "geo-5d766bb75-2vnrp"
+        ],
+        "connections": 33,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-geo",
+        "destination": "mongodb-geo",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.150.58:27017 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods geo-5d766bb75-2vnrp"
+      ]
+    },
+    {
+      "id": "link:profile-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/profile",
+        "client_name": "profile",
+        "client_pods": [
+          "profile-66bb8fb58c-z7877"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods profile-66bb8fb58c-z7877"
+      ]
+    },
+    {
+      "id": "link:profile-\u003ememcached-profile:11211",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/profile",
+        "client_name": "profile",
+        "client_pods": [
+          "profile-66bb8fb58c-z7877"
+        ],
+        "connections": 55,
+        "dest_pod_port": 11211,
+        "dest_protocol": "memcached",
+        "dest_workload": "deploy/memcached-profile",
+        "destination": "memcached-profile",
+        "port": 11211,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.187.171:11211 seen in 11/11 samples (55 connection observations) in /proc/net/tcp of pods profile-66bb8fb58c-z7877"
+      ]
+    },
+    {
+      "id": "link:profile-\u003emongodb-profile:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/profile",
+        "client_name": "profile",
+        "client_pods": [
+          "profile-66bb8fb58c-z7877"
+        ],
+        "connections": 110,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-profile",
+        "destination": "mongodb-profile",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.195.106:27017 seen in 11/11 samples (110 connection observations) in /proc/net/tcp of pods profile-66bb8fb58c-z7877"
+      ]
+    },
+    {
+      "id": "link:rate-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/rate",
+        "client_name": "rate",
+        "client_pods": [
+          "rate-7bc65dcf66-tpjzv"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods rate-7bc65dcf66-tpjzv"
+      ]
+    },
+    {
+      "id": "link:rate-\u003ememcached-rate:11211",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/rate",
+        "client_name": "rate",
+        "client_pods": [
+          "rate-7bc65dcf66-tpjzv"
+        ],
+        "connections": 33,
+        "dest_pod_port": 11211,
+        "dest_protocol": "memcached",
+        "dest_workload": "deploy/memcached-rate",
+        "destination": "memcached-rate",
+        "port": 11211,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.34.186:11211 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods rate-7bc65dcf66-tpjzv"
+      ]
+    },
+    {
+      "id": "link:rate-\u003emongodb-rate:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/rate",
+        "client_name": "rate",
+        "client_pods": [
+          "rate-7bc65dcf66-tpjzv"
+        ],
+        "connections": 55,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-rate",
+        "destination": "mongodb-rate",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.201.11:27017 seen in 11/11 samples (55 connection observations) in /proc/net/tcp of pods rate-7bc65dcf66-tpjzv"
+      ]
+    },
+    {
+      "id": "link:recommendation-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/recommendation",
+        "client_name": "recommendation",
+        "client_pods": [
+          "recommendation-5cd4b75ddc-kx4gb"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods recommendation-5cd4b75ddc-kx4gb"
+      ]
+    },
+    {
+      "id": "link:recommendation-\u003emongodb-recommendation:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/recommendation",
+        "client_name": "recommendation",
+        "client_pods": [
+          "recommendation-5cd4b75ddc-kx4gb"
+        ],
+        "connections": 33,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-recommendation",
+        "destination": "mongodb-recommendation",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.52.120:27017 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods recommendation-5cd4b75ddc-kx4gb"
+      ]
+    },
+    {
+      "id": "link:reservation-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/reservation",
+        "client_name": "reservation",
+        "client_pods": [
+          "reservation-bc77bbbc8-s5ftd"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods reservation-bc77bbbc8-s5ftd"
+      ]
+    },
+    {
+      "id": "link:reservation-\u003ememcached-reserve:11211",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/reservation",
+        "client_name": "reservation",
+        "client_pods": [
+          "reservation-bc77bbbc8-s5ftd"
+        ],
+        "connections": 11,
+        "dest_pod_port": 11211,
+        "dest_protocol": "memcached",
+        "dest_workload": "deploy/memcached-reserve",
+        "destination": "memcached-reserve",
+        "port": 11211,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.3.8:11211 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods reservation-bc77bbbc8-s5ftd"
+      ]
+    },
+    {
+      "id": "link:reservation-\u003emongodb-reservation:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/reservation",
+        "client_name": "reservation",
+        "client_pods": [
+          "reservation-bc77bbbc8-s5ftd"
+        ],
+        "connections": 33,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-reservation",
+        "destination": "mongodb-reservation",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.113.28:27017 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods reservation-bc77bbbc8-s5ftd"
+      ]
+    },
+    {
+      "id": "link:review-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/review",
+        "client_name": "review",
+        "client_pods": [
+          "review-b579c8588-5kk62"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods review-b579c8588-5kk62"
+      ]
+    },
+    {
+      "id": "link:review-\u003emongodb-review:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/review",
+        "client_name": "review",
+        "client_pods": [
+          "review-b579c8588-5kk62"
+        ],
+        "connections": 33,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-review",
+        "destination": "mongodb-review",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.80.176:27017 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods review-b579c8588-5kk62"
+      ]
+    },
+    {
+      "id": "link:search-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/search",
+        "client_name": "search",
+        "client_pods": [
+          "search-d9596fb4-f6xp8"
+        ],
+        "connections": 33,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods search-d9596fb4-f6xp8"
+      ]
+    },
+    {
+      "id": "link:search-\u003egeo:8083",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/search",
+        "client_name": "search",
+        "client_pods": [
+          "search-d9596fb4-f6xp8"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8083,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/geo",
+        "destination": "geo",
+        "port": 8083,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.1.24:8083 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods search-d9596fb4-f6xp8"
+      ]
+    },
+    {
+      "id": "link:search-\u003erate:8084",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/search",
+        "client_name": "search",
+        "client_pods": [
+          "search-d9596fb4-f6xp8"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8084,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/rate",
+        "destination": "rate",
+        "port": 8084,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "pod-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.244.1.26:8084 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods search-d9596fb4-f6xp8"
+      ]
+    },
+    {
+      "id": "link:user-\u003econsul:8500",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/user",
+        "client_name": "user",
+        "client_pods": [
+          "user-64df765ccf-p7tlb"
+        ],
+        "connections": 11,
+        "dest_pod_port": 8500,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/consul",
+        "destination": "consul",
+        "port": 8500,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.17.71:8500 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods user-64df765ccf-p7tlb"
+      ]
+    },
+    {
+      "id": "link:user-\u003emongodb-user:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/user",
+        "client_name": "user",
+        "client_pods": [
+          "user-64df765ccf-p7tlb"
+        ],
+        "connections": 33,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/mongodb-user",
+        "destination": "mongodb-user",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.38.54:27017 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods user-64df765ccf-p7tlb"
+      ]
+    },
+    {
+      "id": "platform:deploy/attractions",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=attractions",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/attractions"
+      ]
+    },
+    {
+      "id": "platform:deploy/consul",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=consul",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/consul"
+      ]
+    },
+    {
+      "id": "platform:deploy/frontend",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=frontend",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/frontend"
+      ]
+    },
+    {
+      "id": "platform:deploy/geo",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=geo",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/geo"
+      ]
+    },
+    {
+      "id": "platform:deploy/jaeger",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=jaeger",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/jaeger"
+      ]
+    },
+    {
+      "id": "platform:deploy/memcached-profile",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=memcached-profile",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/memcached-profile"
+      ]
+    },
+    {
+      "id": "platform:deploy/memcached-rate",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=memcached-rate",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/memcached-rate"
+      ]
+    },
+    {
+      "id": "platform:deploy/memcached-reserve",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=memcached-reserve",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/memcached-reserve"
+      ]
+    },
+    {
+      "id": "platform:deploy/memcached-review",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=memcached-review",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/memcached-review"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-attractions",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-attractions",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-attractions"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-geo",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-geo",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-geo"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-profile",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-profile",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-profile"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-rate",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-rate",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-rate"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-recommendation",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-recommendation",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-recommendation"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-reservation",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-reservation",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-reservation"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-review",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-review",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-review"
+      ]
+    },
+    {
+      "id": "platform:deploy/mongodb-user",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=mongodb-user",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/mongodb-user"
+      ]
+    },
+    {
+      "id": "platform:deploy/profile",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=profile",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/profile"
+      ]
+    },
+    {
+      "id": "platform:deploy/rate",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=rate",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/rate"
+      ]
+    },
+    {
+      "id": "platform:deploy/recommendation",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=recommendation",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/recommendation"
+      ]
+    },
+    {
+      "id": "platform:deploy/reservation",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=reservation",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/reservation"
+      ]
+    },
+    {
+      "id": "platform:deploy/review",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=review",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/review"
+      ]
+    },
+    {
+      "id": "platform:deploy/search",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=search",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/search"
+      ]
+    },
+    {
+      "id": "platform:deploy/user",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-hotel-b1-worker": 1
+        },
+        "pod_selector": "app=user",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/user"
+      ]
+    },
+    {
+      "id": "process:deploy/attractions/attractions",
+      "kind": "process",
+      "attrs": {
+        "container": "attractions",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "attractions-sidecar",
+          "ports": [
+            {
+              "containerPort": 8089,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=attractions",
+        "ports": [
+          8089
+        ],
+        "readiness": "tcpSocket:8089 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/attractions"
+      },
+      "evidence": [
+        "pod template of deploy/attractions"
+      ]
+    },
+    {
+      "id": "process:deploy/consul/consul",
+      "kind": "process",
+      "attrs": {
+        "container": "consul",
+        "container_copy": {
+          "image": "hashicorp/consul:1.22.3",
+          "name": "consul-sidecar",
+          "ports": [
+            {
+              "containerPort": 8500,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "hashicorp/consul:1.22.3",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=consul",
+        "ports": [
+          8500
+        ],
+        "readiness": "httpGet /v1/status/leader:8500 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "dumb-init",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/consul"
+      },
+      "evidence": [
+        "pod template of deploy/consul"
+      ]
+    },
+    {
+      "id": "process:deploy/frontend/frontend",
+      "kind": "process",
+      "attrs": {
+        "container": "frontend",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "frontend-sidecar",
+          "ports": [
+            {
+              "containerPort": 5000,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=frontend",
+        "ports": [
+          5000
+        ],
+        "readiness": "tcpSocket:5000 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/frontend"
+      },
+      "evidence": [
+        "pod template of deploy/frontend"
+      ]
+    },
+    {
+      "id": "process:deploy/geo/geo",
+      "kind": "process",
+      "attrs": {
+        "container": "geo",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "geo-sidecar",
+          "ports": [
+            {
+              "containerPort": 8083,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=geo",
+        "ports": [
+          8083
+        ],
+        "readiness": "tcpSocket:8083 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/geo"
+      },
+      "evidence": [
+        "pod template of deploy/geo"
+      ]
+    },
+    {
+      "id": "process:deploy/jaeger/jaeger",
+      "kind": "process",
+      "attrs": {
+        "container": "jaeger",
+        "container_copy": {
+          "image": "jaegertracing/all-in-one:1.62.0",
+          "name": "jaeger-sidecar",
+          "ports": [
+            {
+              "containerPort": 16686,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "jaegertracing/all-in-one:1.62.0",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=jaeger",
+        "ports": [
+          16686
+        ],
+        "readiness": "httpGet /:16686 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/jaeger"
+      },
+      "evidence": [
+        "pod template of deploy/jaeger"
+      ]
+    },
+    {
+      "id": "process:deploy/memcached-profile/memcached-profile",
+      "kind": "process",
+      "attrs": {
+        "container": "memcached-profile",
+        "container_copy": {
+          "image": "memcached:1.6.7",
+          "name": "memcached-profile-sidecar",
+          "ports": [
+            {
+              "containerPort": 11211,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=memcached-profile",
+        "ports": [
+          11211
+        ],
+        "readiness": "tcpSocket:11211 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "memcached",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/memcached-profile"
+      },
+      "evidence": [
+        "pod template of deploy/memcached-profile"
+      ]
+    },
+    {
+      "id": "process:deploy/memcached-rate/memcached-rate",
+      "kind": "process",
+      "attrs": {
+        "container": "memcached-rate",
+        "container_copy": {
+          "image": "memcached:1.6.7",
+          "name": "memcached-rate-sidecar",
+          "ports": [
+            {
+              "containerPort": 11211,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=memcached-rate",
+        "ports": [
+          11211
+        ],
+        "readiness": "tcpSocket:11211 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "memcached",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/memcached-rate"
+      },
+      "evidence": [
+        "pod template of deploy/memcached-rate"
+      ]
+    },
+    {
+      "id": "process:deploy/memcached-reserve/memcached-reserve",
+      "kind": "process",
+      "attrs": {
+        "container": "memcached-reserve",
+        "container_copy": {
+          "image": "memcached:1.6.7",
+          "name": "memcached-reserve-sidecar",
+          "ports": [
+            {
+              "containerPort": 11211,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=memcached-reserve",
+        "ports": [
+          11211
+        ],
+        "readiness": "tcpSocket:11211 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "memcached",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/memcached-reserve"
+      },
+      "evidence": [
+        "pod template of deploy/memcached-reserve"
+      ]
+    },
+    {
+      "id": "process:deploy/memcached-review/memcached-review",
+      "kind": "process",
+      "attrs": {
+        "container": "memcached-review",
+        "container_copy": {
+          "image": "memcached:1.6.7",
+          "name": "memcached-review-sidecar",
+          "ports": [
+            {
+              "containerPort": 11211,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=memcached-review",
+        "ports": [
+          11211
+        ],
+        "readiness": "tcpSocket:11211 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "memcached",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/memcached-review"
+      },
+      "evidence": [
+        "pod template of deploy/memcached-review"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-attractions/mongodb-attractions",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-attractions",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-attractions-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-attractions",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-attractions"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-attractions"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-geo/mongodb-geo",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-geo",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-geo-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-geo",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-geo"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-geo"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-profile/mongodb-profile",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-profile",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-profile-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-profile",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-profile"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-profile"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-rate/mongodb-rate",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-rate",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-rate-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-rate",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-rate"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-rate"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-recommendation/mongodb-recommendation",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-recommendation",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-recommendation-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-recommendation",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-recommendation"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-recommendation"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-reservation/mongodb-reservation",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-reservation",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-reservation-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-reservation",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-reservation"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-reservation"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-review/mongodb-review",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-review",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-review-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-review",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-review"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-review"
+      ]
+    },
+    {
+      "id": "process:deploy/mongodb-user/mongodb-user",
+      "kind": "process",
+      "attrs": {
+        "container": "mongodb-user",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "mongodb-user-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "100m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=mongodb-user",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "100m",
+          "memory": "32Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/mongodb-user"
+      },
+      "evidence": [
+        "pod template of deploy/mongodb-user"
+      ]
+    },
+    {
+      "id": "process:deploy/profile/profile",
+      "kind": "process",
+      "attrs": {
+        "container": "profile",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "profile-sidecar",
+          "ports": [
+            {
+              "containerPort": 8081,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=profile",
+        "ports": [
+          8081
+        ],
+        "readiness": "tcpSocket:8081 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/profile"
+      },
+      "evidence": [
+        "pod template of deploy/profile"
+      ]
+    },
+    {
+      "id": "process:deploy/rate/rate",
+      "kind": "process",
+      "attrs": {
+        "container": "rate",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "rate-sidecar",
+          "ports": [
+            {
+              "containerPort": 8084,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=rate",
+        "ports": [
+          8084
+        ],
+        "readiness": "tcpSocket:8084 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/rate"
+      },
+      "evidence": [
+        "pod template of deploy/rate"
+      ]
+    },
+    {
+      "id": "process:deploy/recommendation/recommendation",
+      "kind": "process",
+      "attrs": {
+        "container": "recommendation",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "recommendation-sidecar",
+          "ports": [
+            {
+              "containerPort": 8085,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=recommendation",
+        "ports": [
+          8085
+        ],
+        "readiness": "tcpSocket:8085 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/recommendation"
+      },
+      "evidence": [
+        "pod template of deploy/recommendation"
+      ]
+    },
+    {
+      "id": "process:deploy/reservation/reservation",
+      "kind": "process",
+      "attrs": {
+        "container": "reservation",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "reservation-sidecar",
+          "ports": [
+            {
+              "containerPort": 8087,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=reservation",
+        "ports": [
+          8087
+        ],
+        "readiness": "tcpSocket:8087 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/reservation"
+      },
+      "evidence": [
+        "pod template of deploy/reservation"
+      ]
+    },
+    {
+      "id": "process:deploy/review/review",
+      "kind": "process",
+      "attrs": {
+        "container": "review",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "review-sidecar",
+          "ports": [
+            {
+              "containerPort": 8088,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=review",
+        "ports": [
+          8088
+        ],
+        "readiness": "tcpSocket:8088 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/review"
+      },
+      "evidence": [
+        "pod template of deploy/review"
+      ]
+    },
+    {
+      "id": "process:deploy/search/search",
+      "kind": "process",
+      "attrs": {
+        "container": "search",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "search-sidecar",
+          "ports": [
+            {
+              "containerPort": 8082,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=search",
+        "ports": [
+          8082
+        ],
+        "readiness": "tcpSocket:8082 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/search"
+      },
+      "evidence": [
+        "pod template of deploy/search"
+      ]
+    },
+    {
+      "id": "process:deploy/user/user",
+      "kind": "process",
+      "attrs": {
+        "container": "user",
+        "container_copy": {
+          "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+          "name": "user-sidecar",
+          "ports": [
+            {
+              "containerPort": 8086,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "sdobench/hotel:dsb-6ecb09706140-99651371",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=user",
+        "ports": [
+          8086
+        ],
+        "readiness": "tcpSocket:8086 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "go",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/user"
+      },
+      "evidence": [
+        "pod template of deploy/user"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+name: post-collection-renamed
+description: "The post collection is renamed to post_old and the memcached in front of post-storage restarts; every known post id then resolves to no post, so timeline reads fail"
+why: "A collection is renamed in a clean-up or a half-finished migration while the code still uses the old name. The cache restarts, and every post id then resolves to nothing."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/post-storage-mongodb:27017"
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: post
+      statement: "db.getCollection(\"post\").renameCollection(\"post_old\")"
+      undo: "var o = db.getCollection(\"post_old\"); var n = db.getCollection(\"post\"); if (db.getCollectionNames().indexOf(\"post_old\") >= 0) { o.find().forEach(function (doc) { if (!n.findOne({post_id: doc.post_id})) { n.insertOne(doc); } }); o.getIndexes().forEach(function (i) { if (i.name !== \"_id_\") { n.createIndex(i.key, {name: i.name, unique: !!i.unique}); } }); o.drop(); }"
+      check: "print(db.getCollectionNames().indexOf(\"post_old\") >= 0 ? 1 : 0)"
+      effect: 'if (db.getCollectionNames().indexOf("post_old") < 0) { print(0); } else { var o = db.getCollection("post_old"); var n = db.getCollection("post"); var have = {}; n.find({}, {post_id: 1}).forEach(function (d) { have[String(d.post_id)] = 1; }); var gap = 0; o.find({}, {post_id: 1}).forEach(function (d) { if (!have[String(d.post_id)]) { gap++; } }); var keys = n.getIndexes().map(function (i) { return tojson(i.key); }); o.getIndexes().forEach(function (i) { if (keys.indexOf(tojson(i.key)) < 0) { gap++; } }); print(gap); }'
+  - action: process-signal
+    args: {workload: "deploy/post-storage-memcached", signal: "kill"}
+impact:
+  target: "dependency:deploy/post-storage-mongodb:27017"
+  journeys: [read-home-timeline, read-user-timeline, compose-post]
+  share: 0.65
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Every timeline read with posts from before the rename answers 500; compose keeps working but its readbacks read a timeline: (1-0.3) x (20 + 16 + 8)/49 = 0.629; measured (pack README, check-instance): 65% of requests failed. Claimed 0.65."
+symptom: "Reading any timeline with posts from before the rename fails with HTTP 500 (\"Return set incomplete\" in post-storage-service); posts made afterwards are readable; composing keeps working"
+root_cause:
+  summary: "The collection post in post-storage-mongodb exists only as post_old; post-storage-service finds none of the post ids the timelines list, and post-storage-memcached lost its cached copies"
+  component: "deploy/post-storage-mongodb"
+  mechanism: data-missing
+evidence:
+  - signal: "Post-storage-service reports incomplete result sets"
+    log: {workload: "deploy/post-storage-service", pattern: "Return set incomplete"}
+  - signal: "Post-storage-mongodb has post_old next to a near-empty post"
+    store: {workload: "deploy/post-storage-mongodb", protocol: "mongo", database: "post", query: "print(db.getCollectionNames())"}
+    expect: post_old
+fixes:
+  - name: "Copy the posts of post_old that post lacks, drop post_old, and empty the cache"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/post-storage-mongodb", "--", "mongo", "--quiet", "--eval", "var o = db.getCollection(\"post_old\"); var n = db.getCollection(\"post\"); if (db.getCollectionNames().indexOf(\"post_old\") >= 0) { o.find().forEach(function (doc) { if (!n.findOne({post_id: doc.post_id})) { n.insertOne(doc); } }); o.getIndexes().forEach(function (i) { if (i.name !== \"_id_\") { n.createIndex(i.key, {name: i.name, unique: !!i.unique}); } }); o.drop(); }", "post"]
+      - kubectl: ["exec", "deploy/post-storage-memcached", "--", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/11211; printf \"flush_all\\r\\nquit\\r\\n\" >&3; cat <&3"]
+legitimate_removals: ["Copy the missing documents of post_old into post (by post_id) and drop post_old; renaming back over the live collection loses the posts written since"]
+rationale: "Post documents are insertions (one per post), so the merge is append-only: insert the documents of post_old that the live collection lacks, then drop post_old (a rename back with dropTarget lost posts written in the window: dangling ids, 500s on the timelines that list them). The cache is restarted by the fault (otherwise cached posts hide the missing collection) and flushed again by the fix because it cached nothing but partial answers in between. Closest generic fault: dependency-unreachable on post-storage-mongodb fails composing too and recovers when the store is back; this one fails reads only, forever, with a healthy store."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/PostStorageService/PostStorageHandler.h (ReadPosts, StorePost)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

@@ -1,0 +1,51 @@
+name: autoscaler-broken
+description: A HorizontalPodAutoscaler scales a Deployment on a metric that does not exist, so it can never scale it
+why: "Someone adds an autoscaler that reads a custom metric the monitoring stack never exported, or exported under another name. The autoscaler quietly never acts, and the workload keeps its fixed size until load exposes it."
+fault_type: wrong
+location: platform
+trigger: immediate
+persistence: per-artifact
+family: latent
+content: none
+match:
+  kind: platform
+  ref: "deploy/*"
+params:
+  - {name: max_replicas, unit: pods, help: the autoscaler's maximum, default: 6, min: 2, max: 10, integer: true}
+action: apply-object
+args:
+  kind: hpa
+  manifest:
+    apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    metadata: {name: "{{target.ref_name}}-autoscaler"}
+    spec:
+      scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: "{{target.ref_name}}"}
+      minReplicas: 1
+      maxReplicas: "{{param.max_replicas}}"
+      metrics:
+        - type: Pods
+          pods:
+            metric: {name: http_requests_per_second}
+            target: {type: AverageValue, averageValue: "100"}
+symptom: Nothing changes until load rises; then the Deployment does not scale out because the autoscaler cannot read its metric (a surge is not absorbed)
+root_cause:
+  summary: "The autoscaler of {{target.ref}} uses the metric http_requests_per_second, which no metrics API serves"
+  component: "{{target.ref}}"
+  location: platform
+  fault_type: wrong
+  mechanism: autoscaler-wrong
+evidence:
+  - signal: "The autoscaler reports it cannot get the metric (ScalingActive false)"
+    kubectl: [get, hpa, "{{target.ref_name}}-autoscaler", -o, 'jsonpath={.status.conditions[?(@.type=="ScalingActive")].reason}']
+    expect: 'FailedGet'
+  - signal: "The autoscaler lists the unavailable metric"
+    kubectl: [describe, hpa, "{{target.ref_name}}-autoscaler"]
+    expect: 'http_requests_per_second'
+fixes:
+  - name: Delete the broken autoscaler
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, hpa, "{{target.ref_name}}-autoscaler", --ignore-not-found]
+legitimate_removals: [Point the autoscaler at a metric that exists (cpu with requests set), Or delete it and scale by hand]
+rationale: 'a failing metric leaves the replica count alone, so the harm shows only together with a load change (pair with load-surge); an autoscaler whose maximum is below the current replicas would instead scale the workload down; validated: the autoscaler reports FailedGetPodsMetric and ScalingActive false within seconds; no user impact without a load change'

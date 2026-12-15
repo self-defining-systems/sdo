@@ -1,0 +1,41 @@
+name: decoy-autoscaler-added
+role: decoy
+description: Adds a HorizontalPodAutoscaler to a stateless Deployment with minimum and maximum at its current replicas, so it never scales; without a metrics API it also reports warnings
+why: "A team adds an autoscaler as a precaution and pins it to the current size, so it never changes anything. It shows up in the change history next to a real incident but is not the cause."
+fault_type: wrong
+location: platform
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: platform
+  ref: "deploy/*"
+  attrs: {replicas: "*", holds_data: false}
+action: apply-object
+args:
+  kind: hpa
+  manifest:
+    apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    metadata: {name: "{{target.ref_name}}"}
+    spec:
+      scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: "{{target.ref_name}}"}
+      minReplicas: "{{target.replicas}}"
+      maxReplicas: "{{target.replicas}}"
+      metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target: {type: Utilization, averageUtilization: 80}
+symptom: None; the replica count stays as it was
+root_cause:
+  summary: "An autoscaler was added to {{target.ref}} with min = max = {{target.replicas}} replicas (it never scales; harmless)"
+  component: "{{target.ref}}"
+  mechanism: autoscaler-wrong
+evidence:
+  - signal: "An autoscaler targets {{target.ref}}"
+    kubectl: [get, hpa, "{{target.ref_name}}", -o, 'jsonpath={.spec.scaleTargetRef.name}']
+    expect: '^{{target.ref_name}}$'
+legitimate_removals: [Delete the autoscaler (harmless either way)]
+rationale: a new autoscaler with failing metrics looks like a platform change that could starve the workload; with minimum = maximum = the current replicas it cannot change anything.

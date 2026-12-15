@@ -1,0 +1,52 @@
+name: social-graph-stale-followers
+description: "The cached follower sets of the first N authors in social-graph-redis lose their oldest follower (and users 2..11 for author 1) and hold a ghost id; compose-post delivers posts to that stale set"
+why: "A cache is refreshed from an out-of-date source and loses some followers and keeps a ghost id. Posts are delivered to a set that does not match who follows the author."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/social-graph-redis:6379"
+params:
+  - {name: "users", unit: "users", help: "how many authors (ids 1..N) have a stale follower set", default: 30, min: 1, max: 60, integer: true, strength: "higher"}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  statement: ["EVAL", "local ghost = '999999' for a = 1, tonumber(ARGV[1]) do local k = a .. ':followers' local first = redis.call('ZRANGE', k, 0, 0) if #first == 1 then redis.call('ZREM', k, first[1]) if a == 1 then for f = 2, 11 do redis.call('ZREM', k, tostring(f)) end end redis.call('ZADD', k, 0, ghost) end end return 0", "0", "{{param.users}}"]
+  undo: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '*:followers')) do if redis.call('ZSCORE', k, '999999') then redis.call('DEL', k) n = n + 1 end end return n", "0"]
+  check: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '*:followers')) do if redis.call('ZSCORE', k, '999999') then n = n + 1 end end return n", "0"]
+impact:
+  target: "dependency:deploy/social-graph-redis:6379"
+  journeys: [compose-fanout]
+  share: 0.04
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Silent: only the fan-out journey's readers see the missing post as a wrong answer (0.7 x 1/49 + 0.3 x 1/9 = 0.048): (1-0.3) x (1)/49 = 0.014, plus the readbacks of the failing writes 0.3 x 1/9 = 0.033, 0.048; measured (pack README, check-instance): wrong answers only, no error anywhere. Claimed 0.04."
+  below_floor: "measured: wrong answers only (the fan-out readback) in check-instance, evidence 2/2, fix 0 bad s (pack README)"
+symptom: "Composing a post answers 200 and the post is on the author's timeline, but it never reaches the home timeline of the dropped followers, and it is written to the home timeline of a user id that does not exist; no error anywhere"
+root_cause:
+  summary: "The follower sets <author>:followers in social-graph-redis (authors 1..N) are stale: a real follower is missing and id 999999 is present; compose-post fans out from this cache and the cache is never refreshed while the key exists"
+  component: "deploy/social-graph-redis"
+  mechanism: data-corrupt
+evidence:
+  - signal: "The follower set of author 1 in social-graph-redis holds an id that is not a user"
+    store: {workload: "deploy/social-graph-redis", protocol: "redis", query: "ZRANGE 1:followers 0 -1"}
+    expect: "(?m)^999999$"
+  - signal: "Home-timeline-redis holds a timeline for id 999999, a user that does not exist (compose-post delivered posts to the ghost follower)"
+    store: {workload: "deploy/home-timeline-redis", protocol: "redis", query: "EXISTS 999999"}
+    expect: "^1"
+fixes:
+  - name: "Delete the stale follower sets; social-graph-service rebuilds each from social-graph-mongodb on the next read"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/social-graph-redis", "--", "redis-cli", "EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '*:followers')) do if redis.call('ZSCORE', k, '999999') then redis.call('DEL', k) n = n + 1 end end return n", "0"]
+legitimate_removals: ["Delete the stale <author>:followers keys (the cache refills from social-graph-mongodb)"]
+rationale: "GetFollowers serves <author>:followers from social-graph-redis and goes to MongoDB only when the key is missing, so a stale set stays stale. The author sees a successful compose; the loss is on the readers' side, which is why the pack has the compose-fanout journey (author 1, readers 2..11). Measured: the post is missing from the readers' home timelines and home-timeline-redis gains a key for 999999; no service logs a warning. Deleting the sets is the fix because the source of truth (social-graph-mongodb) is intact; restarting social-graph-redis does the same (it is a cache) at the cost of a cold cache. Closest generic fault: dependency-unreachable on social-graph-redis makes compose-post fail loudly; this one succeeds and silently skips followers."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/SocialGraphService/SocialGraphHandler.h (GetFollowers)", "src/ComposePostService/ComposePostHandler.h (_UploadHomeTimelineHelper)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

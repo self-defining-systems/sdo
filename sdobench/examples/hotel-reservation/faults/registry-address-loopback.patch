@@ -1,0 +1,11 @@
+--- a/registry/registry.go	2026-11-18 09:36:02.275542546 +0000
++++ b/registry/registry.go	2026-11-18 09:36:09.123611159 +0000
+@@ -40,7 +40,7 @@
+ 		return "", err
+ 	}
+ 	for _, a := range addrs {
+-		if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
++		if ipnet, ok := a.(*net.IPNet); ok {
+ 			if ipnet.IP.To4() != nil {
+ 				ips = append(ips, ipnet.IP)
+ 			}

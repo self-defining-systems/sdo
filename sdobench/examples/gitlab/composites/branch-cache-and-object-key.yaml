@@ -1,0 +1,12 @@
+name: branch-cache-and-object-key
+description: Repository commits and package storage fail independently while the usual service health checks stay green.
+composer: named
+members:
+  - name: redis
+    template: redis-branch-cache-stale
+    target: "dependency:sts/gitlab-redis:6379"
+  - name: objects
+    template: objectstore-key-rotated
+    target: "dependency:sts/gitlab-objectstore:8333"
+    apart_from: [redis]
+rationale: Repository commits and package storage fail independently while the usual service health checks stay green.

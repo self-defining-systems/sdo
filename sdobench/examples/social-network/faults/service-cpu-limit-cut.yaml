@@ -1,0 +1,66 @@
+# Admitted live 2026-11-18 on the bench-vm copy (sdobench 6fb330c8, kind lane, 3 trials at the strongest point, 45 s hold, trigger measurement on) after a first admit on sdobench 148b22d that saw no harm; noop runs on sdobench 148b22d against a clean baseline.
+# strongest (cpu_m=2): 9/26/30 bad s per trial (3/15/26% of the requests fail, 11-41% are slow, in the first 56-64 s); reference fix 3/3, undo 3/3; not latent: 78 bad s with the fault held and no churn (0 on the quiet copy), so `triggers: [always]`.
+# noop, 3 valid runs at cpu_m=2 (background churn on): 113/119/114 bad s of about 178 (49-54% of the requests fail, 58-61 s bad in the 83-94 s the suite ran) vs 0/0/0 clean. The mild end (cpu_m=50) hurt nobody (0-1 bad s, noop runs invalid: no harm), so the range is the measured point only.
+# The first admit saw 0 bad s because its first trial ran on a fresh copy, where the throttle is not yet visible; the later trials and the noop runs show it once the pod has run under the limit.
+name: service-cpu-limit-cut
+description: "A cost-saving rollout cuts the CPU request and limit of a hot-path service to a few millicores; the container is throttled and every request through it queues"
+why: "A right-sizing pass reads CPU use from a quiet period and shrinks the CPU requests and limits of the application services. The services are small, so the pods start and stay Ready; under real traffic the CFS quota is exhausted within milliseconds of every 100 ms period and requests queue behind the throttle."
+fault_type: exhausted
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/post-storage-service", "deploy/home-timeline-service", "deploy/user-timeline-service", "deploy/compose-post-service", "deploy/social-graph-service"]}
+impact:
+  target: "process:deploy/post-storage-service/post-storage-service"
+  journeys: [read-home-timeline, read-user-timeline, compose-post, compose-fanout]
+  share: 0.50
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49): strongest instance post-storage-service (all requests that cross it), cpu_m=2 (strongest): (1-0.3) x (20 + 16 + 8 + 1)/49 = 0.643 + 0.3 x (8 + 1)/9 = 0.300 = 0.943 (the rows are the requests that cross the service, an upper bound); claimed 0.50. Measured at this instance: 49-54% of the requests fail over the three noop windows (759/1395, 649/1245, 652/1320) once the pod runs throttled, so the claim holds; the admit trials, which cover the first 56-64 s after the rollout, saw 3, 15 and 26% fail (28/932, 121/810, 216/832) with 11-41% slow, the throttle taking a while to build a queue. Other instances: home-timeline-service (crossing) 0.33; user-timeline-service (crossing) 0.61; compose-post-service (crossing) 0.43; social-graph-service (crossing) 0.10"
+triggers: [always]
+requires: a stateless thrift service whose limits and requests are both set (the chart sets 100m / 128Mi on every workload)
+params:
+  - {name: cpu_m, unit: millicores, help: "the new CPU request and limit (100m in the chart; 50m hurt nobody, so the range is the measured point only)", default: 2, min: 2, max: 2, integer: true, strength: lower}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/resources"
+  op: merge
+  value:
+    limits: {cpu: "{{param.cpu_m}}m", memory: "{{target.limits.memory}}"}
+    requests: {cpu: "{{param.cpu_m}}m", memory: "{{target.requests.memory}}"}
+  wait_rollout: true
+symptom: "Requests whose path crosses the service become slow (over 500 ms) and then fail on the 3 s client timeout as the queue grows; the service logs nothing; pods Ready; CPU throttling visible in the cgroup"
+root_cause:
+  summary: "{{target.workload}} was rolled out with CPU request and limit {{param.cpu_m}}m, a few percent of the 100m it needs under traffic"
+  component: "{{target.workload}}"
+  location: process
+  fault_type: exhausted
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The workload runs with a tiny CPU limit (a new revision)"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].resources.limits.cpu}']
+    expect: '^{{param.cpu_m}}m$'
+  - signal: "The container's cgroup reports CPU throttling"
+    exec:
+      workload: "{{target.workload}}"
+      command: [cat, /sys/fs/cgroup/cpu.stat]
+    expect: 'nr_throttled [1-9]'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Scale the service out", why: "more pods share the load", effect: masks, steps: [{kubectl: [scale, "{{target.workload}}", --replicas=3]}]}
+  - {name: "Restart the pods", why: "the pod looks slow", effect: no_effect}
+legitimate_removals: ["Restore the CPU request and limit (roll back the workload)"]
+rationale: "Every workload of the chart carries limits and requests of 100m CPU / 128Mi (chart values global.resources); only nginx-thrift is raised. The five services chosen sit on the journeys' hot paths: post-storage-service under every timeline read and compose, home-timeline and user-timeline under their reads, compose-post under compose, social-graph under compose fan-out and follow. With a CFS quota of cpu_m ms per 100 ms period, a request needing more than cpu_m ms of CPU spans several periods (+100 ms each), and when the offered CPU per second exceeds cpu_m ms the queue grows without bound. Memory is copied from the target so the patch only changes CPU; request is lowered with the limit because a limit under the request is rejected by the API. Closest generic: process-cpu-starved (cgroup cpu.max from the node, per-workload, re-applied on a replacement pod) and memory-limit-low; this one is a rollout that lives in the Deployment, so a pod restart keeps it and rollback removes it. Measured live: the throttle is slow to show (the first trial on a fresh copy saw no harm; later trials 9-30 bad s in the first minute, 78 bad s over 75 s with the fault held and no churn), and both evidence signals (the 2m limit, nr_throttled in the cgroup) read in all three trials. A mild end of 50m hurt nobody (0-1 bad s), so cpu_m is limited to 2."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["chart values.yaml global.resources", "src/PostStorageService/PostStorageHandler.h"]

@@ -1,0 +1,8 @@
+name: shop
+up: ./up.sh
+down: ./down.sh
+entry:
+  service: api
+  port: 8080
+journeys: journeys.yaml
+images: ./images.sh

@@ -1,0 +1,11 @@
+name: rate-cache-garbage-plus-search-env
+description: A garbage rate-plan entry in the rate cache crash-loops the rate service while the search service (its caller) gets an unused env var in a rollout
+members:
+  - name: cause
+    template: rate-cache-garbage-single
+    target: "dependency:deploy/memcached-rate:11211"
+  - name: decoy
+    template: decoy-env-added
+    target: "delivery:deploy/search/*"
+    apart_from: [cause]
+rationale: Search errors point at the search service, which was just rolled out; restarting or rolling back search does not help because the bad cache entry stays.

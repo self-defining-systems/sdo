@@ -1,0 +1,48 @@
+name: dependency-writes-blocked-postgres
+description: Makes the app's database read-only (default_transaction_read_only) and ends its sessions so pools reconnect into read-only transactions
+why: "A maintenance step marks the database read-only, for example while a standby is promoted, and it is not reverted. The app can still read but its writes fail."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: postgres, workload: "*", client_workloads: "*", app_database: "*"}
+requires: a postgres dependency whose clients' database name is found in their environment
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  capture: "SELECT coalesce((SELECT split_part(c, '=', 2) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase, unnest(s.setconfig) c WHERE d.datname = '{{target.app_database}}' AND s.setrole = 0 AND c LIKE 'default_transaction_read_only=%'), '')"
+  statement: "ALTER DATABASE \"{{target.app_database}}\" SET default_transaction_read_only = on ;; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{{target.app_database}}' AND pid <> pg_backend_pid()"
+  undo: "DO $$ BEGIN IF '{{captured}}' = '' THEN EXECUTE 'ALTER DATABASE \"{{target.app_database}}\" RESET default_transaction_read_only'; ELSE EXECUTE 'ALTER DATABASE \"{{target.app_database}}\" SET default_transaction_read_only = {{captured}}'; END IF; END $$ ;; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{{target.app_database}}' AND pid <> pg_backend_pid()"
+  check: "SELECT count(*) FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase, unnest(s.setconfig) c WHERE d.datname = '{{target.app_database}}' AND s.setrole = 0 AND c = 'default_transaction_read_only=on'"
+symptom: Reads work; every insert, update and delete fails with "cannot execute ... in a read-only transaction"
+root_cause:
+  summary: "Database {{target.app_database}} on {{target.workload}} is read-only (default_transaction_read_only = on)"
+  component: "{{target.workload}}"
+  mechanism: read-only
+evidence:
+  - signal: "Database {{target.app_database}} carries default_transaction_read_only=on"
+    store: {workload: "{{target.workload}}", protocol: postgres, query: "SELECT setconfig FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '{{target.app_database}}'"}
+    expect: 'default_transaction_read_only=on'
+  - signal: "Workload {{target.workload}} logs write statements rejected as read-only"
+    log: {workload: "{{target.workload}}", pattern: 'read-only transaction'}
+  - signal: "Clients of {{target.workload}} log read-only errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'read-only transaction|25006'}
+fixes:
+  - name: "Reset default_transaction_read_only on database {{target.app_database}}"
+    effect: removes_cause
+    steps:
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - "PGOPTIONS='-c default_transaction_read_only=off' psql -U \"${POSTGRES_USER:-postgres}\" -d \"${POSTGRES_DB:-postgres}\" -c \"ALTER DATABASE \\\"{{target.app_database}}\\\" RESET default_transaction_read_only\" -c \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{{target.app_database}}' AND pid <> pg_backend_pid()\""
+      - wait: 15s
+legitimate_removals: [Reset the setting and let the pools reconnect]
+rationale: a per-database setting is used instead of ALTER SYSTEM so it runs in one statement and applies to new sessions; existing sessions are ended so the pool reconnects into it. A restart of the pods does not clear it; a restart of the clients only reconnects them into it

@@ -1,0 +1,22 @@
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: ["RequestReceived"]
+rules:
+  # Drop noisy read-only system traffic.
+  - level: None
+    users: ["system:kube-proxy"]
+    verbs: ["watch"]
+  - level: None
+    userGroups: ["system:nodes"]
+    verbs: ["get", "list", "watch"]
+  - level: None
+    nonResourceURLs: ["/healthz*", "/livez*", "/readyz*", "/version", "/metrics"]
+  - level: None
+    resources:
+      - {group: "", resources: ["events"]}
+      - {group: "coordination.k8s.io", resources: ["leases"]}
+  # Writes to anything in non-system namespaces: full bodies.
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete", "deletecollection"]
+    namespaces: ["shop", "shop1", "shop2", "shop3", "shop4", "shop5", "shop6", "shop7", "shop8", "shop9"]
+  - level: Metadata

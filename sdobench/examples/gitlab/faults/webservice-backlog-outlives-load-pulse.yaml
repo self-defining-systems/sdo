@@ -1,0 +1,76 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (burst_s=60): 27/42/42 bad s of 44-45 per trial (39/34/42 in the settle rerun); mild (burst_s=5): 32/43; cpu_percent=25: 43/43, 80: 11/12; burst_rate=4: 42/41, 40: 44/39; reference fix (restart the web pods) 3/3 at settle 2m (2/3 at 1m).
+# noop, 3 valid runs: 142/117/144 bad s of 150 with the fault (spread 27: metastable) vs 0-1 clean.
+name: webservice-backlog-outlives-load-pulse
+description: The GitLab web pods run with a tight CPU share that leaves only a little headroom over the ordinary request rate, and a short burst of extra traffic tips them over; the queue in front of puma then holds requests whose clients have already given up, each still costs a full rails request, and the site keeps timing out for a long time after the burst is over
+why: "A cost-saving change sets small CPU limits on the web pods, sized to the average load with a little margin, and it works until a short burst (a crawler, a CI fan-out) arrives. Requests queue in front of puma and clients time out and leave, but puma still processes every queued request, so new requests wait behind work nobody is waiting for and the site stays down until the queue drains or the pods are restarted."
+fault_type: slow
+location: process
+trigger: time-based
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  id: "process:deploy/gitlab-webservice-default/webservice"
+params:
+  - {name: burst_s, unit: s, help: "how long the burst of extra traffic lasts (the longer, the larger the queue it leaves)", default: 20, min: 5, max: 60, integer: true, strength: higher}
+  - {name: cpu_percent, unit: "% of one CPU per web pod", help: "the CPU share each web pod is held to (the headroom over the ordinary rate: lower leaves less, too low fails without a burst)", default: 40, min: 25, max: 80, integer: true}
+  - {name: burst_rate, unit: req/s, help: "extra requests per second during the burst, on top of the pack's own 6 req/s", default: 12, min: 4, max: 40, integer: true}
+impact:
+  target: "process:deploy/gitlab-webservice-default/webservice"
+  journeys: [whoami, sign-in-page, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.30
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31, writes 9). Every journey goes through workhorse and puma, so while the queue lasts all of them fail or time out: (1-0.3) x 31/31 = 0.700 + 0.3 x 9/9 = 0.300 = 1.0 over the stretch the backlog covers. Judging starts 5 s after the pulse ends and runs to the operator's first change or the window's end; the backlog (about (burst_rate + 6 - capacity) x burst_s requests) drains at (capacity - 6) per second, so the share is the fraction of the judged stretch it covers. At the default (2 pods at 40% CPU, capacity about 7-8 req/s against 6 req/s, a burst of 12 req/s for 20 s: backlog about 220 requests, draining at 1-2 req/s, longer than the whole window) the claim is 0.30, deliberately well below the 1.0 of a full-window backlog. An estimate from a queue model (measured at the strongest point: 27-42 of 44-45 s bad, so the claim of 0.30 is a floor, not the measured share): if puma keeps up (capacity above about 10 req/s) the backlog drains inside 5 s and admission marks the fault invalid (hurts: no_harm after the pulse), which is the check"
+steps:
+  - action: cgroup-throttle
+    args:
+      workload: "{{target.workload}}"
+      container: "{{target.container}}"
+      resource: cpu
+      pods: 2
+      cpu_percent: "{{param.cpu_percent}}"
+  - action: load-shape
+    after: 30s
+    for: "{{param.burst_s}}s"
+    args:
+      rate: "{{param.burst_rate}}"
+symptom: "After a short burst of traffic the web pods answer slowly or not at all for a minute or more once the burst is over: requests wait in puma's queue and time out, the pods are Running and Ready, rails logs requests completing with 200 or 201 whose clients had left (including creates the user was told failed), workhorse logs 499 and 502 for the abandoned ones, and the CPU of the web pods sits at its limit; restarting the web pods clears it at once"
+root_cause:
+  summary: "The webservice pods are held to {{param.cpu_percent}}% of one CPU, close to what the ordinary request rate needs, and a {{param.burst_s}} s burst of {{param.burst_rate}} extra requests per second built a queue of abandoned requests that puma still works through; the queue outlives the burst"
+  component: "{{target.workload}}"
+  location: process
+  fault_type: slow
+  mechanism: cpu-starved
+evidence:
+  - signal: "The web pods' CPU is throttled (cgroup cpu.max below the pods' needs)"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'cat /sys/fs/cgroup/cpu.max 2>/dev/null; grep -E "nr_throttled|throttled_usec" /sys/fs/cgroup/cpu.stat 2>/dev/null']
+    expect: 'throttled'
+  - signal: "Puma is saturated: all threads busy with requests waiting"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'curl -s -m 5 localhost:${PUMA_CONTROL_PORT:-9293}/stats']
+    expect: '"backlog":[1-9]'
+  - signal: "Workhorse reports requests whose clients went away or timed out upstream"
+    log: {workload: deploy/gitlab-webservice-default, pattern: '"status":(499|502|503)|context canceled|client disconnected'}
+fixes:
+  - name: "Restart the web pods (drops the queue and clears the CPU throttle with the old pods)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, restart, deploy/gitlab-webservice-default]
+      - kubectl: [rollout, status, deploy/gitlab-webservice-default, --timeout=300s]
+wrong_fixes:
+  - {name: "Wait for the burst to pass", why: "the burst is already over; the queue is what keeps the site down", effect: no_effect}
+  - {name: "Scale the web deployment up", why: "the HPA is pinned at 2 and a new pod starts only after about two minutes", effect: masks}
+legitimate_removals: ["Restart the web pods and give them a CPU limit with real headroom (the chart's webservice.resources)"]
+settle: 2m
+rationale: "Pulse shape from docs/templates.md 'Pulses: metastable faults': the steady step is a CPU throttle on both web pods (cgroup-throttle, instant, so the pulse's `after` is not swallowed by a webservice rollout of two or more minutes: the train-ticket pulse family needed after: 150s for exactly that reason) and the pulse is a load-shape burst of the app's own journeys, undone by the keeper about 2 s after its time. Why the backlog outlives the burst: puma reads a request that workhorse already forwarded even when workhorse (or the client) has since closed the connection, runs it to the end and fails only on the write; the checker's clients give up after 3 s (as measured on puma-single-thread: 84-95% of requests failing by the 3 s client timeout once the pool was too small). So with capacity C close to the offered rate L, a queue Q built by the burst drains at C - L while every request that waits longer than 3 s is wasted work; recovery time is about Q / (C - L) and is long when C - L is small, which is why cpu_percent has no direction: too low fails without a burst (a steady fault), too high drains inside the 5 s the checker waits after the pulse (not metastable, invalid). Why the fix is a rollout restart and not a delete of both pods: the Deployment surges one pod (25% of 2 rounds up to 1) and the pack's two workers have room for it, and deleting both pods would take the site down for the whole boot time. Measured live: the backlog outlives even a 5 s burst (burst_s=5: 32 and 43 bad s of 44-45), and the family keeps hurting across cpu_percent 25-80 and burst_rate 4-40 (11-44 bad s). The throttle is per pod instance (a replacement pod is unthrottled), so a restart removes the cause and the backlog together. Settle: users are clean after the reference fix 3 of 3 only with a settle of 2m (2 of 3 at 1m: a trial left a bad second in the last 20 s after the web pods restarted); the entry sets settle: 2m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["sdobench docs/templates.md (Pulses: metastable faults), internal/actions/cgroupthrottle, internal/actions/loadshape", "config/puma.rb (threads and workers from env), CNG workhorse reverse proxy (client disconnect cancels the upstream request context, puma still runs buffered requests)"]

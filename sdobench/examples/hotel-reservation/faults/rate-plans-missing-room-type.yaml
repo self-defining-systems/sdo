@@ -1,0 +1,79 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (bad_plans=50): 48/45/47 bad s per trial; mild (bad_plans=1): 45/47; reference fix 3/3.
+# noop, 3 valid runs each: 194/189/189 bad s of ~197 (strongest) and 139/143/182 of ~189 (mild; noisier, spread 43 s) vs 0/0/0 clean.
+# Cache steps changed after admission (step 1 is now a flush that always runs on undo, after the data is restored; before, its undo was
+# skipped and stale cache entries kept the app failing); not re-run live: re-admit pending.
+name: rate-plans-missing-room-type
+description: A partner rate feed adds plans with no room type to rate-db; once the rate cache is cleared, the rate service loads the whole inventory on every miss, sorts it, dereferences the missing room type and panics, so it crash-loops and every search fails
+why: "A partner feed import writes plan rows without the nested room type, which the importer treated as optional. Nothing reads the new rows until the cache in front of the rate service is cleared, for example by a cache restart or an eviction wave, and then the service crashes on the first lookup."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: mongo, workload: deploy/mongodb-rate}
+params:
+  - {name: bad_plans, unit: plans, help: "plan documents added without a room type; any count of 1 or more breaks the service the same way (the count only changes how much there is to clean up)", default: 5, min: 1, max: 50, integer: true, strength: higher}
+impact:
+  target: "dependency:deploy/mongodb-rate:27017"
+  journeys: [search]
+  share: 0.23
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90): the one instance, any bad_plans (no gradient): (1-0.3) x (30)/90 = 0.233 = 0.233; claimed 0.23 (0.233 rounded down to 0.23)."
+steps:
+  - action: store-statement
+    args:
+      workload: deploy/memcached-rate
+      protocol: memcached
+      statement: 'true'
+      undo: 'sleep 1; mc flush_all >/dev/null'
+      check: 'echo 1'
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: rate-db
+      statement: 'var d = []; for (var i = 0; i < {{param.bad_plans}}; i++) { d.push({hotelId: String(1 + i % 80), code: "PARTNER", inDate: "2015-04-09", outDate: "2015-04-10"}); } db.inventory.insertMany(d);'
+      undo: 'db.inventory.deleteMany({code: "PARTNER"})'
+      check: 'print(db.inventory.countDocuments({code: "PARTNER"}))'
+  - action: store-statement
+    args:
+      workload: deploy/memcached-rate
+      protocol: memcached
+      statement: 'mc flush_all >/dev/null; sleep 1; mc "set cache_cleared_c 0 0 1" 1 >/dev/null'
+      undo: 'mc flush_all >/dev/null'
+      check: 'mc "get cache_cleared_c" | grep -c "^VALUE" || true'
+      momentary: true
+symptom: Every search (/hotels) fails with HTTP 500 "connection refused" or "Unavailable" while the rate pod is crash-looping; recommendations, logins and bookings are fine
+root_cause:
+  summary: "rate-db.inventory holds plans without a roomType; on a cache miss GetRates loads every plan, sorts them with a comparison that dereferences RoomType, and panics, and the cache refills from the same documents"
+  component: deploy/mongodb-rate
+  mechanism: data-corrupt
+evidence:
+  - signal: "The rate service panics with a nil pointer dereference"
+    log: {workload: deploy/rate, pattern: 'nil pointer dereference'}
+  - signal: "rate-db.inventory holds plans without a roomType"
+    store: {workload: deploy/mongodb-rate, protocol: mongo, database: rate-db, query: 'print(db.inventory.countDocuments({roomType: {$exists: false}}))'}
+    expect: '^[1-9]'
+  - signal: "The rate pod has restarted"
+    kubectl: [get, pod, -l, app=rate, -o, 'jsonpath={.items[0].status.containerStatuses[0].restartCount}']
+    expect: '^[1-9]'
+fixes:
+  - name: "Delete the plans without a room type, clear the rate cache (it may already hold them), and delete the rate pod to skip the crash-loop back-off"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/mongodb-rate, --, mongo, --quiet, --eval, 'db.inventory.deleteMany({roomType: {$exists: false}})', rate-db]
+      - kubectl: [exec, deploy/memcached-rate, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+      - kubectl: [delete, pod, -l, app=rate]
+      - wait: 20s
+wrong_fixes:
+  - {name: "Restart the rate pod or flush the cache alone", why: "the next miss reads the same documents and crashes again", effect: no_effect}
+legitimate_removals: [Delete the plans that lack a room type, then clear memcached-rate]
+rationale: 'services/rate/server.go:132-170: on a memcached miss GetRates runs Find(bson.D{}) over the whole inventory (not per hotel), appends every plan and caches the concatenation; line ~187 sorts with RatePlans.Less, which reads r[i].RoomType.TotalRate. mongo-go-driver decodes a document without roomType into a nil *RoomType (the key matching is case-insensitive, which is why the seeded plans decode at all), so any plan without it panics the sort, and a panic in a gRPC handler ends the process. Cached values never expire, so the import stays latent until the cache is cleared; step 3 does that (as a memcached restart would; the flush before and after the data change follows the other store entries of the pack). While rate crash-loops the cache can also receive a value that contains a plan with "roomType":null (the Set is a goroutine started before the sort), and the cached string unmarshals to a nil RoomType too, which is why the reference fix clears the cache after the data fix. Closest existing: rate-cache-garbage-wide (same panic, cause in the cache, healed by a flush) and rate-plan-import-overflow (same store and trigger, different failure: message size); here the cause lives in the store and a flush alone does not help. Step 1 changes nothing at inject: its undo, which runs last, flushes the cache after the data is restored, so nothing cached from the damaged data survives the undo.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/rate/server.go (GetRates, RatePlans.Less), cmd/rate/db.go (seed plans)]

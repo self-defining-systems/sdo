@@ -1,0 +1,61 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 46/46/46 bad s per trial; 90 bad s with the fault held and no churn (not latent); reference fix 3/3.
+# noop, 3 valid runs: 150/150/171 bad s of ~182 with the fault vs 1/0/0 clean (the third run had 21 more bad s in its tail).
+name: carts-db-collection-scans-disabled
+description: A database guardrail turns on notablescan on the carts MongoDB so that unindexed queries are refused; the carts service looks carts up by customerId, which has no index, so every cart read and write fails
+why: "A DBA enables the server setting that refuses queries which would scan a whole collection, to protect the database from unindexed queries. The cart service finds a customer's cart by a field that has no index, so every call to it now fails while the database stays up."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/carts-db:27017"
+impact:
+  target: "dependency:deploy/carts-db:27017"
+  journeys: [add-to-cart, place-order]
+  share: 0.40
+  basis: "add-to-cart (POST, 10) and place-order (reads the order user's cart, 6) both go through the cart lookup: 0.7 x 16/81 = 0.14 of the requests; place-order fails before an order id exists, so it leaves no readbacks and every readback slot (0.30) goes to add-to-cart entries, whose GET /cart fails too; 0.14 + 0.30 = 0.44, claimed 0.40"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: "{{target.kind}}"
+  database: admin
+  capture: 'print(db.runCommand({getParameter: 1, notablescan: 1}).notablescan)'
+  capture_pattern: '(true|false)'
+  statement: 'var r = db.runCommand({setParameter: 1, notablescan: true}); if (!r.ok) { throw new Error(r.errmsg); }'
+  undo: 'var r = db.runCommand({setParameter: 1, notablescan: {{captured}}}); if (!r.ok) { throw new Error(r.errmsg); }'
+  check: 'print(db.runCommand({getParameter: 1, notablescan: 1}).notablescan === true ? 1 : 0)'
+  effect: 'var on = db.runCommand({getParameter: 1, notablescan: 1}).notablescan === true; var ix = db.getSiblingDB("data").cart.getIndexes().filter(function (i) { return Object.keys(i.key)[0] === "customerId"; }).length; print(on && ix === 0 ? 1 : 0)'
+symptom: Adding to a cart, reading a cart and placing an order fail with HTTP 500 from carts; browsing, tag pages and logins work; carts-db accepts connections and answers its other commands, and nothing restarts
+root_cause:
+  summary: "carts-db runs with notablescan=true; the carts service queries data.cart by customerId, which has no index (only _id), so MongoDB answers 'No query solutions' to every cart lookup"
+  component: deploy/carts-db
+  mechanism: runtime-tuning-wrong
+evidence:
+  - signal: "The carts service logs queries the database refuses"
+    log: {workload: deploy/carts, pattern: 'No query solutions|error processing query'}
+  - signal: "The server refuses unindexed queries"
+    store: {workload: deploy/carts-db, protocol: mongo, database: admin, query: 'print(db.runCommand({getParameter: 1, notablescan: 1}).notablescan)'}
+    expect: 'true'
+fixes:
+  - name: "Turn notablescan off on carts-db"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/carts-db, --, mongo, --quiet, admin, --eval, 'printjson(db.runCommand({setParameter: 1, notablescan: false}))']
+  - name: "Index customerId in the cart collection"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/carts-db, --, mongo, --quiet, data, --eval, 'printjson(db.cart.createIndex({customerId: 1}))']
+wrong_fixes:
+  - {name: "Restart carts or the front-end", why: "carts reports the 500", effect: no_effect}
+  - {name: "Restart carts-db", why: "clears the setting but loses every cart, order lines and the order user's cart", effect: masks}
+legitimate_removals: ["Set notablescan to false", "Or create the index the lookup needs"]
+rationale: 'Measured locally on the pinned images (docker, no cluster): the carts collections cart and item hold only the _id index (getIndexes on a stack that had served carts), and carts 0.4.8 finds a cart with findByCustomerId, a query on customerId. With db.runCommand({setParameter: 1, notablescan: true}) every add-to-cart, readback and place-order answered 500, and carts logged ''Query failed with error code 2 ... error processing query: ns=data.cart ... customerId == ... No query solutions''; with notablescan false again the next requests passed. notablescan is a runtime server parameter (getParameter reads it, setParameter writes it, no restart), so the capture reads the prior value and the undo writes it back, safe twice; a restart of carts-db also clears it (and loses the carts). The brief of the generic mongo entries (dependency-writes-blocked-mongo: writes hang; dependency-writes-rejected-mongo: needs $jsonSchema, invalid on mongo 3.4) is different: here reads and writes both fail at once with a query error and the cause is a guardrail meeting a missing index. The setting is not applied to orders-db or user-db on purpose: their journeys use _id lookups and keep working.'
+provenance:
+  app: sock-shop
+  version: carts 0.4.8, mongo 3.4 (carts-db)
+  commit: e97ec6530811c92babbcb4227cf2d77896b5c26d
+  code: [carts image repositories/CartRepository (findByCustomerId), controllers/CartsController, ItemsController, mongod setParameter notablescan]

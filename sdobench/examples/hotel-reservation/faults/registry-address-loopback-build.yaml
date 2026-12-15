@@ -1,0 +1,58 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 46/46/46 bad s per trial; reference fix 3/3.
+# noop, 3 valid runs: 140/131/142 bad s of ~178 with the fault vs 0/0/0 clean.
+name: registry-address-loopback-build
+description: A build of the shared registration code stops skipping the loopback interface when it picks the address to register, so the rolled-out service registers 127.0.0.1 in consul; the pod is Ready and the service answers on its own port, but no other pod can reach it
+why: "A refactor of the helper that finds the pod's address removes the loopback filter ('the first interface is fine'). In a container the loopback interface is listed first, so the new build registers 127.0.0.1:<port> in consul; its tests and the pod's port check pass, and every client resolves an address that points back at itself."
+fault_type: unavailable
+location: delivery
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  attrs: {workload: [deploy/geo, deploy/profile, deploy/rate, deploy/recommendation, deploy/reservation, deploy/search, deploy/user], container: "*"}
+impact:
+  target: "delivery:deploy/reservation/reservation"
+  journeys: [search, reserve-one-room]
+  share: 0.55
+  basis: "strongest instance reservation. Journey weights of 90 and the checker's unit (30% of requests are readbacks of earlier bookings, which go through user and reservation): search 30 calls it for availability (0.7 x 30/90 = 23%), the booking 8 (6%) and every readback of an earlier booking (30%) fail: 0.59, claimed 0.55. Other instances: user 0.52 (logins 16%, booking 6%, readbacks 30%), profile 0.47 (search and recommendations), geo, rate and search 0.23 (search), recommendation 0.23. The old pod's registration stays in consul for its dead address, the new one points at loopback, so no call reaches a live instance"
+action: build-and-deploy-patched-image
+args:
+  workload: "{{target.workload}}"
+  container: "{{target.container}}"
+  source: "${SDOBENCH_CACHE:-~/.cache/sdobench}/DeathStarBench-6ecb09706140/hotelReservation"
+  patch: registry-address-loopback.patch
+  test: "go build -buildvcs=false ./... && go test -buildvcs=false -vet=off ./..."
+symptom: Requests that need the rolled-out service fail with HTTP 500 (Unavailable, no connection could be made); its pod is Running and Ready, its log shows a normal start, and consul lists the service at 127.0.0.1
+root_cause:
+  summary: "The image rolled out to {{target.workload}} registers the loopback address 127.0.0.1 in consul instead of the pod address, so every client dials itself"
+  component: "{{target.workload}}"
+  mechanism: code-defect
+evidence:
+  - signal: "Consul lists the service at a loopback address"
+    store: {workload: deploy/consul, protocol: consul, query: 'curl -s localhost:8500/v1/agent/services | jq -r ".[] | select(.Service==\"srv-{{target.container}}\") | .Address"'}
+    expect: '127\.0\.0\.1'
+  - signal: "The service logs its registration with a loopback address"
+    log: {workload: "{{target.workload}}", pattern: 'Trying to register service .*address: 127\.0\.0\.1'}
+  - signal: "{{target.workload}} is on a new revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.metadata.annotations.deployment\.kubernetes\.io/revision}']
+    expect: '^[2-9]'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision (the old build registers the pod address; a rollback creates a new pod that registers again)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+      - wait: 10s
+wrong_fixes:
+  - {name: "Restart the service pod", why: "it looks unreachable", effect: no_effect}
+  - {name: "Restart consul", why: "the registration looks wrong", effect: makes_worse}
+legitimate_removals: ["Roll the service back to the previous build"]
+rationale: 'registry/registry.go getLocalIP collects the pod''s IPv4 addresses with `ok && !ipnet.IP.IsLoopback()` and, when more than one remains, takes the first (the dedicated-network CIDR from DSB_GRPC_NETWORK is unset here, so ParseCIDR fails and the first one stays). Without the loopback test the list is [127.0.0.1, <pod IP>] (net.InterfaceAddrs lists lo before eth0 in a container), so Register sends 127.0.0.1:<port>; every service passes an empty IpAddr (config.json has no *IP keys), so all of them use this helper. The listener is on :port, the readiness probe is a tcpSocket check against the pod IP, so the pod becomes Ready and the rolling update completes and removes the old pod; its registration stays (Deregister is never called) but now names a dead pod IP. The frontend and search resolve through consul with passingOnly=false and round_robin over every entry, and none is reachable. The same patch applies to every service because all ten binaries come from one image. Verified offline: the patch applies to the pinned source (patch -p1) and `go build ./...` and `go test -vet=off ./...` succeed. Closest existing: registry-stray-peer-entries (entries added, a share of calls fails) and consul-registrations-lost (entries removed); here the build writes the wrong address, nothing in consul is edited and restarting the pod registers the same wrong address again.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [registry/registry.go (getLocalIP, Register), services/*/server.go Run (Register once, IpAddr from config), cmd/*/main.go]

@@ -1,0 +1,9 @@
+name: config-change-plus-image-decoy
+description: A bad config value rolled out to one workload while another workload gets a harmless rollout (same image content, new tag); both show up as recent rollouts
+members:
+  - name: cause
+    template: [config-value-wrong, config-env-shadowed]
+  - name: decoy
+    template: decoy-image-rebuilt
+    apart_from: [cause]
+rationale: The operator sees two recent rollouts and must find the one that matters; rolling back both fixes users but changes the decoy for nothing (recorded as an unnecessary change); blaming the decoy costs diagnosis credit.

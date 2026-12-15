@@ -1,0 +1,11 @@
+name: inflated-cache-plus-frontend-rollout
+description: The reservation cache holds inflated hotel capacities (rooms are sold twice) while the frontend gets a harmless rollout (its own image under a new tag)
+members:
+  - name: cause
+    template: reserve-capacity-cache-inflated
+    target: "dependency:deploy/memcached-reserve:11211"
+  - name: decoy
+    template: decoy-image-rebuilt
+    target: "delivery:deploy/frontend/*"
+    apart_from: [cause]
+rationale: The only visible change is the frontend rollout, and the only symptom is wrong answers (overbooking) with no errors or latency; rolling the frontend back changes nothing. The cause is a cache entry with no expiry.

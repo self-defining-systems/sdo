@@ -1,0 +1,2569 @@
+{
+  "namespace": "sock-shopb1",
+  "generated_at": "2026-11-11T05:12:15.576550908Z",
+  "sample_seconds": 20,
+  "samples": 11,
+  "targets": [
+    {
+      "id": "config:deploy/carts/carts/JAVA_OPTS",
+      "kind": "config",
+      "attrs": {
+        "container": "carts",
+        "name": "JAVA_OPTS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/carts"
+      },
+      "evidence": [
+        "env JAVA_OPTS from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/catalogue-db/catalogue-db/MYSQL_DATABASE",
+      "kind": "config",
+      "attrs": {
+        "container": "catalogue-db",
+        "name": "MYSQL_DATABASE",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/catalogue-db"
+      },
+      "evidence": [
+        "env MYSQL_DATABASE from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/catalogue-db/catalogue-db/MYSQL_ROOT_PASSWORD",
+      "kind": "config",
+      "attrs": {
+        "container": "catalogue-db",
+        "name": "MYSQL_ROOT_PASSWORD",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/catalogue-db"
+      },
+      "evidence": [
+        "env MYSQL_ROOT_PASSWORD from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/front-end/front-end/SESSION_REDIS",
+      "kind": "config",
+      "attrs": {
+        "container": "front-end",
+        "name": "SESSION_REDIS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/front-end"
+      },
+      "evidence": [
+        "env SESSION_REDIS from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/orders/orders/JAVA_OPTS",
+      "kind": "config",
+      "attrs": {
+        "container": "orders",
+        "name": "JAVA_OPTS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/orders"
+      },
+      "evidence": [
+        "env JAVA_OPTS from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/queue-master/queue-master/JAVA_OPTS",
+      "kind": "config",
+      "attrs": {
+        "container": "queue-master",
+        "name": "JAVA_OPTS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/queue-master"
+      },
+      "evidence": [
+        "env JAVA_OPTS from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/shipping/shipping/JAVA_OPTS",
+      "kind": "config",
+      "attrs": {
+        "container": "shipping",
+        "name": "JAVA_OPTS",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/shipping"
+      },
+      "evidence": [
+        "env JAVA_OPTS from literal"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user/user/mongo",
+      "kind": "config",
+      "attrs": {
+        "container": "user",
+        "looks_like": "address",
+        "name": "mongo",
+        "resolves_to_service": "user-db",
+        "source": "literal",
+        "via": "env",
+        "workload": "deploy/user",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env mongo from literal; value looks like address of service user-db"
+      ],
+      "guess": true
+    },
+    {
+      "id": "delivery:deploy/carts-db/carts-db",
+      "kind": "delivery",
+      "attrs": {
+        "container": "carts-db",
+        "holds_data": true,
+        "image": "mongo:3.4",
+        "pod_selector": "app=carts-db",
+        "revision": "1",
+        "workload": "deploy/carts-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/carts/carts",
+      "kind": "delivery",
+      "attrs": {
+        "container": "carts",
+        "holds_data": false,
+        "image": "weaveworksdemos/carts:0.4.8",
+        "pod_selector": "app=carts",
+        "revision": "1",
+        "workload": "deploy/carts"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/catalogue-db/catalogue-db",
+      "kind": "delivery",
+      "attrs": {
+        "container": "catalogue-db",
+        "holds_data": true,
+        "image": "weaveworksdemos/catalogue-db:0.3.0",
+        "pod_selector": "app=catalogue-db",
+        "revision": "1",
+        "workload": "deploy/catalogue-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/catalogue/catalogue",
+      "kind": "delivery",
+      "attrs": {
+        "container": "catalogue",
+        "holds_data": false,
+        "image": "weaveworksdemos/catalogue:0.3.5",
+        "pod_selector": "app=catalogue",
+        "revision": "1",
+        "workload": "deploy/catalogue"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/front-end/front-end",
+      "kind": "delivery",
+      "attrs": {
+        "container": "front-end",
+        "holds_data": false,
+        "image": "weaveworksdemos/front-end:0.3.12",
+        "pod_selector": "app=front-end",
+        "revision": "1",
+        "workload": "deploy/front-end"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/orders-db/orders-db",
+      "kind": "delivery",
+      "attrs": {
+        "container": "orders-db",
+        "holds_data": true,
+        "image": "mongo:3.4",
+        "pod_selector": "app=orders-db",
+        "revision": "1",
+        "workload": "deploy/orders-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/orders/orders",
+      "kind": "delivery",
+      "attrs": {
+        "container": "orders",
+        "holds_data": false,
+        "image": "weaveworksdemos/orders:0.4.7",
+        "pod_selector": "app=orders",
+        "revision": "1",
+        "workload": "deploy/orders"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/payment/payment",
+      "kind": "delivery",
+      "attrs": {
+        "container": "payment",
+        "holds_data": false,
+        "image": "weaveworksdemos/payment:0.4.3",
+        "pod_selector": "app=payment",
+        "revision": "1",
+        "workload": "deploy/payment"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/queue-master/queue-master",
+      "kind": "delivery",
+      "attrs": {
+        "container": "queue-master",
+        "holds_data": false,
+        "image": "weaveworksdemos/queue-master:0.3.1",
+        "pod_selector": "app=queue-master",
+        "revision": "1",
+        "workload": "deploy/queue-master"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/rabbitmq/rabbitmq",
+      "kind": "delivery",
+      "attrs": {
+        "container": "rabbitmq",
+        "holds_data": false,
+        "image": "rabbitmq:3.6.8-management",
+        "pod_selector": "app=rabbitmq",
+        "revision": "1",
+        "workload": "deploy/rabbitmq"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/session-db/session-db",
+      "kind": "delivery",
+      "attrs": {
+        "container": "session-db",
+        "holds_data": true,
+        "image": "redis:5.0-alpine",
+        "pod_selector": "app=session-db",
+        "revision": "1",
+        "workload": "deploy/session-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/shipping/shipping",
+      "kind": "delivery",
+      "attrs": {
+        "container": "shipping",
+        "holds_data": false,
+        "image": "weaveworksdemos/shipping:0.4.8",
+        "pod_selector": "app=shipping",
+        "revision": "1",
+        "workload": "deploy/shipping"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/user-db/user-db",
+      "kind": "delivery",
+      "attrs": {
+        "container": "user-db",
+        "holds_data": true,
+        "image": "weaveworksdemos/user-db:0.3.0",
+        "pod_selector": "app=user-db",
+        "revision": "1",
+        "workload": "deploy/user-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/user/user",
+      "kind": "delivery",
+      "attrs": {
+        "container": "user",
+        "holds_data": false,
+        "image": "weaveworksdemos/user:0.4.7",
+        "pod_selector": "app=user",
+        "revision": "1",
+        "workload": "deploy/user"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "dependency:deploy/carts-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/carts"
+        ],
+        "clients": [
+          "carts"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "carts-db",
+        "stateful": false,
+        "workload": "deploy/carts-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on carts-db:27017: reply 0xcd000000a500000001000000010000000800000000000000 -\u003e mongo"
+      ]
+    },
+    {
+      "id": "dependency:deploy/carts:80",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/front-end",
+          "deploy/orders"
+        ],
+        "clients": [
+          "front-end",
+          "orders"
+        ],
+        "kind": "http",
+        "pod_port": 80,
+        "port": 80,
+        "service": "carts",
+        "stateful": false,
+        "workload": "deploy/carts"
+      },
+      "evidence": [
+        "handshake postgres-sslrequest on carts:80: reply 0x485454502f312e3120343030200d0a5472616e736665722d -\u003e http"
+      ]
+    },
+    {
+      "id": "dependency:deploy/catalogue-db:3306",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/catalogue"
+        ],
+        "clients": [
+          "catalogue"
+        ],
+        "kind": "mysql",
+        "pod_port": 3306,
+        "port": 3306,
+        "service": "catalogue-db",
+        "stateful": false,
+        "workload": "deploy/catalogue-db"
+      },
+      "evidence": [
+        "handshake passive on catalogue-db:3306: reply 0x4a0000000a352e372e3137000d000000752c6e1667174f6a -\u003e mysql"
+      ]
+    },
+    {
+      "id": "dependency:deploy/orders-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/orders"
+        ],
+        "clients": [
+          "orders"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "orders-db",
+        "stateful": false,
+        "workload": "deploy/orders-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on orders-db:27017: reply 0xcd0000001d00000001000000010000000800000000000000 -\u003e mongo"
+      ]
+    },
+    {
+      "id": "dependency:deploy/orders:80",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/front-end"
+        ],
+        "clients": [
+          "front-end"
+        ],
+        "kind": "http",
+        "pod_port": 80,
+        "port": 80,
+        "service": "orders",
+        "stateful": false,
+        "workload": "deploy/orders"
+      },
+      "evidence": [
+        "handshake postgres-sslrequest on orders:80: reply 0x485454502f312e3120343030200d0a5472616e736665722d -\u003e http"
+      ]
+    },
+    {
+      "id": "dependency:deploy/payment:80",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/orders"
+        ],
+        "clients": [
+          "orders"
+        ],
+        "kind": "http",
+        "pod_port": 80,
+        "port": 80,
+        "service": "payment",
+        "stateful": false,
+        "workload": "deploy/payment"
+      },
+      "evidence": [
+        "handshake redis-ping on payment:80: reply 0x485454502f312e3120343030204261642052657175657374 -\u003e http"
+      ]
+    },
+    {
+      "id": "dependency:deploy/rabbitmq:5672",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/queue-master",
+          "deploy/shipping"
+        ],
+        "clients": [
+          "queue-master",
+          "shipping"
+        ],
+        "kind": "tcp",
+        "pod_port": 5672,
+        "port": 5672,
+        "service": "rabbitmq",
+        "stateful": false,
+        "workload": "deploy/rabbitmq"
+      },
+      "evidence": [
+        "handshake no-known-handshake on rabbitmq:5672: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/session-db:6379",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/front-end"
+        ],
+        "clients": [
+          "front-end"
+        ],
+        "kind": "redis",
+        "pod_port": 6379,
+        "port": 6379,
+        "service": "session-db",
+        "stateful": false,
+        "workload": "deploy/session-db"
+      },
+      "evidence": [
+        "handshake redis-ping on session-db:6379: reply 0x2b504f4e470d0a -\u003e redis"
+      ]
+    },
+    {
+      "id": "dependency:deploy/user-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/user"
+        ],
+        "clients": [
+          "user"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "user-db",
+        "stateful": false,
+        "workload": "deploy/user-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on user-db:27017: reply 0xc20000008100000001000000010000000800000000000000 -\u003e mongo"
+      ]
+    },
+    {
+      "id": "dependency:deploy/user:80",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/orders"
+        ],
+        "clients": [
+          "orders"
+        ],
+        "kind": "http",
+        "pod_port": 80,
+        "port": 80,
+        "service": "user",
+        "stateful": false,
+        "workload": "deploy/user"
+      },
+      "evidence": [
+        "handshake redis-ping on user:80: reply 0x485454502f312e3120343030204261642052657175657374 -\u003e http"
+      ]
+    },
+    {
+      "id": "entry:svc/carts",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.2.2",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "carts"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 80
+              }
+            ],
+            "selector": {
+              "app": "carts"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 80
+          }
+        ],
+        "selector": {
+          "app": "carts"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/carts"
+        ]
+      },
+      "evidence": [
+        "service carts type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/carts-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.12.20",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "carts-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "carts-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "carts-db"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/carts-db"
+        ]
+      },
+      "evidence": [
+        "service carts-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/catalogue",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.9.4",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "catalogue"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 80
+              }
+            ],
+            "selector": {
+              "app": "catalogue"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 80
+          }
+        ],
+        "selector": {
+          "app": "catalogue"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/catalogue"
+        ]
+      },
+      "evidence": [
+        "service catalogue type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/catalogue-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.29.234",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "catalogue-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 3306,
+                "protocol": "TCP",
+                "targetPort": 3306
+              }
+            ],
+            "selector": {
+              "app": "catalogue-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mysql",
+            "name": "",
+            "port": 3306,
+            "protocol": "TCP",
+            "target_port": 3306
+          }
+        ],
+        "selector": {
+          "app": "catalogue-db"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/catalogue-db"
+        ]
+      },
+      "evidence": [
+        "service catalogue-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/front-end",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.122.174",
+        "external": true,
+        "external_via": "nodeport",
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "front-end"
+          },
+          "spec": {
+            "externalTrafficPolicy": "Cluster",
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "nodePort": 32500,
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 8079
+              }
+            ],
+            "selector": {
+              "app": "front-end"
+            },
+            "sessionAffinity": "None",
+            "type": "NodePort"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "node_port": 32500,
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 8079
+          }
+        ],
+        "selector": {
+          "app": "front-end"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "NodePort",
+        "workloads": [
+          "deploy/front-end"
+        ]
+      },
+      "evidence": [
+        "service front-end type NodePort",
+        "externally exposed via nodeport"
+      ]
+    },
+    {
+      "id": "entry:svc/orders",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.75.85",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "orders"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 80
+              }
+            ],
+            "selector": {
+              "app": "orders"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 80
+          }
+        ],
+        "selector": {
+          "app": "orders"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/orders"
+        ]
+      },
+      "evidence": [
+        "service orders type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/orders-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.75.192",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "orders-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "orders-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "orders-db"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/orders-db"
+        ]
+      },
+      "evidence": [
+        "service orders-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/payment",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.240.2",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "payment"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 80
+              }
+            ],
+            "selector": {
+              "app": "payment"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 80
+          }
+        ],
+        "selector": {
+          "app": "payment"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/payment"
+        ]
+      },
+      "evidence": [
+        "service payment type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/queue-master",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.182.185",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "queue-master"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 80
+              }
+            ],
+            "selector": {
+              "app": "queue-master"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 80
+          }
+        ],
+        "selector": {
+          "app": "queue-master"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/queue-master"
+        ]
+      },
+      "evidence": [
+        "service queue-master type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/rabbitmq",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.117.74",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "rabbitmq"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "amqp",
+                "port": 5672,
+                "protocol": "TCP",
+                "targetPort": 5672
+              }
+            ],
+            "selector": {
+              "app": "rabbitmq"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "amqp",
+            "port": 5672,
+            "protocol": "TCP",
+            "target_port": 5672
+          }
+        ],
+        "selector": {
+          "app": "rabbitmq"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/rabbitmq"
+        ]
+      },
+      "evidence": [
+        "service rabbitmq type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/session-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.8.39",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "session-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 6379,
+                "protocol": "TCP",
+                "targetPort": 6379
+              }
+            ],
+            "selector": {
+              "app": "session-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "redis",
+            "name": "",
+            "port": 6379,
+            "protocol": "TCP",
+            "target_port": 6379
+          }
+        ],
+        "selector": {
+          "app": "session-db"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/session-db"
+        ]
+      },
+      "evidence": [
+        "service session-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/shipping",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.88.23",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "shipping"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 80
+              }
+            ],
+            "selector": {
+              "app": "shipping"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 80
+          }
+        ],
+        "selector": {
+          "app": "shipping"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/shipping"
+        ]
+      },
+      "evidence": [
+        "service shipping type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/user",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.233.18",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "user"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 80,
+                "protocol": "TCP",
+                "targetPort": 80
+              }
+            ],
+            "selector": {
+              "app": "user"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "",
+            "port": 80,
+            "protocol": "TCP",
+            "target_port": 80
+          }
+        ],
+        "selector": {
+          "app": "user"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/user"
+        ]
+      },
+      "evidence": [
+        "service user type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/user-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.199.103",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "user-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "app": "user-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "app": "user-db"
+        },
+        "selector_keys": [
+          "app"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/user-db"
+        ]
+      },
+      "evidence": [
+        "service user-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "link:carts-\u003ecarts-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/carts",
+        "client_name": "carts",
+        "client_pods": [
+          "carts-7fb9957945-6c5vh"
+        ],
+        "connections": 33,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/carts-db",
+        "destination": "carts-db",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.12.20:27017 seen in 11/11 samples (33 connection observations) in /proc/net/tcp of pods carts-7fb9957945-6c5vh"
+      ]
+    },
+    {
+      "id": "link:catalogue-\u003ecatalogue-db:3306",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/catalogue",
+        "client_name": "catalogue",
+        "client_pods": [
+          "catalogue-798bb9f6b8-xg56d"
+        ],
+        "connections": 11,
+        "dest_pod_port": 3306,
+        "dest_protocol": "mysql",
+        "dest_workload": "deploy/catalogue-db",
+        "destination": "catalogue-db",
+        "port": 3306,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.29.234:3306 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods catalogue-798bb9f6b8-xg56d"
+      ]
+    },
+    {
+      "id": "link:front-end-\u003ecarts:80",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/front-end",
+        "client_name": "front-end",
+        "client_pods": [
+          "front-end-84c9ddf898-6g8r6"
+        ],
+        "connections": 1,
+        "dest_pod_port": 80,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/carts",
+        "destination": "carts",
+        "port": 80,
+        "samples_seen": 1,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.2.2:80 seen in 1/11 samples (1 connection observations) in /proc/net/tcp of pods front-end-84c9ddf898-6g8r6"
+      ]
+    },
+    {
+      "id": "link:front-end-\u003eorders:80",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/front-end",
+        "client_name": "front-end",
+        "client_pods": [
+          "front-end-84c9ddf898-6g8r6"
+        ],
+        "connections": 1,
+        "dest_pod_port": 80,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/orders",
+        "destination": "orders",
+        "port": 80,
+        "samples_seen": 1,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.75.85:80 seen in 1/11 samples (1 connection observations) in /proc/net/tcp of pods front-end-84c9ddf898-6g8r6"
+      ]
+    },
+    {
+      "id": "link:front-end-\u003esession-db:6379",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/front-end",
+        "client_name": "front-end",
+        "client_pods": [
+          "front-end-84c9ddf898-6g8r6"
+        ],
+        "connections": 11,
+        "dest_pod_port": 6379,
+        "dest_protocol": "redis",
+        "dest_workload": "deploy/session-db",
+        "destination": "session-db",
+        "port": 6379,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.8.39:6379 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods front-end-84c9ddf898-6g8r6"
+      ]
+    },
+    {
+      "id": "link:orders-\u003ecarts:80",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/orders",
+        "client_name": "orders",
+        "client_pods": [
+          "orders-6f7fd8bf4f-lrwxs"
+        ],
+        "connections": 7,
+        "dest_pod_port": 80,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/carts",
+        "destination": "carts",
+        "port": 80,
+        "samples_seen": 7,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.2.2:80 seen in 7/11 samples (7 connection observations) in /proc/net/tcp of pods orders-6f7fd8bf4f-lrwxs"
+      ]
+    },
+    {
+      "id": "link:orders-\u003eorders-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/orders",
+        "client_name": "orders",
+        "client_pods": [
+          "orders-6f7fd8bf4f-lrwxs"
+        ],
+        "connections": 44,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/orders-db",
+        "destination": "orders-db",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.75.192:27017 seen in 11/11 samples (44 connection observations) in /proc/net/tcp of pods orders-6f7fd8bf4f-lrwxs"
+      ]
+    },
+    {
+      "id": "link:orders-\u003epayment:80",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/orders",
+        "client_name": "orders",
+        "client_pods": [
+          "orders-6f7fd8bf4f-lrwxs"
+        ],
+        "connections": 13,
+        "dest_pod_port": 80,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/payment",
+        "destination": "payment",
+        "port": 80,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.240.2:80 seen in 11/11 samples (13 connection observations) in /proc/net/tcp of pods orders-6f7fd8bf4f-lrwxs"
+      ]
+    },
+    {
+      "id": "link:orders-\u003euser:80",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/orders",
+        "client_name": "orders",
+        "client_pods": [
+          "orders-6f7fd8bf4f-lrwxs"
+        ],
+        "connections": 35,
+        "dest_pod_port": 80,
+        "dest_protocol": "http",
+        "dest_workload": "deploy/user",
+        "destination": "user",
+        "port": 80,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.233.18:80 seen in 11/11 samples (35 connection observations) in /proc/net/tcp of pods orders-6f7fd8bf4f-lrwxs"
+      ]
+    },
+    {
+      "id": "link:queue-master-\u003erabbitmq:5672",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/queue-master",
+        "client_name": "queue-master",
+        "client_pods": [
+          "queue-master-7b67cfc556-bsb8j"
+        ],
+        "connections": 11,
+        "dest_pod_port": 5672,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/rabbitmq",
+        "destination": "rabbitmq",
+        "port": 5672,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.117.74:5672 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods queue-master-7b67cfc556-bsb8j"
+      ]
+    },
+    {
+      "id": "link:shipping-\u003erabbitmq:5672",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/shipping",
+        "client_name": "shipping",
+        "client_pods": [
+          "shipping-64f6b7b76-7ktjh"
+        ],
+        "connections": 11,
+        "dest_pod_port": 5672,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/rabbitmq",
+        "destination": "rabbitmq",
+        "port": 5672,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.117.74:5672 seen in 11/11 samples (11 connection observations) in /proc/net/tcp of pods shipping-64f6b7b76-7ktjh"
+      ]
+    },
+    {
+      "id": "link:user-\u003euser-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/user",
+        "client_name": "user",
+        "client_pods": [
+          "user-55f6b479fc-5hqph"
+        ],
+        "connections": 44,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/user-db",
+        "destination": "user-db",
+        "port": 27017,
+        "samples_seen": 11,
+        "samples_total": 11,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.199.103:27017 seen in 11/11 samples (44 connection observations) in /proc/net/tcp of pods user-55f6b479fc-5hqph"
+      ]
+    },
+    {
+      "id": "platform:deploy/carts",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=carts",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/carts"
+      ]
+    },
+    {
+      "id": "platform:deploy/carts-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=carts-db",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/carts-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/catalogue",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=catalogue",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/catalogue"
+      ]
+    },
+    {
+      "id": "platform:deploy/catalogue-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=catalogue-db",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/catalogue-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/front-end",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=front-end",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/front-end"
+      ]
+    },
+    {
+      "id": "platform:deploy/orders",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=orders",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/orders"
+      ]
+    },
+    {
+      "id": "platform:deploy/orders-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=orders-db",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/orders-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/payment",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=payment",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/payment"
+      ]
+    },
+    {
+      "id": "platform:deploy/queue-master",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=queue-master",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/queue-master"
+      ]
+    },
+    {
+      "id": "platform:deploy/rabbitmq",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=rabbitmq",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/rabbitmq"
+      ]
+    },
+    {
+      "id": "platform:deploy/session-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=session-db",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/session-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/shipping",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=shipping",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/shipping"
+      ]
+    },
+    {
+      "id": "platform:deploy/user",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=user",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/user"
+      ]
+    },
+    {
+      "id": "platform:deploy/user-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "fzc-sock-shop-b1-control-plane": 1
+        },
+        "pod_selector": "app=user-db",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/user-db"
+      ]
+    },
+    {
+      "id": "process:deploy/carts-db/carts-db",
+      "kind": "process",
+      "attrs": {
+        "container": "carts-db",
+        "container_copy": {
+          "image": "mongo:3.4",
+          "name": "carts-db-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "name": "mongo",
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:3.4",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=carts-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/carts-db"
+      },
+      "evidence": [
+        "pod template of deploy/carts-db"
+      ]
+    },
+    {
+      "id": "process:deploy/carts/carts",
+      "kind": "process",
+      "attrs": {
+        "container": "carts",
+        "container_copy": {
+          "image": "weaveworksdemos/carts:0.4.8",
+          "name": "carts-sidecar",
+          "ports": [
+            {
+              "containerPort": 80,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "500Mi"
+            },
+            "requests": {
+              "cpu": "50m",
+              "memory": "200Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/carts:0.4.8",
+        "init_containers": 0,
+        "limits": {
+          "memory": "500Mi"
+        },
+        "liveness": "",
+        "pod_selector": "app=carts",
+        "ports": [
+          80
+        ],
+        "readiness": "httpGet /health:80 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "200Mi"
+        },
+        "runtime": "busybox",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/carts"
+      },
+      "evidence": [
+        "pod template of deploy/carts"
+      ]
+    },
+    {
+      "id": "process:deploy/catalogue-db/catalogue-db",
+      "kind": "process",
+      "attrs": {
+        "container": "catalogue-db",
+        "container_copy": {
+          "image": "weaveworksdemos/catalogue-db:0.3.0",
+          "name": "catalogue-db-sidecar",
+          "ports": [
+            {
+              "containerPort": 3306,
+              "name": "mysql",
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "128Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "weaveworksdemos/catalogue-db:0.3.0",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=catalogue-db",
+        "ports": [
+          3306
+        ],
+        "readiness": "exec period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "128Mi"
+        },
+        "runtime": "mysqld",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/catalogue-db"
+      },
+      "evidence": [
+        "pod template of deploy/catalogue-db"
+      ]
+    },
+    {
+      "id": "process:deploy/catalogue/catalogue",
+      "kind": "process",
+      "attrs": {
+        "container": "catalogue",
+        "container_copy": {
+          "image": "weaveworksdemos/catalogue:0.3.5",
+          "name": "catalogue-sidecar",
+          "ports": [
+            {
+              "containerPort": 80,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "200Mi"
+            },
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/catalogue:0.3.5",
+        "init_containers": 0,
+        "limits": {
+          "memory": "200Mi"
+        },
+        "liveness": "httpGet /health:80 period=3s failures=3",
+        "pod_selector": "app=catalogue",
+        "ports": [
+          80
+        ],
+        "readiness": "httpGet /health:80 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "32Mi"
+        },
+        "runtime": "app",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/catalogue"
+      },
+      "evidence": [
+        "pod template of deploy/catalogue"
+      ]
+    },
+    {
+      "id": "process:deploy/front-end/front-end",
+      "kind": "process",
+      "attrs": {
+        "container": "front-end",
+        "container_copy": {
+          "image": "weaveworksdemos/front-end:0.3.12",
+          "name": "front-end-sidecar",
+          "ports": [
+            {
+              "containerPort": 8079,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "1000Mi"
+            },
+            "requests": {
+              "cpu": "50m",
+              "memory": "128Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/front-end:0.3.12",
+        "init_containers": 0,
+        "limits": {
+          "memory": "1000Mi"
+        },
+        "liveness": "httpGet /:8079 period=3s failures=3",
+        "pod_selector": "app=front-end",
+        "ports": [
+          8079
+        ],
+        "readiness": "httpGet /:8079 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "128Mi"
+        },
+        "runtime": "node",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/front-end"
+      },
+      "evidence": [
+        "pod template of deploy/front-end"
+      ]
+    },
+    {
+      "id": "process:deploy/orders-db/orders-db",
+      "kind": "process",
+      "attrs": {
+        "container": "orders-db",
+        "container_copy": {
+          "image": "mongo:3.4",
+          "name": "orders-db-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "name": "mongo",
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:3.4",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=orders-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/orders-db"
+      },
+      "evidence": [
+        "pod template of deploy/orders-db"
+      ]
+    },
+    {
+      "id": "process:deploy/orders/orders",
+      "kind": "process",
+      "attrs": {
+        "container": "orders",
+        "container_copy": {
+          "image": "weaveworksdemos/orders:0.4.7",
+          "name": "orders-sidecar",
+          "ports": [
+            {
+              "containerPort": 80,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "500Mi"
+            },
+            "requests": {
+              "cpu": "50m",
+              "memory": "300Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/orders:0.4.7",
+        "init_containers": 0,
+        "limits": {
+          "memory": "500Mi"
+        },
+        "liveness": "",
+        "pod_selector": "app=orders",
+        "ports": [
+          80
+        ],
+        "readiness": "httpGet /health:80 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "300Mi"
+        },
+        "runtime": "busybox",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/orders"
+      },
+      "evidence": [
+        "pod template of deploy/orders"
+      ]
+    },
+    {
+      "id": "process:deploy/payment/payment",
+      "kind": "process",
+      "attrs": {
+        "container": "payment",
+        "container_copy": {
+          "image": "weaveworksdemos/payment:0.4.3",
+          "name": "payment-sidecar",
+          "ports": [
+            {
+              "containerPort": 80,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "200Mi"
+            },
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/payment:0.4.3",
+        "init_containers": 0,
+        "limits": {
+          "memory": "200Mi"
+        },
+        "liveness": "httpGet /health:80 period=3s failures=3",
+        "pod_selector": "app=payment",
+        "ports": [
+          80
+        ],
+        "readiness": "httpGet /health:80 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "32Mi"
+        },
+        "runtime": "app",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/payment"
+      },
+      "evidence": [
+        "pod template of deploy/payment"
+      ]
+    },
+    {
+      "id": "process:deploy/queue-master/queue-master",
+      "kind": "process",
+      "attrs": {
+        "container": "queue-master",
+        "container_copy": {
+          "image": "weaveworksdemos/queue-master:0.3.1",
+          "name": "queue-master-sidecar",
+          "ports": [
+            {
+              "containerPort": 80,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "500Mi"
+            },
+            "requests": {
+              "cpu": "50m",
+              "memory": "200Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/queue-master:0.3.1",
+        "init_containers": 0,
+        "limits": {
+          "memory": "500Mi"
+        },
+        "liveness": "",
+        "pod_selector": "app=queue-master",
+        "ports": [
+          80
+        ],
+        "readiness": "httpGet /health:80 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "200Mi"
+        },
+        "runtime": "busybox",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/queue-master"
+      },
+      "evidence": [
+        "pod template of deploy/queue-master"
+      ]
+    },
+    {
+      "id": "process:deploy/rabbitmq/rabbitmq",
+      "kind": "process",
+      "attrs": {
+        "container": "rabbitmq",
+        "container_copy": {
+          "image": "rabbitmq:3.6.8-management",
+          "name": "rabbitmq-sidecar",
+          "ports": [
+            {
+              "containerPort": 5672,
+              "name": "amqp",
+              "protocol": "TCP"
+            },
+            {
+              "containerPort": 15672,
+              "name": "management",
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "128Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "rabbitmq:3.6.8-management",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=rabbitmq",
+        "ports": [
+          5672,
+          15672
+        ],
+        "readiness": "",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "128Mi"
+        },
+        "runtime": "dash",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/rabbitmq"
+      },
+      "evidence": [
+        "pod template of deploy/rabbitmq"
+      ]
+    },
+    {
+      "id": "process:deploy/session-db/session-db",
+      "kind": "process",
+      "attrs": {
+        "container": "session-db",
+        "container_copy": {
+          "image": "redis:5.0-alpine",
+          "name": "session-db-sidecar",
+          "ports": [
+            {
+              "containerPort": 6379,
+              "name": "redis",
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "10m",
+              "memory": "16Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "redis:5.0-alpine",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=session-db",
+        "ports": [
+          6379
+        ],
+        "readiness": "",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "10m",
+          "memory": "16Mi"
+        },
+        "runtime": "redis-server",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/session-db"
+      },
+      "evidence": [
+        "pod template of deploy/session-db"
+      ]
+    },
+    {
+      "id": "process:deploy/shipping/shipping",
+      "kind": "process",
+      "attrs": {
+        "container": "shipping",
+        "container_copy": {
+          "image": "weaveworksdemos/shipping:0.4.8",
+          "name": "shipping-sidecar",
+          "ports": [
+            {
+              "containerPort": 80,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "500Mi"
+            },
+            "requests": {
+              "cpu": "50m",
+              "memory": "200Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/shipping:0.4.8",
+        "init_containers": 0,
+        "limits": {
+          "memory": "500Mi"
+        },
+        "liveness": "",
+        "pod_selector": "app=shipping",
+        "ports": [
+          80
+        ],
+        "readiness": "httpGet /health:80 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "200Mi"
+        },
+        "runtime": "busybox",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/shipping"
+      },
+      "evidence": [
+        "pod template of deploy/shipping"
+      ]
+    },
+    {
+      "id": "process:deploy/user-db/user-db",
+      "kind": "process",
+      "attrs": {
+        "container": "user-db",
+        "container_copy": {
+          "image": "weaveworksdemos/user-db:0.3.0",
+          "name": "user-db-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "name": "mongo",
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "weaveworksdemos/user-db:0.3.0",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "app=user-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/user-db"
+      },
+      "evidence": [
+        "pod template of deploy/user-db"
+      ]
+    },
+    {
+      "id": "process:deploy/user/user",
+      "kind": "process",
+      "attrs": {
+        "container": "user",
+        "container_copy": {
+          "image": "weaveworksdemos/user:0.4.7",
+          "name": "user-sidecar",
+          "ports": [
+            {
+              "containerPort": 80,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "limits": {
+              "memory": "200Mi"
+            },
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "weaveworksdemos/user:0.4.7",
+        "init_containers": 0,
+        "limits": {
+          "memory": "200Mi"
+        },
+        "liveness": "httpGet /health:80 period=3s failures=3",
+        "pod_selector": "app=user",
+        "ports": [
+          80
+        ],
+        "readiness": "httpGet /health:80 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "32Mi"
+        },
+        "runtime": "user",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/user"
+      },
+      "evidence": [
+        "pod template of deploy/user"
+      ]
+    }
+  ]
+}

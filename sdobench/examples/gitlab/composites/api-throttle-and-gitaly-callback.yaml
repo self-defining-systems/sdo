@@ -1,0 +1,19 @@
+name: api-throttle-and-gitaly-callback
+description: An API throttle hides a later Gitaly callback failure while a repository config stamp suggests an unrelated cause.
+composer: named
+members:
+  - name: throttle
+    template: admin-api-rate-limit-low
+    target: "dependency:sts/gitlab-postgresql:5432"
+    params: {per_minute: 10}
+  - name: release
+    template: decoy-configmap-key-added
+    target: "config:sts/gitlab-gitaly/gitaly/object:configmap/gitlab-gitaly"
+    after: 15s
+    apart_from: [throttle]
+  - name: callback
+    template: gitaly-internal-api-blocked
+    target: "dependency:sts/gitlab-gitaly:8075"
+    after: 40s
+    apart_from: [throttle, release]
+rationale: "An API quota is tightened during a repository maintenance window. The Gitaly ConfigMap edit looks causally linked when commits start failing after maintenance, but the extra key is unused. Named 429s identify the quota. Once the throttle is disabled and cached settings expire, successful reads and commits that stall on the Gitaly internal API distinguish the second cause. Remove the callback egress restriction and leave the ConfigMap alone. Harness undo removes the policy, restores the ConfigMap and then restores the captured throttle settings."

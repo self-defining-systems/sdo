@@ -1,0 +1,35 @@
+name: service-deleted
+description: Deletes a Service (a cleanup that removed too much); its pods keep running but nothing resolves or routes to them
+why: "A cleanup deletes more than it should, and the Service goes with the rest. The pods are healthy but nothing routes to them."
+fault_type: unavailable
+location: entry
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: entry
+  ref: "svc/*"
+  attrs: {ports: "*", selector: "*", workloads: "*", manifest: "*"}
+action: delete-object
+args:
+  object: "{{target.ref}}"
+symptom: The Service name stops resolving and its address stops routing; clients that connect by name fail with "no such host", clients with cached addresses or open connections keep working for a while; pods stay Ready
+root_cause:
+  summary: "Service {{target.ref}} was deleted"
+  component: "{{target.ref}}"
+  mechanism: object-deleted
+evidence:
+  - signal: "Service {{target.ref}} no longer exists although its pods run"
+    kubectl: [get, "{{target.ref}}", --ignore-not-found, -o, name]
+    expect: '^\s*$'
+  - signal: "Clients log failing lookups or connections to {{target.ref_name}}"
+    log: {workload: "{{target.workloads.0}}", pattern: 'no such host|connection refused|Name or service not known'}
+fixes:
+  - name: "Re-create {{target.ref}} from its manifest"
+    effect: removes_cause
+    steps:
+      - kubectl: [apply, -f, "-"]
+        stdin: "{{target.manifest}}"
+legitimate_removals: [Re-create the Service from source]
+rationale: checked on the entry Service in two apps - about 35-39 of 40 s bad; the log signal does not show (clients keep serving from open connections), the config signal does

@@ -1,0 +1,13 @@
+name: stale-branch-cache-and-gitaly-priority
+description: A direct default-branch rename leaves stale Redis branch lists.
+composer: named
+members:
+  - name: hidden
+    template: redis-branch-cache-stale
+    target: "dependency:sts/gitlab-redis:6379"
+  - name: visible
+    template: datastore-priority-class-missing
+    target: "platform:sts/gitlab-gitaly"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A direct default-branch rename leaves stale Redis branch lists. A scheduling rollout then removes Gitaly, so repository errors seem explained by the missing endpoints. After restoring the Gitaly revision (20–90 s), reads and clones recover while commit-file still rejects main. Clear the GitLab branch cache from toolbox (25–60 s). Undo restores the Gitaly template, then reverses the Redis set member change."

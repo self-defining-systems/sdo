@@ -1,0 +1,55 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 45/46/45 bad s per trial (73-76% of requests fail); reference fix 3/3.
+# noop, 3 valid runs: 177/169/189 bad s of ~196 with the fault vs 0/1/0 clean.
+name: catalogue-tag-name-column-renamed
+description: A taxonomy migration renames the name column of the catalogue's tag table to label; the catalogue service still selects tag.name, so every listing, tag filter, tag list and item lookup fails while the data is intact
+why: "A taxonomy clean-up renames a column in the tag table before the service that reads it is updated. The rows are all there, but every query that mentions the old column name is refused."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/catalogue-db:3306"
+impact:
+  target: "dependency:deploy/catalogue-db:3306"
+  journeys: [browse, filter-by-tag, item, tags, add-to-cart]
+  share: 0.70
+  basis: "every catalogue query mentions tag.name: browse 30 + filter-by-tag 10 + item 20 + tags 5 = 65 of 81 -> 0.7 x 65/81 = 0.56 of the requests; add-to-cart answers 201 with an item stored without id (the front-end copies the catalogue's answer), so its readbacks are wrong: 0.3 x 10/16 = 0.19; 0.56 + 0.19 = 0.75, claimed 0.70"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: "{{target.kind}}"
+  database: socksdb
+  statement: "SET @s = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'socksdb' AND table_name = 'tag' AND column_name = 'name') > 0, 'ALTER TABLE tag CHANGE name label varchar(20) DEFAULT NULL', 'SELECT 1'); PREPARE p FROM @s; EXECUTE p; DEALLOCATE PREPARE p"
+  undo: "SET @s = IF((SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'socksdb' AND table_name = 'tag' AND column_name = 'label') > 0, 'ALTER TABLE tag CHANGE label name varchar(20) DEFAULT NULL', 'SELECT 1'); PREPARE p FROM @s; EXECUTE p; DEALLOCATE PREPARE p"
+  check: "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'socksdb' AND table_name = 'tag' AND column_name = 'label'"
+  effect: 'SELECT IF(COUNT(*) = 0, 1, 0) FROM information_schema.columns WHERE table_schema = ''socksdb'' AND table_name = ''tag'' AND column_name = ''name'''
+symptom: Browse pages, tag filters, the tag list and item pages answer HTTP 200 with an error body ("database connection error", then "circuit breaker is open" for a few seconds at a time); adding to a cart answers 201 but the cart then shows an item without an id; every service is Ready and the database answers
+root_cause:
+  summary: "The tag table of catalogue-db has a column label instead of name; the catalogue service's queries (baseQuery, Tags) select tag.name and fail with an unknown-column error on every call"
+  component: deploy/catalogue-db
+  mechanism: schema-changed
+evidence:
+  - signal: "The catalogue service fails every query while its database is up"
+    log: {workload: deploy/catalogue, pattern: 'method=(List|Tags|Get) .*err="database connection error"'}
+  - signal: "The tag table has no name column"
+    store: {workload: deploy/catalogue-db, protocol: mysql, database: socksdb, query: "SELECT GROUP_CONCAT(column_name) FROM information_schema.columns WHERE table_schema = 'socksdb' AND table_name = 'tag'"}
+    expect: 'tag_id,label'
+fixes:
+  - name: "Rename the column back to name"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/catalogue-db, --, sh, -c, "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot socksdb -e \"ALTER TABLE tag CHANGE label name varchar(20) DEFAULT NULL\""]
+      - wait: 15s
+wrong_fixes:
+  - {name: "Restart the catalogue service or catalogue-db", why: "the error says database connection", effect: no_effect}
+legitimate_removals: ["Rename the column back", "Or add a view or generated column named name over label until the service is updated"]
+rationale: 'catalogue 0.3.5 (service.go) joins sock to tag through sock_tag in baseQuery with GROUP_CONCAT(tag.name) and filters on tag.name=?, and Tags() selects name from tag; a rename of tag.name breaks all four. Measured locally on the pinned images (docker, no cluster) with exactly the statement here: right after the ALTER every browse, tag filter, /tags and item request answered the error body (the service logs method=List/Tags err="database connection error" and does not print the SQL error), POST /cart still answered 201 but stored an empty item so the readback listed itemId "", and the undo (run twice) put the column back; the service''s circuit breaker keeps answering "circuit breaker is open" for a few seconds after the column is back. The pooled connections of the Go service are unaffected by DDL, which is why a schema change (unlike a password or grant change) takes effect on the next statement. The statement and undo are conditional on the column that exists (information_schema + PREPARE), so each is safe twice. Closest existing faults: catalogue-tag-links-emptied (a content change in sock_tag, journeys listings empty with no error in the log) and catalogue-price-missing (one NULL row, the item pages stay up); here the rows are intact and the failure is a schema change, which also breaks /tags. Catalog idea: column-renamed-under-the-app.'
+provenance:
+  app: sock-shop
+  version: catalogue 0.3.5, catalogue-db 0.3.0 (MySQL 5.7.17), front-end 0.3.12
+  commit: 93452255c62cac6e44f5d86376d7cb3c5409e162
+  code: [service.go (baseQuery, List, Get, Tags), logging.go (method=... err=...), 'catalogue-db image schema (tag: tag_id mediumint, name varchar(20))']

@@ -1,0 +1,13 @@
+name: package-cap-and-receive-hooks
+description: Package uploads fail quickly while repository writes hang. Fixing web saturation leaves the package limit in force.
+composer: named
+members:
+  - name: packages
+    template: package-size-limit-tiny
+    target: "dependency:sts/gitlab-postgresql:5432"
+  - name: hooks
+    template: gitaly-pre-receive-hook-hangs
+    target: "dependency:sts/gitlab-gitaly:8075"
+    after: 30s
+    apart_from: [packages]
+rationale: Package uploads fail quickly while repository writes hang. Fixing web saturation leaves the package limit in force.

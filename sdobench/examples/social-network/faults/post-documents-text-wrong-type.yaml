@@ -1,0 +1,55 @@
+name: post-documents-text-wrong-type
+description: "The text of the posts of the first N authors is stored as an object ({v: <text>}) instead of a string in post-storage-mongodb (a bad import); the cache restarts and every read that touches such a post fails to decode it"
+why: "A bad import writes a field in a different shape than the code expects. After the cache restarts, reads that reach those records cannot decode them."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/post-storage-mongodb:27017"
+params:
+  - {name: "users", unit: "users", help: "how many authors (ids 1..N) have their posts malformed", default: 30, min: 1, max: 60, integer: true, strength: "higher"}
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: post
+      statement: "db.post.updateMany({\"creator.user_id\": {$lte: {{param.users}} }, text: {$type: \"string\"} }, [{$set: {text: {v: \"$text\"} } }])"
+      undo: "db.post.updateMany({\"text.v\": {$type: \"string\"} }, [{$set: {text: \"$text.v\"} }])"
+      check: "print(db.post.countDocuments({\"text.v\": {$exists: true} }))"
+  - action: process-signal
+    args: {workload: "deploy/post-storage-memcached", signal: "kill"}
+impact:
+  target: "dependency:deploy/post-storage-mongodb:27017"
+  journeys: [read-home-timeline, read-user-timeline, compose-post]
+  share: 0.6
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Reads of the affected authors' timelines (and of their followers' home timelines) answer 500, readbacks included: (1-0.3) x (20 + 16 + 8)/49 = 0.629; measured (pack README, check-instance): 60% of requests failed. Claimed 0.6."
+symptom: "Reading the user timeline of an affected author, or the home timeline of anyone who follows one, fails with HTTP 500 (\"type must be string, but is object\"); other timelines work; composing works"
+root_cause:
+  summary: "Post documents of authors 1..N in post-storage-mongodb have text as an object, which the service cannot read as a string"
+  component: "deploy/post-storage-mongodb"
+  mechanism: data-corrupt
+evidence:
+  - signal: "Timeline reads fail while decoding a post"
+    log: {workload: "deploy/nginx-thrift", pattern: "type must be string, but is object"}
+  - signal: "A post document in post-storage-mongodb does not have the shape of the others"
+    store: {workload: "deploy/post-storage-mongodb", protocol: "mongo", database: "post", query: "printjson(db.post.findOne({\"text.v\": {$exists: true} }, {text: 1}))"}
+    expect: "\"v\""
+fixes:
+  - name: "Restore the shape of the malformed post documents (nothing was lost) and empty the cache that holds the malformed copies"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/post-storage-mongodb", "--", "mongo", "--quiet", "--eval", "db.post.updateMany({\"text.v\": {$type: \"string\"} }, [{$set: {text: \"$text.v\"} }])", "post"]
+      - kubectl: ["exec", "deploy/post-storage-memcached", "--", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/11211; printf \"flush_all\\r\\nquit\\r\\n\" >&3; cat <&3"]
+legitimate_removals: ["Reverse the document change in post-storage-mongodb, then flush post-storage-memcached"]
+rationale: "Measured: updateMany with a pipeline update wrapped text into {v: <text>}; with the cache emptied, every read of a timeline listing such a post failed with 500 and the message \"[json.exception.type_error.302] type must be string, but is object\" (the home timelines of followers fail too, which widens the blast radius to many users, not only the authors in scope). The change is lossless (the value stays inside the document), so the repair is exact. A restart of post-storage-service or the whole app does not help (the documents are wrong, and the cache repopulates from them). Closest generic fault: dependency-unreachable on post-storage-mongodb fails reads and writes alike and ends with the outage."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/PostStorageService/PostStorageHandler.h (ReadPosts)", "src/UserTimelineService/UserTimelineHandler.h (ReadUserTimeline)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

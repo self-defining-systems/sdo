@@ -1,0 +1,14 @@
+name: queue-payload-limit-and-redis-priority
+description: A job payload units error hits enqueue before a Redis rollout drops the queue endpoint.
+composer: named
+members:
+  - name: hidden
+    template: sidekiq-job-size-limit-enforced
+    target: "dependency:sts/gitlab-postgresql:5432"
+    params: {limit_bytes: 1}
+  - name: visible
+    template: datastore-priority-class-missing
+    target: "platform:sts/gitlab-redis"
+    after: 30s
+    apart_from: [hidden]
+rationale: "A job payload units error hits enqueue before a Redis rollout drops the queue endpoint. Redis FailedCreate and queue connection errors dominate early triage. Restore the Redis StatefulSet revision (20–90 s), then disable the job byte limit in application_settings (60–180 s with cache settle) when enqueue errors persist after database commits. Undo restores Redis priority metadata, then captured limit and mode. Verify committed writes before retrying."

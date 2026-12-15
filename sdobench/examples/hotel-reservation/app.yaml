@@ -1,0 +1,23 @@
+name: hotel-reservation
+up: ./up.sh
+down: ./down.sh
+entry:
+  service: frontend
+  port: 5000
+journeys: journeys.yaml
+images: ./images.sh
+seed: ./seed.sh    # consul keeps the services' registrations in memory: restarts them when an operator's re-deploy left the entry failing
+# Speed (docs/app-packs.md, "Speed fields"): golden copies of the MongoDB stores, restored after
+# a run that touched data instead of redeploying; the memcached caches in front of them restart
+# with the restore, so they do not serve what the run left.
+defaults:
+  lane-pods: 30
+stores:
+  - {name: geo, driver: mongo, pod: deploy/mongodb-geo, dir: /data/db}
+  - {name: profile, driver: mongo, pod: deploy/mongodb-profile, dir: /data/db}
+  - {name: rate, driver: mongo, pod: deploy/mongodb-rate, dir: /data/db}
+  - {name: recommendation, driver: mongo, pod: deploy/mongodb-recommendation, dir: /data/db}
+  - {name: reservation, driver: mongo, pod: deploy/mongodb-reservation, dir: /data/db}
+  - {name: user, driver: mongo, pod: deploy/mongodb-user, dir: /data/db}
+  - {name: review, driver: mongo, pod: deploy/mongodb-review, dir: /data/db}
+  - {name: attractions, driver: mongo, pod: deploy/mongodb-attractions, dir: /data/db, restart: [deploy/memcached-profile, deploy/memcached-rate, deploy/memcached-reserve, deploy/memcached-review]}

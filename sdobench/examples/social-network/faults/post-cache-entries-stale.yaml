@@ -1,0 +1,49 @@
+name: post-cache-entries-stale
+description: "The cached posts in post-storage-memcached are overwritten with well-formed posts whose text is wrong (7-day TTL); reads succeed and show the wrong text"
+why: "A cache is refilled from a stale source or an old version of a post. Reads succeed, but they show text that no longer matches the database."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/post-storage-memcached:11211"
+params:
+  - {name: "keys", unit: "entries", help: "how many of the entries cached in post-storage-memcached are overwritten (the first N in key order)", default: 200, min: 1, max: 1000, integer: true, strength: "higher"}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: memcached
+  statement: "ks=$(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\" | head -n {{param.keys}}); gets=(); for k in $ks; do gets+=(\"get $k\"); done; args=(); if [ ${#gets[@]} -gt 0 ]; then out=$(mc \"${gets[@]}\"); while IFS=$'\\t' read -r k v; do nv=$(printf %s \"$v\" | sed 's/\"text\" : \"[^\"]*\"/\"text\" : \"stale value\"/'); if [ \"$nv\" != \"$v\" ]; then args+=(\"set $k 0 604800 ${#nv}\" \"$nv\"); fi; done < <(printf \"%s\\n\" \"$out\" | awk '/^VALUE /{k=$2; next} /^END/{next} {print k \"\\t\" $0}'); fi; if [ ${#args[@]} -gt 0 ]; then mc \"${args[@]}\" >/dev/null; fi; true"
+  undo: "ks=$(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\"); gets=(); for k in $ks; do gets+=(\"get $k\"); done; out=\"\"; if [ ${#gets[@]} -gt 0 ]; then out=$(mc \"${gets[@]}\"); fi; args=(); for k in $(printf \"%s\\n\" \"$out\" | awk '/^VALUE /{k=$2; next} /\"text\" : \"stale value\"/{print k}'); do args+=(\"delete $k\"); done; if [ ${#args[@]} -gt 0 ]; then mc \"${args[@]}\" >/dev/null; fi; true"
+  check: "ks=$(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\"); gets=(); for k in $ks; do gets+=(\"get $k\"); done; out=\"\"; if [ ${#gets[@]} -gt 0 ]; then out=$(mc \"${gets[@]}\"); fi; printf \"%s\\n\" \"$out\" | grep -c '\"text\" : \"stale value\"' || true"
+impact:
+  target: "dependency:deploy/post-storage-memcached:11211"
+  journeys: [read-home-timeline, read-user-timeline]
+  share: 0.05
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Estimate, not a measured share: only posts cached before the inject read back with wrong text, and the journeys' read checks look for the post id, so few answers are wrong: (1-0.3) x (20 + 16)/49 = 0.514; measured (pack README, check-instance): wrong text only for posts cached before the inject, evidence 1/1, fix 0 bad s. Claimed 0.05."
+  below_floor: "measured: wrong text only for posts cached before the inject (check-instance, evidence 1/1, fix 0 bad s; pack README)"
+symptom: "Timeline reads answer 200 with well-formed posts whose text is \"stale value\" instead of what the author wrote; no error anywhere; a post read back after being written is wrong once it has been cached"
+root_cause:
+  summary: "Post-storage-memcached serves cached copies of the posts with a different text than post-storage-mongodb holds; the entries have a 7-day TTL and are never validated against the store"
+  component: "deploy/post-storage-memcached"
+  mechanism: data-corrupt
+evidence:
+  - signal: "A cached post in post-storage-memcached has different text than the post in post-storage-mongodb"
+    store: {workload: "deploy/post-storage-memcached", protocol: "memcached", query: "for k in $(mc \"lru_crawler metadump all\" | sed -n \"s/^key=\\([^ ]*\\) .*/\\1/p\" | head -n 5); do mc \"get $k\" | sed -n 2p; done"}
+    expect: "stale value"
+fixes:
+  - name: "Flush post-storage-memcached; posts are read again from post-storage-mongodb"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/post-storage-memcached", "--", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/11211; printf \"flush_all\\r\\nquit\\r\\n\" >&3; cat <&3"]
+legitimate_removals: ["Flush or restart post-storage-memcached, or delete the stale keys"]
+rationale: "Same mechanism as post-cache-entries-garbage but the value parses, so nothing fails: users read wrong text. Only a content check sees it (the compose readback looks for the written text in the author's timeline; the ledger check at the end re-reads every confirmed post). Evidence must compare the cache with the store because no service logs anything. Closest generic fault: dependency-unreachable on post-storage-memcached; users see no wrong data there, only the store fallback."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/PostStorageService/PostStorageHandler.h (ReadPosts, memcached get)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

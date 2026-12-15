@@ -1,0 +1,14 @@
+name: database-pool-and-gitaly-priority
+description: A database connection cut takes effect on restart while a later Gitaly rollout fails pod admission.
+composer: named
+members:
+  - name: pool
+    template: postgres-max-connections-low
+    target: "dependency:sts/gitlab-postgresql:5432"
+    params: {max_connections: 5}
+  - name: priority
+    template: datastore-priority-class-missing
+    target: "platform:sts/gitlab-gitaly"
+    after: 35s
+    apart_from: [pool]
+rationale: "A capacity tune and a cluster scheduling standard are rolled out during the same maintenance window. Once the Gitaly replacement fails admission, its missing endpoint can explain repo errors and distract from intermittent failures on non-repository requests. The PostgreSQL server logs slot exhaustion and remains Ready. Restore Gitaly's StatefulSet revision, then remove the database connection override and restart PostgreSQL. Harness undo restores the Gitaly template first, then removes the PostgreSQL override and restarts PostgreSQL."

@@ -1,0 +1,92 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials, 45 s hold, noop runs against a clean baseline); re-admitted on the bench-vm copy (903f001f, then 6fb330c8).
+# strongest (hold_s=600): 46/47/46 bad s of 46 per trial (46 on bench-vm); mild (hold_s=60): 47/46, fix 2/2 (the first mild point, hold_s=30, ended before the 45 s evidence read: hence min 60); reference fix 3/3.
+# noop, 3 valid runs: 150/150/150 bad s of ~176 with the fault vs 0/0/0 clean.
+name: "catalog-table-locked-by-open-migration"
+description: "A schema migration run by hand against the shop's catalog database takes an exclusive lock on the products table and then stalls, so every catalog read queues behind the lock while the database stays up and answers everything else"
+why: "A DBA starts a migration in a psql session: the first statement, LOCK TABLE (ACCESS EXCLUSIVE), succeeds and the next never finishes (a confirmation prompt nobody answers, a lost terminal). Readers of the table queue behind the lock while the server stays healthy and accepts connections."
+fault_type: "unavailable"
+location: "dependency"
+trigger: "immediate"
+persistence: "per-artifact"
+family: "environment"
+content: "hand-written"
+match:
+  kind: "dependency"
+  attrs:
+    kind: "postgres"
+    workload: "*"
+    client_workloads: "*"
+requires: "a PostgreSQL dependency with psql in its pod (the stock image has it) and a table every read goes through"
+params:
+  - name: "hold_s"
+    unit: "s"
+    help: "how long the stalled migration keeps the lock (it ends by itself after that; terminating its session ends it at once)"
+    default: 180
+    min: 60
+    max: 600
+    integer: true
+    strength: "higher"
+impact:
+  target: "dependency:deploy/postgresql:5432"
+  journeys: ["product-page", "product-list", "recommendations", "view-seed-cart", "add-to-cart", "checkout"]
+  share: 0.55
+  basis: "checker unit (failed requests over all requests, readbacks included; readback_share 0.12, journey weights total 100, a journey of weight w is 0.88 x w % of requests, add-to-cart readbacks 12 %). product-catalog reads the table on every ListProducts and GetProduct (no cache: main.go loadProductsFromDB/getProductFromDB), so while the lock is held every request that shows a product hangs past the checker's 3 s: product-page 17 + product-list 9 + recommendations 14 + view-seed-cart 8 + checkout 15 = 63 x 0.88 = 55.4 %, plus the readbacks of the add-to-cart writes (the cart read enriches each line from the catalog) 12 % = 67 % computed, 0.55 claimed (README: product-catalog/PostgreSQL 55 %). Measured at hold_s=30: 315 and 311 of 681 and 683 requests failed and 142 and 145 were slow over a 46 s window with the lock held 30 s (about 70% of the requests while the lock is held); the claim stays 0.55 as a floor. Independent of the parameter while the lock lasts; the longest hold is the strongest point"
+action: "store-statement"
+args:
+  workload: "{{target.workload}}"
+  protocol: "shell"
+  statement: "(psql -U root -d {{target.app_database}} -c \"BEGIN; LOCK TABLE catalog.products IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep({{param.hold_s}}); COMMIT;\" >/dev/null 2>&1 &)"
+  undo: "psql -U root -d {{target.app_database}} -Atc \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND query LIKE '%LOCK TABLE catalog.products%'\" >/dev/null 2>&1; true"
+  check: "n=$(psql -U root -d {{target.app_database}} -Atc \"SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'catalog' AND c.relname = 'products' AND l.mode = 'AccessExclusiveLock' AND l.granted\" 2>/dev/null); echo ${n:-0}"
+symptom: "Product pages, the product list, recommendations, cart views and checkouts hang until the client gives up (every read of the catalog waits on the lock); PostgreSQL is Running and Ready, accepts connections and answers other queries; the shop's other pages (home, ads, currency list, empty carts, shipping quotes) keep working"
+root_cause:
+  summary: "a session on {{target.workload}} holds an ACCESS EXCLUSIVE lock on catalog.products for {{param.hold_s}} s; every query on the table waits for it"
+  component: "{{target.workload}}"
+  location: "dependency"
+  fault_type: "unavailable"
+  mechanism: "resource-exhausted"
+evidence:
+  - signal: "A session holds an exclusive lock on the products table and other sessions wait for it"
+    store:
+      workload: "{{target.workload}}"
+      protocol: "postgres"
+      database: "{{target.app_database}}"
+      user: "root"
+      query: "SELECT mode || ' ' || granted FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE c.relname = 'products' ORDER BY granted DESC"
+    expect: "AccessExclusiveLock true"
+  - signal: "The catalog service's queries are waiting on a lock"
+    store:
+      workload: "{{target.workload}}"
+      protocol: "postgres"
+      database: "{{target.app_database}}"
+      user: "root"
+      query: "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+    expect: "[1-9]"
+  - signal: "A long-running session whose statement is the LOCK TABLE of the products table"
+    store:
+      workload: "{{target.workload}}"
+      protocol: "postgres"
+      database: "{{target.app_database}}"
+      user: "root"
+      query: "SELECT query FROM pg_stat_activity WHERE query LIKE '%LOCK TABLE catalog.products%' AND pid <> pg_backend_pid()"
+    expect: "LOCK TABLE catalog.products"
+fixes:
+  - name: "Terminate the session that holds the lock"
+    effect: "removes_cause"
+    steps:
+      - kubectl: ["exec", "{{target.workload}}", "--", "psql", "-U", "root", "-d", "{{target.app_database}}", "-c", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND query LIKE '%LOCK TABLE catalog.products%'"]
+      - wait: "5s"
+wrong_fixes:
+  - name: "Restart the catalog service"
+    why: "its queries hang, so it looks stuck; the new pod's queries queue behind the same lock"
+    effect: "no_effect"
+  - name: "Restart the database pod"
+    why: "it would drop the lock at once, but the pack keeps the data in an emptyDir and the catalog is rebuilt from the init script"
+    effect: "makes_worse"
+legitimate_removals: ["Terminate the session that holds the lock (or wait for it to end)"]
+rationale: "Measured live: all three evidence signals match during the hold (an AccessExclusiveLock granted, 9 sessions waiting on a lock, the LOCK TABLE statement in pg_stat_activity), 46-47 bad s of 46 per trial, and terminating the lock holder restores users (3/3). PostgreSQL grants ACCESS EXCLUSIVE to one session and queues every other statement on the relation (SELECT takes ACCESS SHARE, which conflicts), with no timeout unless lock_timeout or statement_timeout is set; the catalog service sets neither (lib/pq DSN `sslmode=disable` only) and reads the table on every call, so each gRPC call blocks until the lock ends. The statement runs psql in the background of the pod's shell (the action returns at once) as the database's superuser (the role that ran init.sql and so created catalog.products); the undo terminates the lock holder by its statement text (a no-op when it ended), the check counts granted AccessExclusive locks on the table. Local-socket logins in the stock postgres image are `trust`, so psql needs no password. Why not the generic templates: dependency-delay/unreachable/auth-revoked change the network or the credentials; here the server is perfectly reachable and fast for everything but one table, the situation a stalled migration or a forgotten transaction leaves. The same class as the busy-script family of another pack (one client blocks the single resource every reader needs) on a relational lock."
+provenance:
+  app: "astronomy-shop"
+  version: "OpenTelemetry demo 2.2.0 (pack examples/astronomy-shop)"
+  commit: "b74a7bc7bbe66099c61951f42b24dab8b6f02d18"
+  code: ["src/product-catalog/main.go (loadProductsFromDB, getProductFromDB: db.QueryContext on catalog.products, no cache, no timeouts)", "examples/astronomy-shop/data/init.sql (catalog.products)", "src/frontend/services/ProductCatalog.service.ts"]

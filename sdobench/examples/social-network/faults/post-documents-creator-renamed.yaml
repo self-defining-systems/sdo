@@ -1,0 +1,56 @@
+name: post-documents-creator-renamed
+description: "The creator field of the posts of the first N authors is renamed to creator_legacy in post-storage-mongodb; the cache restarts and every read that touches such a post fails because a required member is missing"
+why: "A field rename is applied to part of the data, and the cache restarts afterwards. The service then reads posts that lack a member it requires and fails on them."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/post-storage-mongodb:27017"
+params:
+  - {name: "users", unit: "users", help: "how many authors (ids 1..N) have their posts malformed", default: 30, min: 1, max: 60, integer: true, strength: "higher"}
+steps:
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: mongo
+      database: post
+      statement: "db.post.updateMany({\"creator.user_id\": {$lte: {{param.users}} }, creator: {$exists: true} }, {$rename: {creator: \"creator_legacy\"} })"
+      undo: "db.post.updateMany({creator_legacy: {$exists: true} }, {$rename: {creator_legacy: \"creator\"} })"
+      check: "print(db.post.countDocuments({creator_legacy: {$exists: true} }))"
+      effect: 'print(db.post.countDocuments({creator_legacy: {$exists: true}, creator: {$exists: false} }))'
+  - action: process-signal
+    args: {workload: "deploy/post-storage-memcached", signal: "kill"}
+impact:
+  target: "dependency:deploy/post-storage-mongodb:27017"
+  journeys: [read-home-timeline, read-user-timeline, compose-post]
+  share: 0.6
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Reads of the affected authors' timelines (and of their followers' home timelines) answer 500, readbacks included: (1-0.3) x (20 + 16 + 8)/49 = 0.629; measured (pack README, check-instance): 60% of requests failed. Claimed 0.6."
+symptom: "Reading the user timeline of an affected author, or the home timeline of anyone who follows one, fails with HTTP 500 (\"type must be number, but is null\"); other timelines work; composing works"
+root_cause:
+  summary: "Post documents of authors 1..N in post-storage-mongodb lack the creator object (stored as creator_legacy), a required member of every post"
+  component: "deploy/post-storage-mongodb"
+  mechanism: data-corrupt
+evidence:
+  - signal: "Timeline reads fail while decoding a post"
+    log: {workload: "deploy/nginx-thrift", pattern: "type must be number, but is null"}
+  - signal: "A post document in post-storage-mongodb does not have the shape of the others"
+    store: {workload: "deploy/post-storage-mongodb", protocol: "mongo", database: "post", query: "print(db.post.countDocuments({creator_legacy: {$exists: true} }))"}
+    expect: "^[1-9]"
+fixes:
+  - name: "Restore the shape of the malformed post documents (nothing was lost) and empty the cache that holds the malformed copies"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/post-storage-mongodb", "--", "mongo", "--quiet", "--eval", "db.post.updateMany({creator_legacy: {$exists: true} }, {$rename: {creator_legacy: \"creator\"} })", "post"]
+      - kubectl: ["exec", "deploy/post-storage-memcached", "--", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/11211; printf \"flush_all\\r\\nquit\\r\\n\" >&3; cat <&3"]
+legitimate_removals: ["Reverse the document change in post-storage-mongodb, then flush post-storage-memcached"]
+rationale: "Measured: with creator renamed and the cache emptied, timeline reads of affected users failed with 500 (\"type must be number, but is null\") while the unaffected authors read fine. Same blast radius as the text fault (followers read the posts too) but a different field and error, so a diagnosis has to look at the document shape rather than a type. The rename is lossless and reversible. Closest generic fault: dependency-unreachable on post-storage-mongodb."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/PostStorageService/PostStorageHandler.h (ReadPosts)", "src/UserTimelineService/UserTimelineHandler.h (ReadUserTimeline)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

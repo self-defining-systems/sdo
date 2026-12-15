@@ -1,0 +1,56 @@
+name: namespace-limitrange-tight
+description: A LimitRange with a small per-container memory maximum and default is created and a workload is restarted, so its replacement pods are rejected or run with a tiny limit
+why: "A platform team applies a default size policy to the namespace without checking what the workloads need. Nothing changes until a pod is replaced, and then the new pod is rejected or runs with a tiny limit."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: latent
+content: none
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*"]
+params:
+  - {name: max_mi, unit: MiB, help: per-container memory maximum the LimitRange allows, default: 16, min: 4, max: 64, integer: true, strength: lower}
+steps:
+  - action: apply-object
+    args:
+      kind: limitrange
+      nudge: "{{target.ref}}"
+      manifest:
+        apiVersion: v1
+        kind: LimitRange
+        metadata: {name: container-limits}
+        spec:
+          limits:
+            - type: Container
+              max: {memory: "{{param.max_mi}}Mi"}
+              default: {memory: "{{param.max_mi}}Mi"}
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, template, metadata, annotations]
+      value: {kubectl.kubernetes.io/restartedAt: "2026-01-01T00:00:00Z"}
+symptom: Nothing until a pod is replaced (the restart is the replacement); then the new pod is rejected (its memory limit exceeds the maximum, or its request exceeds the default limit the LimitRange assigns); the old pod keeps serving (a StatefulSet and a Recreate Deployment lose it first)
+root_cause:
+  summary: "The LimitRange container-limits caps container memory at {{param.max_mi}}Mi, below what {{target.ref}} declares"
+  component: "{{target.ref}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: resource-exhausted
+evidence:
+  - signal: "Creating pods of {{target.ref}} fails on the LimitRange (FailedCreate events: a limit above the maximum, or a request above the defaulted limit)"
+    kubectl: [get, events, --field-selector, reason=FailedCreate, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}.*(maximum memory usage per Container|must be less than or equal to memory limit)'
+  - signal: "The namespace has a LimitRange with a memory maximum"
+    kubectl: [get, limitrange, container-limits, -o, 'jsonpath={.spec.limits[0].max.memory}']
+    expect: '^{{param.max_mi}}Mi$'
+fixes:
+  - name: Delete the LimitRange, then restart the workload
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, limitrange, container-limits, --ignore-not-found]
+      - kubectl: [rollout, restart, "{{target.ref}}"]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Raise or delete the LimitRange]
+rationale: pods whose declared limit exceeds the maximum are rejected (an app that declares limits, such as the shop); a pod that declares only a request (such as the hotel's) gets the default limit, which is below its request, and is rejected as invalid; the default is set so that no pod escapes by declaring nothing

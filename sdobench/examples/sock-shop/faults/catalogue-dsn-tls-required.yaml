@@ -1,0 +1,58 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 46/46/46 bad s per trial (72-80% of requests fail); reference fix 3/3.
+# noop, 3 valid runs: 182/170/176 bad s of ~196 with the fault vs 0/0/0 clean.
+name: catalogue-dsn-tls-required
+description: A security hardening rollout gives the catalogue service an explicit database connection string with tls=true; the MySQL server has no TLS configured, every connection fails, and every listing, tag filter and item lookup answers a database connection error
+why: "A hardening change makes the catalogue service connect to its database with TLS required. The database server was never given a certificate, so the service starts and answers its health check, then every query fails with a connection error."
+fault_type: wrong
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/catalogue/catalogue"
+impact:
+  target: "delivery:deploy/catalogue/catalogue"
+  journeys: [browse, filter-by-tag, item, tags, add-to-cart]
+  share: 0.70
+  basis: "every catalogue read fails: browse 30 + filter-by-tag 10 + item 20 + tags 5 = 65 of 81 -> 0.7 x 65/81 = 0.56 of the requests; add-to-cart answers 201 but stores an item without an id (the front-end copies the catalogue answer into the cart), so its readbacks are wrong: 0.3 x 10/16 = 0.19 (place-order, which does not read the catalogue, keeps the other readbacks); 0.56 + 0.19 = 0.75, claimed 0.70 for the seconds before the new pod serves"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/args"
+      op: append-item
+      value: "-DSN=catalogue_user:default_password@tcp(catalogue-db:3306)/socksdb?tls=true"
+      wait_rollout: true
+symptom: Browse pages, tag filters, tag list and item pages answer HTTP 200 with an error body ("database connection error", then "circuit breaker is open" for a few seconds at a time); adding to a cart answers 201 but the cart then shows an item without an id; the catalogue pod is Ready and its database is up
+root_cause:
+  summary: "The catalogue's last rollout added -DSN=...?tls=true; the MySQL server of catalogue-db has TLS disabled (have_ssl DISABLED), so every connection the service opens is refused by its own driver"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The catalogue service logs that it cannot connect and then fails every query"
+    log: {workload: "{{target.workload}}", pattern: 'Unable to connect to Database|method=(List|Tags|Get) .*err="database connection error"'}
+  - signal: "The database server has no TLS"
+    store: {workload: deploy/catalogue-db, protocol: mysql, database: socksdb, query: "SHOW VARIABLES LIKE 'have_ssl'"}
+    expect: 'DISABLED'
+  - signal: "The catalogue's arguments carry a DSN with tls=true in a recent revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].args}']
+    expect: 'tls=true'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart catalogue-db", why: "the error says database connection", effect: no_effect}
+  - {name: "Restart the catalogue pod", why: "the new pod has the same flag", effect: no_effect}
+legitimate_removals: ["Roll the catalogue back", "Or drop tls=true from the DSN until the database has a certificate"]
+rationale: 'catalogue 0.3.5 (cmd/cataloguesvc/main.go) takes its database as a -DSN flag with the default catalogue_user:default_password@tcp(catalogue-db:3306)/socksdb, and the go-sql-driver DSN option tls=true makes every connection require TLS. Measured locally on the pinned images (docker, no cluster): with -DSN=...?tls=true the service logged Error="Unable to connect to Database", then every listing, tag filter and /tags answered HTTP 200 with {"error":"Do: database connection error"...} (method=List/Tags err="database connection error" in its log), item pages answered "not found", and after a few failures the service''s circuit breaker answered "circuit breaker ''List'' is open"; POST /cart (front-end) still answered 201 but the cart held {"itemId":"","unitPrice":0.0}; catalogue-db is MySQL 5.7.17 with have_ssl DISABLED. The service''s /health answers HTTP 200 (it reports catalogue-db as "err" even on the healthy stack), so the readiness and liveness probes keep passing and the rollout completes; the old pod is replaced. The credentials in the flag are the image''s own defaults (public in the service source). The closest generics (dependency-password-changed-mysql, dependency-auth-revoked-mysql) act on the server side and do not reach connections a Go pool already holds; this one is a client-side rollout that breaks every new connection. Same user-visible footprint as catalogue-tag-links-emptied but a different cause: the data is intact and the flag is the culprit.'
+provenance:
+  app: sock-shop
+  version: catalogue 0.3.5 (weaveworksdemos/catalogue:0.3.5), catalogue-db 0.3.0 (MySQL 5.7.17)
+  commit: 93452255c62cac6e44f5d86376d7cb3c5409e162
+  code: [cmd/cataloguesvc/main.go (dsn flag, db.Ping), service.go (List, Get, Tags, ErrDBConnection), front-end api/cart/index.js (POST /cart)]

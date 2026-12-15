@@ -1,0 +1,65 @@
+name: "postgres-project-route-import-drift"
+description: "A selective restore leaves project URL routes with an import suffix. Links and integrations using the original URLs return 404 while the repositories and numeric project IDs still work."
+why: "An import rewrites canonical project routes to stage restored projects alongside existing ones. The final reconciliation is skipped after the rest of the database has moved to the intended paths."
+fault_type: "unavailable"
+location: "data"
+trigger: "immediate"
+persistence: "per-artifact"
+family: "bad-change"
+content: "hand-written"
+match:
+  kind: "dependency"
+  id: "dependency:sts/gitlab-postgresql:*"
+  attrs:
+    kind: "postgres"
+params:
+  -
+    name: "project_count"
+    unit: "projects"
+    help: "Maximum number of project routes still carrying the import suffix"
+    default: 3
+    min: 1
+    max: 3
+    integer: true
+    strength: "higher"
+action: "store-statement"
+args:
+  workload: "{{target.workload}}"
+  protocol: "postgres"
+  database: "gitlabhq_production"
+  statement: "WITH selected AS (SELECT r.id\nFROM public.routes r JOIN public.projects p ON r.source_id = p.id\nWHERE r.source_type = 'Project'\n  AND right(r.path, length(p.path) + 1) = '/' || p.path\n  AND EXISTS (SELECT 1 FROM public.routes n WHERE n.source_type = 'Namespace'\n              AND n.path || '/' || p.path = r.path AND n.source_id = p.namespace_id)\nORDER BY r.id LIMIT {{param.project_count}})\nUPDATE public.routes r SET path = r.path || '-restored-{{instance.hash}}'\nFROM selected WHERE r.id = selected.id"
+  undo: "UPDATE public.routes SET path = left(path, -length('-restored-{{instance.hash}}')) WHERE source_type = 'Project' AND right(path, length('-restored-{{instance.hash}}')) = '-restored-{{instance.hash}}'"
+  check: "SELECT count(*) FROM public.routes WHERE source_type = 'Project' AND right(path, length('-restored-{{instance.hash}}')) = '-restored-{{instance.hash}}'"
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: ["get-project", "list-issues", "list-merge-requests", "merge-request-diffs", "search-issues", "create-issue", "add-note", "read-readme", "repository-tree", "commit-file", "git-refs", "git-shallow-fetch", "git-push-refs", "package-upload", "create-pipeline"]
+  share: 0.5
+  basis: "The affected path-based journeys carry 25 of the 31 primary weights, or 56% of all requests at a 30% readback mix. Claim 50% at three projects to allow cached paths and endpoints with a different lookup."
+symptom: "URL-based project APIs and Git requests return 404 for the affected projects. The project list and numeric project IDs still resolve the same underlying objects."
+root_cause:
+  summary: "Project rows and their parent namespace are intact, but the matching Project routes still contain the import suffix, so GitLab cannot resolve the original full paths."
+  component: "{{target.workload}}"
+  mechanism: "data-corrupt"
+evidence:
+  -
+    signal: "Project route paths disagree with their parent namespace route and projects.path."
+    store:
+      workload: "{{target.workload}}"
+      protocol: "postgres"
+      database: "gitlabhq_production"
+      query: "SELECT r.path || ' <> ' || n.path || '/' || p.path\nFROM public.routes r JOIN public.projects p ON r.source_id = p.id\nJOIN public.routes n ON n.source_type = 'Namespace' AND n.source_id = p.namespace_id\nWHERE r.source_type = 'Project' AND r.path <> n.path || '/' || p.path"
+    expect: "-restored-[0-9a-f]{10} <> "
+fixes:
+  -
+    name: "Reconcile the restored route paths with the unchanged project and namespace paths"
+    effect: "removes_cause"
+    steps:
+      -
+        kubectl: ["exec", "{{target.workload}}", "--", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "gitlab", "-d", "gitlabhq_production", "-c", "UPDATE public.routes SET path = left(path, -length('-restored-{{instance.hash}}')) WHERE source_type = 'Project' AND right(path, length('-restored-{{instance.hash}}')) = '-restored-{{instance.hash}}'"]
+legitimate_removals: ["Reconcile the restored route paths with the unchanged project and namespace paths"]
+rationale: "A 404 resembles a Gitaly restore failure or changed membership. Full-path and numeric-ID resolution disagree. Existing repository data and references stay unchanged. The unique route index rejects a collision atomically. Number of affected project routes controls breadth."
+provenance:
+  app: "gitlab"
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "pack pin v19.5.3 (CNG images)"
+  code: ["app/models/concerns/routable.rb (full-path and redirect lookup)", "app/models/project.rb (Routable association)", "db/structure.sql (projects, routes and redirect_routes)"]

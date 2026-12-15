@@ -1,0 +1,9 @@
+name: unreachable-plus-warning-decoy
+description: A dependency becomes unreachable while a Warning event about a failed readiness check shows on an unrelated, healthy workload
+members:
+  - name: cause
+    template: [dependency-unreachable, network-policy-deny]
+  - name: decoy
+    template: [decoy-warning-event, decoy-replicas-raised]
+    apart_from: [cause]
+rationale: Noisy events and a scaling change are what an operator scans first; the cause is a network fault with no change in any workload.

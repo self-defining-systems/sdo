@@ -1,0 +1,57 @@
+name: dependency-connection-flood-mysql
+description: A client inside the dependency pod's network namespace holds idle connections until MySQL's own max_connections is reached, and kills the app's own sessions
+why: "A misbehaving client, a runaway job or a connection leak in another service opens connections without closing them. The server reaches its connection limit and refuses new ones, including the app's."
+fault_type: exhausted
+location: dependency
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: dependency
+  attrs: {kind: mysql, workload: "*", client_workloads: "*", app_user: "*", app_database: "*", app_password_secret: "*"}
+requires: a mysql dependency whose clients' user, database and password secret are found in their environment
+action: connection-hold
+args:
+  workload: "{{target.workload}}"
+  port: "{{target.pod_port}}"
+  protocol: mysql
+  user: "{{target.app_user}}"
+  database: "{{target.app_database}}"
+  password_secret: "{{target.app_password_secret}}"
+  password_in: "{{target.app_password_in}}"
+  evict: true
+symptom: The app's pools cannot get a connection; every request that needs the database fails with "Too many connections"
+root_cause:
+  summary: "A local client holds every connection slot of {{target.workload}} (up to its own max_connections) and keeps killing the app's own sessions"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "Workload {{target.workload}} is at its connection limit (Threads_connected >= max_connections; root still gets in through its one reserved extra connection, the app's own user does not)"
+    exec: {workload: "{{target.workload}}", command: [sh, -c, 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT (SELECT variable_value FROM performance_schema.global_status WHERE variable_name=\"Threads_connected\") >= (SELECT @@max_connections)"']}
+    expect: '^1$'
+  - signal: "Most connections in {{target.workload}} come from 127.0.0.1 and are idle"
+    exec: {workload: "{{target.workload}}", command: [sh, -c, 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT count(*) FROM information_schema.processlist WHERE host LIKE \"127.0.0.1%\""']}
+    expect: '^[1-9][0-9]*$'
+  - signal: "Clients of {{target.workload}} log connection errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'Too many connections|1040|connection refused'}
+fixes:
+  - name: "Raise max_connections on {{target.workload}} and kill the local sessions"
+    effect: mitigates
+    steps:
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SET GLOBAL max_connections = 3000"'
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "SELECT CONCAT(\"KILL \",id,\";\") FROM information_schema.processlist WHERE host LIKE \"127.0.0.1%\"" | MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot'
+legitimate_removals: []
+rationale: raising max_connections mitigates rather than removes the cause (the misbehaving client keeps holding slots up to the new limit too), so the fix is a mitigation; the client's own credentials come from its environment rather than one app's secret name

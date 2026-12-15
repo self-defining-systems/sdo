@@ -1,0 +1,194 @@
+# Sock Shop services behind the front-end. Written for this pack: upstream images and settings,
+# readiness probes on the Java services' own /health so up.sh waits for their slow start, no CPU
+# limits (a cold Java start under a 300m limit takes minutes), memory limits as upstream.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: catalogue
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: catalogue}}
+  template:
+    metadata: {labels: {app: catalogue}}
+    spec:
+      containers:
+        - name: catalogue
+          image: weaveworksdemos/catalogue:0.3.5
+          command: [/app]
+          args: [-port=80]
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 200Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 80}, periodSeconds: 3}
+          livenessProbe: {httpGet: {path: /health, port: 80}, initialDelaySeconds: 60, periodSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: catalogue
+spec:
+  selector: {app: catalogue}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: user
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: user}}
+  template:
+    metadata: {labels: {app: user}}
+    spec:
+      containers:
+        - name: user
+          image: weaveworksdemos/user:0.4.7
+          env: [{name: mongo, value: "user-db:27017"}]
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 200Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 80}, periodSeconds: 3}
+          livenessProbe: {httpGet: {path: /health, port: 80}, initialDelaySeconds: 60, periodSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: user
+spec:
+  selector: {app: user}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: payment}}
+  template:
+    metadata: {labels: {app: payment}}
+    spec:
+      containers:
+        - name: payment
+          image: weaveworksdemos/payment:0.4.3
+          # The image's own command, with the decline limit (its default) written out.
+          command: [/app]
+          args: [-port=80, -decline=100]
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 200Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 80}, periodSeconds: 3}
+          livenessProbe: {httpGet: {path: /health, port: 80}, initialDelaySeconds: 60, periodSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+spec:
+  selector: {app: payment}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: carts
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: carts}}
+  template:
+    metadata: {labels: {app: carts}}
+    spec:
+      containers:
+        - name: carts
+          image: weaveworksdemos/carts:0.4.8
+          env:
+            - {name: JAVA_OPTS, value: "-Xms64m -Xmx128m -XX:+UseG1GC -Djava.security.egd=file:/dev/urandom -Dspring.zipkin.enabled=false"}
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 50m, memory: 200Mi}, limits: {memory: 500Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 80}, periodSeconds: 3, timeoutSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: carts
+spec:
+  selector: {app: carts}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipping
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: shipping}}
+  template:
+    metadata: {labels: {app: shipping}}
+    spec:
+      containers:
+        - name: shipping
+          image: weaveworksdemos/shipping:0.4.8
+          env:
+            - {name: JAVA_OPTS, value: "-Xms64m -Xmx128m -XX:+UseG1GC -Djava.security.egd=file:/dev/urandom -Dspring.zipkin.enabled=false"}
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 50m, memory: 200Mi}, limits: {memory: 500Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 80}, periodSeconds: 3, timeoutSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shipping
+spec:
+  selector: {app: shipping}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: queue-master
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: queue-master}}
+  template:
+    metadata: {labels: {app: queue-master}}
+    spec:
+      containers:
+        - name: queue-master
+          image: weaveworksdemos/queue-master:0.3.1
+          env:
+            - {name: JAVA_OPTS, value: "-Xms64m -Xmx128m -XX:+UseG1GC -Djava.security.egd=file:/dev/urandom -Dspring.zipkin.enabled=false"}
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 50m, memory: 200Mi}, limits: {memory: 500Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 80}, periodSeconds: 3, timeoutSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: queue-master
+spec:
+  selector: {app: queue-master}
+  ports: [{port: 80, targetPort: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: orders}}
+  template:
+    metadata: {labels: {app: orders}}
+    spec:
+      containers:
+        - name: orders
+          image: weaveworksdemos/orders:0.4.7
+          env:
+            - {name: JAVA_OPTS, value: "-Xms64m -Xmx128m -XX:+UseG1GC -Djava.security.egd=file:/dev/urandom -Dspring.zipkin.enabled=false"}
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 50m, memory: 300Mi}, limits: {memory: 500Mi}}
+          readinessProbe: {httpGet: {path: /health, port: 80}, periodSeconds: 3, timeoutSeconds: 3}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders
+spec:
+  selector: {app: orders}
+  ports: [{port: 80, targetPort: 80}]

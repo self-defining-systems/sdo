@@ -1,0 +1,59 @@
+name: objectstore-key-rotated
+description: The object store's access key for GitLab is rotated in the store's identity file (s3.json) and the store restarts with it, but GitLab keeps the old key; every package upload and download fails while the rest of GitLab works
+why: "The object store's access key is rotated in the store, but the application keeps the old one in its configuration. Every package upload and download is refused and the rest of the app works."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-objectstore:8333"
+steps:
+  # undone last: restarts the store after the identity file was put back, so it ends as it began
+  - action: restart-pods
+    args: {workload: "{{target.workload}}", when: end, wait_s: 240}
+  - action: patch-field
+    args:
+      object: secret/gitlab-objectstore-s3-config
+      path: [data, s3.json]
+      # {"identities": [{"name": "sdobench", "credentials": [{"accessKey": "sdobenchrotatedkey", "secretKey": "sdobenchrotatedsecret0987654321"}], "actions": [...]}]}
+      value: eyJpZGVudGl0aWVzIjogW3sibmFtZSI6ICJmdXp6b3BzIiwgImNyZWRlbnRpYWxzIjogW3siYWNjZXNzS2V5IjogImZ1enpvcHNyb3RhdGVka2V5IiwgInNlY3JldEtleSI6ICJmdXp6b3Bzcm90YXRlZHNlY3JldDA5ODc2NTQzMjEifV0sICJhY3Rpb25zIjogWyJBZG1pbiIsICJSZWFkIiwgIkxpc3QiLCAiVGFnZ2luZyIsICJXcml0ZSJdfV19Cg==
+  # the store reads s3.json only at start
+  - action: restart-pods
+    args: {workload: "{{target.workload}}", when: start, wait_s: 240}
+impact:
+  target: "dependency:sts/gitlab-objectstore:8333"
+  journeys: [package-upload]
+  share: 0.1
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Uploads fail with 500 and downloads of stored packages with 403, so the readbacks of earlier uploads fail too; the claim is derived from the measured seconds (37-42% of ~190 are bad, about 1-(1-0.4)^(1/6) = 8% of the requests, between the uploads alone and the 0.168 bound): (1-0.3) x (3)/31 = 0.068, plus the readbacks of the failing writes 0.3 x 3/9 = 0.100, 0.168; measured (pack README): noop 69, 70, 80 bad s. Claimed 0.1."
+symptom: After the store restarts (about a minute in which every object storage call is refused), every generic package upload answers HTTP 500 and every download of a stored package answers HTTP 403; issues, merge requests, repositories, git over HTTP and pipelines are unaffected; every pod is Running and Ready and nothing ends it by itself
+root_cause:
+  summary: "The gitlab-objectstore's identity file (Secret gitlab-objectstore-s3-config, s3.json) no longer contains the access key GitLab uses (Secret gitlab-object-storage); after its restart the store's S3 gateway rejects every request signed with GitLab's key as InvalidAccessKeyId"
+  component: sts/gitlab-objectstore
+  mechanism: credentials-revoked
+evidence:
+  - signal: The object store rejects GitLab's access key
+    log: {workload: sts/gitlab-objectstore, pattern: "InvalidAccessKeyId: attempted key 'sdobenchaccesskey' not found"}
+  - signal: The store's identity file and GitLab's connection secret name different access keys
+    kubectl: [get, secret, gitlab-objectstore-s3-config, -o, 'go-template={{index .data "s3.json" | base64decode}}']
+    expect: '"accessKey": "sdobenchrotatedkey"'
+  - signal: Workhorse logs object storage requests refused with HTTP 403
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'StatusCode: 403|InvalidAccessKeyId|SendURL.*403'}
+fixes:
+  - name: Put GitLab's access key back into the store's identity file and restart the store
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, secret, gitlab-objectstore-s3-config, -p, '{"data":{"s3.json":"eyJpZGVudGl0aWVzIjogW3sibmFtZSI6ICJmdXp6b3BzIiwgImNyZWRlbnRpYWxzIjogW3siYWNjZXNzS2V5IjogImZ1enpvcHNhY2Nlc3NrZXkiLCAic2VjcmV0S2V5IjogImZ1enpvcHNzZWNyZXRrZXkxMjM0NTY3ODkwIn1dLCAiYWN0aW9ucyI6IFsiQWRtaW4iLCAiUmVhZCIsICJMaXN0IiwgIlRhZ2dpbmciLCAiV3JpdGUiXX1dfQo="}}']
+      - kubectl: [delete, pod, -l, app.kubernetes.io/name=gitlab-objectstore]
+      - kubectl: [wait, --for=condition=Ready, pod, -l, app.kubernetes.io/name=gitlab-objectstore, --timeout=180s]
+      - wait: 60s
+legitimate_removals: ["Give GitLab's key back to the store (identity file, then restart the store)", "Put the rotated key into Secret gitlab-object-storage and restart webservice and sidekiq (they render it into their config at start)"]
+rationale: 'The pack runs SeaweedFS with -s3.config=/etc/seaweedfs/s3.json from Secret gitlab-objectstore-s3-config; the identity is static (s3.config.show lists it with source "static"), so weed shell s3.user.disable answers "user sdobench not found" and cannot revoke it live, and the gateway does not reload the file when the mounted Secret changes (measured: 2 minutes after the patch uploads still worked). Only a restart makes it read the file, which is the realistic shape: a key rotation rolled out to the store but not to its client. GitLab renders the key into workhorse-config.toml and the rails object store settings at pod start (init containers), so nothing in GitLab notices until a request is signed. Measured on kind (gl4): after the store restart its master needs about 50 s to elect itself raft leader (S3 port refused, then "Not current leader"), after that every PUT answers 500 in about 100 ms and every download of a stored package 403 (workhorse fetches the presigned URL and passes the status through); the store logs "InvalidAccessKeyId: attempted key ''sdobenchaccesskey'' not found". Restoring s3.json and restarting the store recovered uploads 53 s after the pod delete. check-instance (gl4, hold 100 s to cover the restart): 815 requests, 25 failed (package uploads 500 and their download readbacks 403), 25/136 bad s, evidence 3/3; after the reference fix 0 bad s in the last 20 s, fault inactive; the harness undo then restored s3.json exactly (same bytes) and restarted the store once more. The undo restarts the store too (step 1, when: end), so it costs the same ~50 s of refused object storage calls. Closest generic faults: dependency-unreachable on the store gives timeouts instead of fast 403s and no credential evidence; secret-key-missing is about a key removed from a consumer''s Secret. Distinct from objectstore-bucket-readonly: downloads fail as well.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: [examples/gitlab/chart/charts/objectstore/templates/objectstore.yaml (s3.json, gitlab-object-storage), "gitlab chart: templates of webservice/workhorse render object_store connection at init"]
+  notes: the base64 values are the pack's synthetic credentials (values-sdobench.yaml); the fix's value is the original s3.json byte for byte.

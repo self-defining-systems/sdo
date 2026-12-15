@@ -1,0 +1,43 @@
+name: dependency-made-replica-redis
+description: Turns a Redis primary into a replica of a master that does not exist (REPLICAOF), so it is read-only
+why: "A failover script or an operator command makes the primary follow another node, and that node is gone or was never the intended primary. The instance still answers reads but refuses writes."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: redis, workload: "*", client_workloads: "*"}
+requires: a standalone redis dependency
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  capture: "INFO replication"
+  capture_pattern: 'role:(\w+)'
+  statement: "REPLICAOF no-such-master.invalid 6379"
+  undo: "REPLICAOF NO ONE"
+  check: "INFO replication"
+  check_match: 'role:slave'
+symptom: Reads work from the data already held; every write fails with READONLY; the server logs failed attempts to reach its master
+root_cause:
+  summary: "Workload {{target.workload}} was made a replica of a master that does not exist"
+  component: "{{target.workload}}"
+  mechanism: read-only
+evidence:
+  - signal: "Workload {{target.workload}} reports the replica role and a master that is down"
+    store: {workload: "{{target.workload}}", protocol: redis, query: "INFO replication"}
+    expect: 'role:slave'
+  - signal: "Workload {{target.workload}} logs failed attempts to connect to its master"
+    log: {workload: "{{target.workload}}", pattern: 'Connecting to MASTER|MASTER <-> REPLICA|Error condition on socket for SYNC|Unable to connect to MASTER'}
+  - signal: "Clients of {{target.workload}} log READONLY errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'READONLY|read only replica'}
+fixes:
+  - name: "Promote {{target.workload}} back to a primary"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, "{{target.workload}}", --, redis-cli, REPLICAOF, "NO", "ONE"]
+legitimate_removals: [REPLICAOF NO ONE]
+rationale: only a standalone primary is a valid target (the capture records its role); REPLICAOF NO ONE keeps the data, since the replica never synced. A restart of the server also clears it

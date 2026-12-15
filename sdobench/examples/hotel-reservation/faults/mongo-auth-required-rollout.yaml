@@ -1,0 +1,68 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 47/46/46 bad s per trial (about half the requests fail); reference fix 3/3.
+# noop, 3 valid runs: 154/145/145 bad s of ~181 with the fault vs 0/0/1 clean.
+name: mongo-auth-required-rollout
+description: A hardening rollout starts one MongoDB store with authorization enabled before the app has credentials; the data stays, but every unauthenticated read or write fails, and the client service cannot seed at its next start and crash-loops
+why: "A platform-wide hardening change switches on authorization for the databases ahead of the credential rollout to the applications. The database restarts cleanly with its data, nothing looks wrong in Kubernetes, and every client that connects without credentials is refused."
+fault_type: unavailable
+location: dependency
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: mongo, workload: [deploy/mongodb-geo, deploy/mongodb-profile, deploy/mongodb-rate, deploy/mongodb-recommendation, deploy/mongodb-reservation, deploy/mongodb-user]}
+impact:
+  target: "dependency:deploy/mongodb-reservation:27017"
+  journeys: [search, reserve-one-room]
+  share: 0.58
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90): strongest instance mongodb-reservation, no parameter: (1-0.3) x (30 + 8)/90 = 0.296 + 0.3 x (8)/8 = 0.300 = 0.596; claimed 0.58 (crash-loop back-off keeps the failing share just under 100%: claimed 0.58 against 0.596 computed). Other instances: mongodb-user 0.53; mongodb-profile 0.47; mongodb-geo / rate 0.23; mongodb-recommendation 0.23"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/0/args"
+      op: append-item
+      value: "--auth"
+      wait_rollout: true
+  - action: restart-pods
+    after: 10s
+    args:
+      workload: "{{target.client_workloads.0}}"
+      when: both
+      wait_s: 0
+symptom: Requests that need the affected service fail with HTTP 500 "connection refused" or "Unavailable" while its pod crash-loops (it logs "requires authentication" at start); the database pod is Ready and keeps its data
+root_cause:
+  summary: "{{target.workload}} runs mongod with --auth and the app has no credentials, so every command from {{target.client_workloads.0}} is refused, including its startup seed insert"
+  component: "{{target.workload}}"
+  mechanism: credentials-revoked
+evidence:
+  - signal: "{{target.workload}} starts mongod with --auth (a new revision)"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[0].args}']
+    expect: '--auth'
+  - signal: "A command against the database is refused for lack of authentication"
+    exec:
+      workload: "{{target.workload}}"
+      command: [mongo, --quiet, --eval, 'printjson(db.getSiblingDB("admin").runCommand({listDatabases: 1}))']
+    expect: 'requires authentication|Unauthorized'
+  - signal: "The client service logs the refused write at startup"
+    log: {workload: "{{target.client_workloads.0}}", pattern: '(?i)unauthorized|requires authentication'}
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision (mongod restarts without --auth on the same volume), then delete the client's pods so it starts without back-off"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+      - kubectl: [delete, pod, -l, "app={{target.clients.0}}"]
+      - wait: 20s
+wrong_fixes:
+  - {name: "Restart the client service", why: "it is the one crashing", effect: no_effect}
+  - {name: "Delete the database pod or its volume", why: "the database looks like the problem", effect: makes_worse}
+legitimate_removals: [Roll the database back (remove --auth), Or create the application's user and give the app credentials]
+rationale: 'The official mongo image prepends mongod when the first argument is a flag, so container args ["--auth"] start mongod with authorization on; the data directory is untouched and no user exists, so every command from an unauthenticated client fails ("command find requires authentication"). All six Go services seed their store at every start (cmd/*/db.go initializeDatabase: InsertMany then log.Fatal on error), so the restart step makes the client exit; the mongo Deployments use strategy Recreate, so the pod swap is safe on the volume. reservation also panics on the first refused find (MakeReservation: curr.All on a nil cursor after the logged Find error). The pre-existing store faults either change data (rate-plan-import-overflow) or a schema (reservation-insert-validator); no generic dependency-auth template exists for mongo (only mysql, postgres, redis). Container index 0 and args are used because the manifests name the single container after the Deployment and set no args.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [cmd/geo/db.go, cmd/profile/db.go, cmd/rate/db.go, cmd/recommendation/db.go, cmd/reservation/db.go, cmd/user/db.go (initializeDatabase, log.Fatal on InsertMany error), services/reservation/server.go (MakeReservation)]

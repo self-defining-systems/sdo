@@ -1,0 +1,56 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 43/43/42 bad s per trial; reference fix 3/3 at the default 1m settle.
+# noop, 3 valid runs: 150/150/149 bad s of 150 with the fault vs 0-1 clean.
+name: datastore-priority-class-missing
+description: A rollout gives a datastore StatefulSet (PostgreSQL, Redis, Gitaly or the object store) a priorityClassName that this cluster does not define; the StatefulSet controller deletes the running pod to roll it, the API server refuses to create the replacement (no PriorityClass with that name), and the store has no pod at all
+why: "A platform team adds a priorityClassName to the stateful workloads so they win scheduling under pressure, naming a class that lives in the production cluster's shared bundle and was never installed in this one. The apply goes through; the running pod is untouched until the rolling update deletes it, and the replacement is then rejected at admission."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: platform
+  attrs: {holds_data: true}
+impact:
+  target: "platform:sts/gitlab-postgresql"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.90
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Strongest instance platform:sts/gitlab-postgresql (the pod is gone for as long as the template names the class), no parameter: every journey but sign-in-page needs the database: (1-0.3) x (2+3+3+3+1+1+1+2+1+2+1+2+2+1+1+3+1)/31 = 0.677 + 0.3 x 9/9 = 0.300, 0.977; claimed 0.90. Other instances: gitaly 0.35 ((1-0.3) x 11/31 = 0.248 + 0.3 x 3/9 = 0.100), objectstore 0.17 ((1-0.3) x 3/31 = 0.068 + 0.3 x 3/9 = 0.100); redis not estimated"
+action: patch-field
+args:
+  object: "{{target.ref}}"
+  path: [spec, template, spec, priorityClassName]
+  value: datastore-critical
+  nudge: "{{target.ref}}"
+symptom: "The store's pod disappears and is not recreated: the StatefulSet shows 0/1 ready and its events say FailedCreate with pods ... is forbidden: no PriorityClass with name datastore-critical was found; every request that needs the store fails; nothing is Pending, nothing crash-loops"
+root_cause:
+  summary: "The pod template of {{target.ref}} names priorityClassName datastore-critical, which does not exist in this cluster, so the API server rejects the replacement pod and the store has none"
+  component: "{{target.ref}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: admission-blocked
+evidence:
+  - signal: "The StatefulSet cannot create its pod: no PriorityClass with that name"
+    kubectl: [get, events, --field-selector, reason=FailedCreate, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}.*no PriorityClass with name datastore-critical was found'
+  - signal: "The pod template carries the class"
+    kubectl: [get, "{{target.ref}}", -o, 'jsonpath={.spec.template.spec.priorityClassName}']
+    expect: 'datastore-critical'
+fixes:
+  - name: "Remove the priorityClassName from the pod template (roll back) and let the controller create the pod"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.ref}}"]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=300s]
+wrong_fixes:
+  - {name: "Delete the StatefulSet's pod", why: "there is no pod to delete; the replacement is refused whichever way it is asked for", effect: no_effect}
+  - {name: "Scale the StatefulSet to 0 and back to 1", why: "the template still names the class", effect: no_effect}
+legitimate_removals: ["Roll the StatefulSet back, or create the PriorityClass (cluster-scoped; not possible from the namespace)"]
+rationale: "The Priority admission plugin is enabled by default in Kubernetes and rejects a pod whose priorityClassName names no PriorityClass (pods \"x-0\" is forbidden: no PriorityClass with name ... was found), which is why a Deployment rolls without harm (the new ReplicaSet cannot create its pod, the old pods keep serving: the first author's DROPPED rule) while a StatefulSet, whose RollingUpdate deletes pod N before creating its replacement, loses the store at once. The same shape as the generic node-selector-unsatisfiable (a StatefulSet that loses its pod) with a different cause and a different evidence signature: there the new pod exists and is Pending (FailedScheduling), here no pod exists (FailedCreate at admission) and nothing is Pending, which changes which tools find it. nudge wakes the controller after the undo (a StatefulSet with no pod does not retry fast on its own). The harm per instance follows the first author's tables for a store with no pod (postgres 0.977 computed, gitaly 0.348, objectstore 0.17). Measured live (postgres): the pod is gone for as long as the template names the class (42-43 bad s of 42-43 s in the hold)."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["kubernetes Priority admission plugin", "sdobench internal/actions/patchfield (nudge)"]

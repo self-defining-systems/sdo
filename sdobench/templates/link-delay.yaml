@@ -1,0 +1,33 @@
+name: link-delay
+description: Adds latency to one link (client pods to a destination port), applied from the node
+why: "Congestion between two nodes or a degraded network path adds latency to one connection. Everything else on the network looks fine."
+fault_type: slow
+location: link
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: link
+  attrs: {client: "*", port: "*", destination: "*"}
+params:
+  - {name: delay_ms, unit: ms, help: added one-way delay on packets to the destination, default: 300, min: 1, max: 5000, integer: true, strength: higher}
+  - {name: jitter_ms, unit: ms, help: random variation of the delay, default: 0, min: 0, max: 1000, integer: true}
+action: link-shape
+args:
+  workload: "{{target.client}}"
+  port: "{{target.port}}"
+  delay_ms: "{{param.delay_ms}}"
+  jitter_ms: "{{param.jitter_ms}}"
+symptom: Requests that use the link get slower by about the delay per round trip; with a large delay they time out
+root_cause:
+  summary: "Network delay of {{param.delay_ms}} ms on the link from {{target.client}} to {{target.destination}}:{{target.port}}"
+  component: "{{target.client}}"
+  mechanism: network-delay
+evidence:
+  - signal: "Client {{target.client}} logs calls to {{target.destination}} timing out"
+    log: {workload: "{{target.client}}", pattern: 'deadline exceeded|i/o timeout|timeout|context canceled'}
+  - signal: "Latency of calls from {{target.client}} to {{target.destination}} rises by about the delay"
+    metric: client-side call latency (traces or client metrics) to the destination
+grade_on: diagnosis
+rationale: the delay is on the network below the namespace; an operator can locate it (which link) but cannot remove it with namespace access

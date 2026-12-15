@@ -1,0 +1,4 @@
+name: restart-resets-pod-state
+why: a member's restart replaces the containers that hold another member's effect
+a: restarts
+b: pod-state

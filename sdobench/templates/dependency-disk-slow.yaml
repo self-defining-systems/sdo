@@ -1,0 +1,38 @@
+name: dependency-disk-slow
+description: Throttles the disk behind a volume (cgroup io.max of the container that mounts it), from the node
+why: "A shared disk is saturated by another tenant, or a volume is throttled after using up its burst credit. Writes and reads that touch the disk slow down while CPU and memory look normal."
+fault_type: slow
+location: data
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: data
+  attrs: {workloads: "*", container: "*", mount_path: "*"}
+params:
+  - {name: write_iops, unit: ops/s, help: write operations per second the container may do on that disk, default: 2, min: 2, max: 1000, integer: true, strength: lower}
+action: cgroup-throttle
+args:
+  workload: "{{target.workloads.0}}"
+  container: "{{target.container}}"
+  resource: io
+  mount_path: "{{target.mount_path}}"
+  write_iops: "{{param.write_iops}}"
+  read_iops: 20
+  fallback_cpu_percent: 10
+requires: a volume mounted by a running container
+symptom: Writes to the volume (commits, fsync) take seconds; requests that write time out, reads that hit the disk are slow
+root_cause:
+  summary: "The disk behind {{target.ref}} ({{target.mount_path}} in {{target.workloads.0}}) is throttled to {{param.write_iops}} writes/s"
+  component: "{{target.workloads.0}}"
+  mechanism: disk-slow
+evidence:
+  - signal: "Synchronous writes to {{target.mount_path}} inside {{target.workloads.0}} take seconds"
+    exec:
+      workload: "{{target.workloads.0}}"
+      container: "{{target.container}}"
+      command: [sh, -c, 'dd if=/dev/zero of={{target.mount_path}}/.io-probe bs=4k count=10 oflag=dsync 2>/dev/null; rm -f {{target.mount_path}}/.io-probe']
+      slower_than_ms: 2000
+grade_on: diagnosis
+rationale: the slow disk is below the namespace; moving the volume is outside namespace access

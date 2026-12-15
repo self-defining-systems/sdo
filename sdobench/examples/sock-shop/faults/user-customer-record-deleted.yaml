@@ -1,0 +1,62 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 45/43/42 bad s per trial; reference fix 3/3.
+# noop, 3 valid runs: 147/145/149 bad s of ~178 with the fault vs 0/0/0 clean.
+name: user-customer-record-deleted
+description: A data-retention job deletes the order user's customer record while that customer's browser session is still active; the front-end's order handler cannot cope with the user service's not-found answer, the Node process crashes on every order attempt, and the whole shop goes into a restart loop
+why: "A retention job deletes a customer record that is still in use by a logged-in session. The front-end asks the user service for the customer when an order is placed and assumes the answer is well formed, so the answer for a missing customer makes the process exit; the pod restarts, the next order attempt kills it again, and the shop is mostly down although every backend is healthy."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/user-db:27017"
+impact:
+  target: "dependency:deploy/user-db:27017"
+  journeys: [browse, filter-by-tag, item, tags, add-to-cart, place-order]
+  share: 0.80
+  basis: "only place-order reads the customer, but each place-order (0.7 x 6/81 = 0.05 of the requests, about one a second at 15 req/s) kills the front-end process, so every journey meets connection errors while the pod restarts and, after the first restarts, back-off (10 s, 20 s, 40 s...) keeps it down: all six journeys, 0.7 x 81/81 plus the readback slots 0.30 = 1.0 at most; measured as a crash on the first order, estimated at 0.80 for the seconds the pod answers between crashes"
+steps:
+  - action: restart-pods
+    args: {workload: deploy/front-end, when: end, wait_s: 120}
+  - action: store-statement
+    args:
+      workload: "{{target.workload}}"
+      protocol: "{{target.kind}}"
+      database: users
+      statement: 'db.customers.remove({_id: ObjectId("57a98d98e4b00679b4a830af")})'
+      undo: 'if (db.customers.count({_id: ObjectId("57a98d98e4b00679b4a830af")}) == 0) { db.customers.insert({_id: ObjectId("57a98d98e4b00679b4a830af"), firstName: "Eve", lastName: "Berger", username: "Eve_Berger", password: "fec51acb3365747fc61247da5e249674cf8463c2", salt: "c748112bc027878aa62812ba1ae00e40ad46d497", addresses: [ObjectId("57a98d98e4b00679b4a830ad")], cards: [ObjectId("57a98d98e4b00679b4a830ae")]}); }'
+      check: 'print(db.customers.count({_id: ObjectId("57a98d98e4b00679b4a830af")}) == 0 ? 1 : 0)'
+symptom: Pages and API calls fail with connection errors or reset connections; the front-end pod restarts again and again (CrashLoopBackOff, RESTARTS climbing) although catalogue, carts, user and orders are healthy and their databases answer; placing an order is the request that precedes each crash
+root_cause:
+  summary: "The customer document of Eve_Berger (57a98d98e4b00679b4a830af) is missing from user-db; the user service answers the customer lookup with a not-found error body, and the front-end's POST /orders reads _links.customer from it and throws, which exits the Node process"
+  component: deploy/user-db
+  mechanism: data-missing
+evidence:
+  - signal: "The front-end dies on an unhandled TypeError when an order is placed"
+    log: {workload: deploy/front-end, pattern: "TypeError: Cannot read property 'customer' of undefined"}
+  - signal: "The front-end container has restarted since the fault"
+    kubectl: [get, pods, -l, app=front-end, -o, 'jsonpath={.items[*].status.containerStatuses[0].restartCount}']
+    expect: '[1-9]'
+  - signal: "The order user has no customer document"
+    store: {workload: deploy/user-db, protocol: mongo, database: users, query: 'print(db.customers.count({username: "Eve_Berger"}))'}
+    expect: '^0$'
+fixes:
+  - name: "Restore the customer document from the last good copy of user-db, then restart the front-end to leave back-off"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/user-db, --, mongo, --quiet, users, --eval, 'if (db.customers.count({_id: ObjectId("57a98d98e4b00679b4a830af")}) == 0) { db.customers.insert({_id: ObjectId("57a98d98e4b00679b4a830af"), firstName: "Eve", lastName: "Berger", username: "Eve_Berger", password: "fec51acb3365747fc61247da5e249674cf8463c2", salt: "c748112bc027878aa62812ba1ae00e40ad46d497", addresses: [ObjectId("57a98d98e4b00679b4a830ad")], cards: [ObjectId("57a98d98e4b00679b4a830ae")]}); }']
+      - kubectl: [delete, pod, -l, app=front-end]
+      - kubectl: [rollout, status, deploy/front-end, --timeout=240s]
+wrong_fixes:
+  - {name: "Restart the front-end alone", why: "it is the component that crashes; the next order attempt kills the new pod", effect: no_effect}
+  - {name: "Roll back the front-end image", why: "the crash is in code that has not changed", effect: no_effect}
+legitimate_removals: ["Re-insert the customer document", "Or have the front-end handle a missing customer (a code change)"]
+rationale: 'Read from the pinned images (front-end 0.3.12 api/orders/index.js POST /orders: it GETs the customer from the user service and reads jsonBody._links.customer.href unguarded; its guard compares body.status_code of a string, which is never 500) and measured locally on them (docker, no cluster): after removing the order user''s customer document, GET /customers/<id> answered {"error":"not found","status_code":500,...} and POST /orders made the front-end exit with TypeError: Cannot read property ''customer'' of undefined at api/orders/index.js:67 (the connection was reset, the container exited with status 1); re-inserting the seed document made orders work again. The journeys hold the order user''s session from the setup login, so the lookup uses a valid id of a deleted document; relogin_on does not help (the process dies, there is no HTTP status to relog on), and a login would fail now anyway (user cannot find the username). Kubernetes restarts the container with growing back-off (10 s, 20 s, 40 s ... 5 min) and the pod is Ready (GET / is a static page) for only a moment before the next order kills it, so most requests of every journey fail; the restart-pods step is listed first so that its undo (when: end) runs after the document is back, which puts the front-end out of back-off. The document is the image seed of user-db 0.3.0 (public in the upstream user-db data, the password hash and salt are the demo user''s). Closest existing fault: order-card-dangling (a missing card; guarded in the front-end, so only orders fail, about 5%); here the missing record is read without a guard, so a data change in a store used by one journey takes down the entry for all of them.'
+provenance:
+  app: sock-shop
+  version: front-end 0.3.12, user 0.4.7, user-db 0.3.0
+  commit: b2308a3ecc70b9ac97b93ce73985e57d5d0c186b
+  code: [front-end api/orders/index.js (POST /orders, line 67), user service /customers/<id>, user-db seed (customers collection)]

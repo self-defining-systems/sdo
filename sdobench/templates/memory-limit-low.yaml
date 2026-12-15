@@ -1,0 +1,42 @@
+name: memory-limit-low
+description: Rolls a workload out with a container memory limit far below what it needs, so the container is OOM-killed again and again
+why: "A deploy sets a memory limit copied from a smaller service, or in the wrong unit. The container is killed for exceeding it every time it starts working."
+fault_type: exhausted
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*"}
+params:
+  - {name: limit_mi, unit: MiB, help: the container memory limit (and request), default: 6, min: 1, max: 32, integer: true, strength: lower}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/resources"
+  value:
+    requests: {memory: "{{param.limit_mi}}Mi"}
+    limits: {memory: "{{param.limit_mi}}Mi"}
+symptom: The new pods are killed for exceeding memory (OOMKilled) and restart in a back-off loop; a Deployment that rolls gradually keeps its old pods serving, a StatefulSet or a Recreate Deployment loses the pod it replaces first
+root_cause:
+  summary: "Container {{target.container}} of {{target.workload}} has a memory limit of {{param.limit_mi}}Mi, below its working set"
+  component: "{{target.workload}}"
+  mechanism: resource-exhausted
+evidence:
+  - signal: "The memory limit of {{target.container}} in {{target.workload}} is {{param.limit_mi}}Mi"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].resources.limits.memory}']
+    expect: '^{{param.limit_mi}}Mi$'
+  - signal: "A pod of {{target.workload}} was OOMKilled"
+    kubectl: [get, pods, -o, 'jsonpath={range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].lastState.terminated.reason}{" "}{.status.containerStatuses[*].state.terminated.reason}{"\n"}{end}']
+    expect: '(?m)^{{target.ref_name}}-\S+ .*OOMKilled'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Raise the memory limit (or roll the workload back)]
+rationale: a Deployment with the default rolling update shows no user impact (0 bad s) while the new pods are OOM-killed; a dependency that is not rolled gradually is hurt (39 of 40 s bad); the whole resources block is replaced (the request must not exceed the limit, and apps may set no limit), so CPU settings are dropped with it

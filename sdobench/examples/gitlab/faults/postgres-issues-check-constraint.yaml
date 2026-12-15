@@ -1,0 +1,52 @@
+name: postgres-issues-check-constraint
+description: A CHECK constraint on issues.title added NOT VALID by a bad schema change (a post-deploy migration with a wrong length) rejects every new issue whose title is longer than 32 characters; existing rows are not checked, reads work
+why: "A schema change adds a length constraint on titles that is stricter than intended. It does not re-check existing rows, so the problem only shows when a user creates a new issue with a longer title."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  statement: "ALTER TABLE issues ADD CONSTRAINT check_issues_title_length CHECK (char_length(title) <= 32) NOT VALID"
+  undo: "ALTER TABLE issues DROP CONSTRAINT IF EXISTS check_issues_title_length"
+  check: "SELECT count(*) FROM pg_constraint WHERE conrelid = 'issues'::regclass AND conname = 'check_issues_title_length'"
+  effect: 'SELECT count(*) FROM pg_constraint WHERE conrelid = ''issues''::regclass AND conname = ''check_issues_title_length'' AND pg_get_constraintdef(oid) LIKE ''%<= 32)%'''
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [create-issue]
+  share: 0.045
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every issue create answers 500; reads and readbacks of earlier issues are fine: (1-0.3) x (2)/31 = 0.045; measured (pack README): noop 32, 41, 41 bad s. Claimed 0.045."
+  below_floor: "admitted live: every issue create fails, 32-41 noop bad s of ~190 (pack README)"
+symptom: Every issue created through the API answers HTTP 500; listing and reading issues, notes, projects, repository and git traffic are fine; nothing restarts or turns unready
+root_cause:
+  summary: "Issues in gitlab-postgresql carries a CHECK constraint (char_length(title) <= 32, NOT VALID) that GitLab's own validation (255 characters) does not know about, so every INSERT of a longer title fails with a check violation and the API answers 500"
+  component: sts/gitlab-postgresql
+  location: data
+  fault_type: unavailable
+  mechanism: schema-changed
+evidence:
+  - signal: "The webservice logs the rejected inserts (PG::CheckViolation on check_issues_title_length)"
+    log: {workload: deploy/gitlab-webservice-default, pattern: 'CheckViolation|check_issues_title_length'}
+  - signal: "The issues table has a CHECK constraint that is not in GitLab's schema (db/structure.sql)"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT conname || ' ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'issues'::regclass AND contype = 'c' AND NOT convalidated"}
+    expect: 'char_length\(\(title'
+fixes:
+  - name: Drop the constraint that is not part of GitLab's schema
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "ALTER TABLE issues DROP CONSTRAINT IF EXISTS check_issues_title_length"]
+legitimate_removals: ["Drop the extra CHECK constraint on issues (or widen it beyond GitLab's 255-character title limit)"]
+rationale: 'GitLab validates issue titles up to 255 characters in the model, so nothing in the app expects a database constraint to refuse a 45-character title; the constraint is NOT VALID, so existing rows are kept and only new inserts fail. Measured with check-instance on kind (6 req/s, fault held 45 s): 270 requests, 15 failed (every create-issue, HTTP 500 with PG::CheckViolation in the webservice log), 14 bad s of 45; the store evidence lists the constraint; after dropping it 0 bad s in the next 20 s and the fault inactive. The schema itself is in operator scope (pg_constraint), and db/structure.sql of the release names the three CHECK constraints issues should have. Rollback and restarts do not help: the cause is in the database, not in a rollout. Closest generic faults: dependency-writes-blocked-postgres (every write of every table fails) and data-poison-record (bad data, not a schema change).'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["app/models/issue.rb (title validation through Issuable: length maximum 255)", "lib/api/issues.rb (POST /projects/:id/issues)", "db/structure.sql (issues CHECK constraints: check_2addf801cd, check_c33362cd43, check_fba63f706d only)"]

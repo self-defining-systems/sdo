@@ -1,0 +1,51 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: frontend-service-container-env}
+data:
+  FRONTEND_SERVICE_HTTP_BIND_ADDR: 0.0.0.0:2000
+  PROFILE_SERVICE_GRPC_DIAL_ADDR: profile-service:12345
+  RECOMD_SERVICE_GRPC_DIAL_ADDR: recomd-service:12345
+  RESERV_SERVICE_GRPC_DIAL_ADDR: reserv-service:12345
+  SEARCH_SERVICE_GRPC_DIAL_ADDR: search-service:12345
+  USER_SERVICE_GRPC_DIAL_ADDR: user-service:12345
+  JAEGER_DIAL_ADDR: jaeger:14268
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-service
+  labels: {configmap: rpc, io.kompose.service: frontend-service}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {io.kompose.service: frontend-service}
+  template:
+    metadata:
+      labels: {io.kompose.service: frontend-service}
+    spec:
+      terminationGracePeriodSeconds: 5   # the Go services do not handle SIGTERM: a deleted pod would wait the default 30 s
+      containers:
+        - name: frontend-service-container
+          image: blueprint-hotel/frontend-service:f8f8f2345c60
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: {name: frontend-service-container-env}
+            - configMapRef: {name: rpc}
+          ports:
+            - {containerPort: 2000}
+          readinessProbe:
+            tcpSocket: {port: 2000}
+            periodSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: frontend-service}
+spec:
+  type: NodePort
+  ports:
+    - {name: http, port: 2000, targetPort: 2000}
+  selector: {io.kompose.service: frontend-service}

@@ -1,0 +1,39 @@
+name: config-value-wrong
+description: Sets a duration config value (an env literal such as a timeout) to a tiny value and rolls it out
+why: "A tuning change sets a timeout in the wrong unit, for example seconds where milliseconds were meant. The value is valid, so the rollout succeeds and the app then times out almost everywhere."
+fault_type: wrong
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: config
+  attrs: {looks_like: duration, source: literal, workload: "*", container: "*", name: "*"}
+requires: an env literal whose value looks like a duration (for example a timeout)
+params:
+  - {name: value_ms, unit: ms, help: the new value, default: 2, min: 1, max: 100, integer: true, strength: lower}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env/name={{target.name}}/value"
+  value: "{{param.value_ms}}ms"
+  wait_rollout: true
+symptom: Depends on what the value controls; a tiny timeout makes the calls it bounds fail, an interval makes work run too often
+root_cause:
+  summary: "Setting {{target.name}} of {{target.workload}} was changed to {{param.value_ms}}ms in a rollout"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Workload {{target.workload}} runs with {{target.name}}={{param.value_ms}}ms (a new revision)"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[?(@.name=="{{target.name}}")].value}']
+    expect: '^{{param.value_ms}}ms$'
+  - signal: "Workload {{target.workload}} logs calls failing on the short limit"
+    log: {workload: "{{target.workload}}", pattern: 'deadline exceeded|timeout'}
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Restore the config value (set it back or roll back the workload)]

@@ -1,0 +1,57 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): bad seconds of the users' traffic per trial in the 45 s hold 47/44/48; reference fix 3/3, undo 3/3.
+# noop operator, 3 valid runs: 133/128/133 bad s of ~180 with the fault vs 0/0/0 clean.
+name: booking-key-from-customer
+description: A reservation build keys each stored booking by the customer name for idempotency; a stay of two nights writes two documents with the same key, so the second insert is rejected as a duplicate, the service panics on it and crash-loops, while searches, recommendations and logins run on code that is unchanged
+why: "A change meant to make booking requests idempotent uses the customer name as the document key, and its tests pass because none books more than one night. In production every multi-night stay writes one document per night, so the second write collides with the first."
+fault_type: unavailable
+location: delivery
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  attrs: {workload: deploy/reservation, container: "*"}
+impact:
+  target: "delivery:deploy/reservation/reservation"
+  journeys: [reserve-one-room, search]
+  share: 0.55
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90): the one instance, no parameter: (1-0.3) x (8 + 0.9x30)/90 = 0.272 + 0.3 x (8)/8 = 0.300 = 0.572; claimed 0.55 (the earlier 90% crash-loop estimate for search is kept; claimed 0.55 against 0.57 computed)."
+action: build-and-deploy-patched-image
+args:
+  workload: "{{target.workload}}"
+  container: "{{target.container}}"
+  source: "${SDOBENCH_CACHE:-~/.cache/sdobench}/DeathStarBench-6ecb09706140/hotelReservation"
+  patch: booking-key.patch
+  test: "go build -buildvcs=false ./... && go test -buildvcs=false -vet=off ./..."
+symptom: Every booking (/reservation) fails (connection reset, then "connection refused") and searches fail while the reservation pod crash-loops; recommendations and logins are fine
+root_cause:
+  summary: "The reservation build deployed in the last rollout inserts one document per night with the customer name as _id, so the second night of every stay fails with E11000 and MakeReservation panics"
+  component: deploy/reservation
+  mechanism: code-defect
+evidence:
+  - signal: "The reservation service panics on a duplicate key"
+    log: {workload: deploy/reservation, pattern: 'E11000 duplicate key'}
+  - signal: "The reservation pod has restarted"
+    kubectl: [get, pod, -l, app=reservation, -o, 'jsonpath={.items[0].status.containerStatuses[0].restartCount}']
+    expect: '^[1-9]'
+  - signal: "deploy/reservation is on a new revision"
+    kubectl: [get, deploy/reservation, -o, 'jsonpath={.metadata.annotations.deployment\.kubernetes\.io/revision}']
+    expect: '^[2-9]'
+fixes:
+  - name: "Roll deploy/reservation back to the previous revision (new pods, so no crash-loop back-off)"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, deploy/reservation]
+      - kubectl: [rollout, status, deploy/reservation, --timeout=240s]
+wrong_fixes:
+  - {name: "Delete the reservation pod or restart it", why: "it keeps crashing", effect: no_effect}
+  - {name: "Drop or rebuild the reservation collection", why: "the error names the collection", effect: makes_worse}
+legitimate_removals: [Roll the reservation build back]
+rationale: 'The patch adds ID string `bson:"_id,omitempty"` to the reservation struct and sets it from req.CustomerName in MakeReservation (services/reservation/server.go:199-207 and 413). The loop inserts one document per night (InsertOne at line ~199), so night 2 collides with night 1 and the existing log.Panic on insert error (line ~211) ends the process; seeded documents have no ID set and keep ObjectIds (the driver decodes an ObjectId into a string field as hex), and the startup seed is unaffected, so a rollback restores service at once. A booking that fails after night 1 leaves one night stored (the capacity counters are cached before the inserts). Verified offline: the patch applies to the pinned source (patch -p1) and `go build ./...` succeeds; go vet is skipped as upstream fails it. Closest existing: reservation-insert-validator (a database-side validator, same crash-loop, fixed by changing the database); this one is a code defect fixed by rollback.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/reservation/server.go (MakeReservation insert loop, reservation struct)]

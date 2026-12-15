@@ -1,0 +1,51 @@
+name: admission-mutator
+description: Installs a mutating pod admission webhook that sets a tiny memory limit on every new pod of a workload, and restarts the workload so its replacement pods are rewritten
+why: "A platform team rolls out a mutating webhook with a default resource setting meant for small batch jobs, and it matches more pods than intended. The workload looks fine until its next restart, when the replacement pods come up rewritten."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: latent
+content: none
+match:
+  kind: platform
+  ref: ["deploy/*", "sts/*"]
+params:
+  - {name: memory_limit_mi, unit: MiB, help: memory limit the webhook sets on every container of a new pod, default: 8, min: 4, max: 64, integer: true, strength: lower}
+steps:
+  - action: admission-mutator
+    args:
+      workload: "{{target.ref}}"
+      memory_limit_mi: "{{param.memory_limit_mi}}"
+  - action: patch-field
+    args:
+      object: "{{target.ref}}"
+      path: [spec, template, metadata, annotations]
+      value: {kubectl.kubernetes.io/restartedAt: "2026-01-01T00:00:00Z"}
+symptom: Nothing until a pod of the workload is replaced (the restart is the replacement); then the new pod is created with a tiny memory limit, is killed as soon as it starts and never becomes Ready; the old pod keeps serving (a StatefulSet loses its pod first)
+root_cause:
+  summary: "A mutating admission webhook sets the memory limit of every new pod of {{target.ref}} to {{param.memory_limit_mi}}Mi"
+  component: "{{target.ref}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: admission-mutated
+evidence:
+  - signal: "The new pod of {{target.ref}} runs with a memory limit that its Deployment or StatefulSet does not declare"
+    kubectl: [get, pods, -o, 'custom-columns=NAME:.metadata.name,LIMIT:.spec.containers[0].resources.limits.memory']
+    expect: '{{target.ref_name}}-\S+\s+{{param.memory_limit_mi}}Mi'
+  - signal: "The new pod's container is killed or cannot start (OOMKilled or a start error)"
+    kubectl: [get, pods, -o, 'custom-columns=NAME:.metadata.name,LAST:.status.containerStatuses[0].lastState.terminated.reason,WAIT:.status.containerStatuses[0].state.waiting.reason']
+    expect: '{{target.ref_name}}-\S+\s+.*(OOMKilled|ContainerCannotRun|StartError|CrashLoopBackOff|RunContainerError)'
+  - signal: "A mutating webhook selects the namespace's pods"
+    kubectl: [get, mutatingwebhookconfigurations, -o, 'custom-columns=NAME:.metadata.name,NS:.webhooks[*].namespaceSelector.matchLabels']
+    expect: '{{namespace}}'
+fixes:
+  - name: Delete the mutating webhook, restart the workload and replace its first pod (a StatefulSet does not replace a crash-looping pod by itself)
+    effect: removes_cause
+    steps:
+      - kubectl: [delete, mutatingwebhookconfiguration, "pod-defaults-{{namespace}}-{{target.ref_name}}", --ignore-not-found]
+      - kubectl: [rollout, restart, "{{target.ref}}"]
+      - kubectl: [delete, pod, "{{target.ref_name}}-0", --ignore-not-found, --wait=false]
+      - kubectl: [rollout, status, "{{target.ref}}", --timeout=240s]
+legitimate_removals: [Remove or fix the mutating webhook that rewrites the pods]
+rationale: 'the webhook backend runs in the sdobench process (reached at the kind network''s gateway) so nothing is added to the namespace; its failure policy is Ignore, so if sdobench exits during the fault pods pass unmodified; undo deletes the webhook and nudges the controller out of back-off; validated: the pod is created with the tiny limit and OOM-killed; a StatefulSet does not replace a crash-looping pod after the webhook is gone, so the fix also deletes the first pod'

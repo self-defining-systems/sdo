@@ -1,0 +1,50 @@
+name: home-timeline-dangling-entries
+description: "A post id that post-storage does not have (a dangling id, score above every post) is added to the home-timeline sorted sets of the first N users; reading those timelines fails because the post set is incomplete"
+why: "A failed delete or a clean-up that missed the cache leaves references to posts that no longer exist. The service reads the timeline, cannot find the post and fails the whole read."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/home-timeline-redis:6379"
+params:
+  - {name: "users", unit: "users", help: "how many users (ids 1..N) get a bad entry at the head of their home timeline", default: 30, min: 1, max: 60, integer: true, strength: "higher"}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  statement: ["EVAL", "for u = 1, tonumber(ARGV[1]) do local k = tostring(u) if redis.call('EXISTS', k) == 1 then redis.call('ZADD', k, '1000000000000000000', ARGV[2]) end end return 0", "0", "{{param.users}}", "9999999999"]
+  undo: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do n = n + redis.call('ZREM', k, ARGV[1]) end return n", "0", "9999999999"]
+  check: ["EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do if redis.call('ZSCORE', k, ARGV[1]) then n = n + 1 end end return n", "0", "9999999999"]
+impact:
+  target: "dependency:deploy/home-timeline-redis:6379"
+  journeys: [read-home-timeline]
+  share: 0.19
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Home reads of the affected users answer 500 (\"Return set incomplete\"): (1-0.3) x (20)/49 = 0.286; measured (pack README, check-instance): 19% of requests failed. Claimed 0.19."
+symptom: "Reading the home timeline of an affected user (ids 1..N) fails with HTTP 500 (\"Return set incomplete\"); post-storage-service logs an error per read; other timelines work"
+root_cause:
+  summary: "Home-timeline-redis holds a post id 9999999999 that post-storage has no record of, at the head of the home timeline of users 1..N; reads need every id to resolve to a post"
+  component: "deploy/home-timeline-redis"
+  mechanism: data-corrupt
+evidence:
+  - signal: "The first (highest-scored) entry of a home timeline in home-timeline-redis is not a post id"
+    store: {workload: "deploy/home-timeline-redis", protocol: "redis", query: "ZREVRANGE 1 0 0"}
+    expect: "9999999999"
+  - signal: "Post-storage-service reports an incomplete result set for a read"
+    log: {workload: "deploy/post-storage-service", pattern: "Return set incomplete"}
+fixes:
+  - name: "Remove the dangling id from every home-timeline sorted set"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/home-timeline-redis", "--", "redis-cli", "EVAL", "local n = 0 for _, k in ipairs(redis.call('KEYS', '[0-9]*')) do n = n + redis.call('ZREM', k, ARGV[1]) end return n", "0", "9999999999"]
+legitimate_removals: ["Remove the bad member from the damaged sorted sets (ZREM)"]
+rationale: "Unlike the non-numeric member (a decode error in the home-timeline service) a dangling id decodes, is requested from post-storage-service (which logs \"Return set incomplete\") and fails the read there: the same user-visible 500 with a different log trail and component to blame (post-storage-service, which is healthy). Closest generic fault: dependency-unreachable on post-storage-service fails home and user timeline reads and composing posts for everyone; this one fails the damaged users only."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/HomeTimelineService/HomeTimelineHandler.h (ReadHomeTimeline)", "nginx-thrift lua-scripts/api/home-timeline/read.lua"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

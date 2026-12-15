@@ -1,0 +1,17 @@
+name: gitlab
+up: ./up.sh
+down: ./down.sh
+entry:
+  service: gitlab-webservice-default
+  port: 8181
+journeys: journeys.yaml
+images: ./images.sh
+# Speed settings (docs/app-packs.md, "Speed"): flag defaults, objects the app changes by itself,
+# and the data stores sdobench snapshots once per deploy and restores instead of redeploying.
+defaults:
+  lane-pods: 15
+  stuck-share: 0.7  # a full outage still lets ~20% of seconds through on kept-alive connections (noop: 79-83% bad)
+  reset-every: 0   # a redeploy costs ~5 min; runs that touch data restore the stores instead
+stores:
+  - {name: postgres, driver: postgres, pod: gitlab-postgresql-0, container: postgresql, database: gitlabhq_production, user: gitlab, dir: /var/lib/postgresql/data, ignore_schemas: [gitlab_partitions_dynamic]}
+  - {name: redis, driver: redis, pod: gitlab-redis-0, container: redis, password_env: REDIS_PASSWORD, dir: /data}

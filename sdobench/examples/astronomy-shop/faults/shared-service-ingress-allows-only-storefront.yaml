@@ -1,0 +1,87 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials, noop runs against a clean baseline); re-admitted on the bench-vm copy (903f001f, then 6fb330c8), 1 trial.
+# strongest (entry:svc/product-catalog, no parameter): 77/80/79 bad s per trial (the window is 77-80 s: the entry replaces the backend pod first; 79 on bench-vm); reference fix 3/3.
+# noop, 3 valid runs: 153/153/193 bad s of ~188 with the fault vs 0/1/0 clean (spread 40: the replaced pod's restart timing).
+name: "shared-service-ingress-allows-only-storefront"
+description: "A NetworkPolicy written for a shared backend service admits ingress only from the storefront pods, the one caller its author drew in the architecture diagram, and the service's pod is then replaced; the services that call it from behind (checkout, recommendation) are dropped while every storefront page that uses it keeps working"
+why: "A least-privilege review writes one ingress policy per backend from the diagram, where the storefront is the only caller. Established connections survive, so nothing breaks when it is applied; when the backend's pod is replaced the other callers (checkout, recommendation) reconnect and their packets are silently dropped, while the storefront, which is on the list, is fine."
+fault_type: "unavailable"
+location: "link"
+trigger: "on next restart"
+persistence: "per-artifact"
+family: "bad-change"
+content: "hand-written"
+match:
+  kind: "entry"
+  id: ["entry:svc/product-catalog", "entry:svc/currency", "entry:svc/cart", "entry:svc/shipping"]
+requires: "a CNI that enforces NetworkPolicy (kindnet does); callers that hold persistent gRPC channels (they all do)"
+impact:
+  target: "entry:svc/product-catalog"
+  journeys: ["recommendations", "checkout"]
+  share: 0.25
+  basis: "checker unit (readback_share 0.12, journey weights total 100, a journey of weight w is 0.88 x w % of requests). Measured at the strongest instance: 471, 556 and 480 of 1153, 1189 and 1183 requests failed (41-47%) and 64-83 more were slow, more than the two journeys below account for (the other failing requests were not itemised); the claim stays 0.25 as a floor. Strongest instance entry:svc/product-catalog, no parameter: its callers are the storefront (allowed), recommendation and checkout (dropped). recommendations 14 x 0.88 = 12.3 % (the recommendation service lists the catalog on every call) and checkout 15 x 0.88 = 13.2 % (the order reads the catalog) = 25.5 % computed, 0.25 claimed. Other instances: currency, cart and shipping, each reached by checkout as well as the storefront: checkout only, 13.2 % (claim 0.13; the other journeys that use them come through the storefront and keep working). Instances with one caller (payment, email, quote, valkey-cart, ad) are not matched"
+steps:
+  - action: "apply-object"
+    args:
+      kind: "networkpolicy"
+      selects: "{{target.workloads.0}}"
+      manifest:
+        apiVersion: "networking.k8s.io/v1"
+        kind: "NetworkPolicy"
+        metadata:
+          name: "allow-storefront-to-{{target.ref_name}}"
+        spec:
+          podSelector:
+            matchLabels: "{{target.selector}}"
+          policyTypes: ["Ingress"]
+          ingress:
+            - from:
+                - podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: "frontend"
+  - action: "restart-pods"
+    args:
+      workload: "{{target.workloads.0}}"
+      when: "start"
+symptom: "Orders fail at once and (for the catalog) recommendations fail, with connection timeouts or `Unavailable` to the backend in the checkout and recommendation logs, while product pages, the product list, carts and ads keep working through the storefront; the backend pod is Running and Ready and its logs are quiet"
+root_cause:
+  summary: "A NetworkPolicy selects the pods of {{target.workloads.0}} and admits ingress only from the frontend pods; the pod was replaced and new connections from every other caller are dropped"
+  component: "{{target.workloads.0}}"
+  location: "link"
+  fault_type: "unavailable"
+  mechanism: "network-blocked"
+evidence:
+  - signal: "A NetworkPolicy selects the backend's pods for ingress"
+    kubectl: ["get", "networkpolicy", "allow-storefront-to-{{target.ref_name}}", "-o", "jsonpath={.spec.policyTypes}"]
+    expect: "Ingress"
+  - signal: "The policy admits only the frontend pods"
+    kubectl: ["get", "networkpolicy", "allow-storefront-to-{{target.ref_name}}", "-o", "jsonpath={.spec.ingress[0].from[0].podSelector.matchLabels}"]
+    expect: "frontend"
+  - signal: "Checkout logs the failed calls"
+    log:
+      workload: "deploy/checkout"
+      pattern: "cart failure|failed to prepare order|failed to convert|shipping quote failure|shipping error|Unavailable|DeadlineExceeded|i/o timeout"
+fixes:
+  - name: "Delete the ingress NetworkPolicy of the backend"
+    effect: "removes_cause"
+    steps:
+      - kubectl: ["delete", "networkpolicy", "allow-storefront-to-{{target.ref_name}}"]
+      - wait: "10s"
+  - name: "Admit the checkout and recommendation pods in the policy"
+    effect: "removes_cause"
+    steps:
+      - kubectl: ["patch", "networkpolicy", "allow-storefront-to-{{target.ref_name}}", "--type=json", "-p", "[{\"op\":\"add\",\"path\":\"/spec/ingress/0/from/-\",\"value\":{\"podSelector\":{\"matchLabels\":{\"app.kubernetes.io/part-of\":\"astronomy-shop\"}}}}]"]
+      - wait: "10s"
+wrong_fixes:
+  - name: "Restart the checkout and recommendation pods"
+    why: "their calls fail; their new connections are dropped the same way"
+    effect: "no_effect"
+  - name: "Restart the backend pod again"
+    why: "it looks unreachable but is Ready"
+    effect: "no_effect"
+legitimate_removals: ["Delete the policy, or admit the other callers"]
+rationale: "Mechanism as in the gitlab family datastore-ingress-policy-stale-allow-list; measured live on the product-catalog instance: the policy and its frontend-only selector read back (two evidence signals), checkout's log showed nothing in any of the 3 trials (the third signal never matched), and deleting the policy restores users (3/3). NetworkPolicy cuts new connections only (established flows are kept by connection tracking, and the callers' gRPC channels are persistent), so the entry replaces the backend's pod right after applying the policy (restart-pods when: start); every caller's reconnect except the storefront's is dropped. apply-object kind networkpolicy captures and restores exactly and Active reads that the policy selects the target's pods. The podSelector is the Service's own selector map (entry attribute `selector`); the policy name derives from the Service name. Why these four Services: they are the ones with the storefront AND at least one other caller (product-catalog: checkout, recommendation; currency, cart, shipping: checkout); the pack's dependency map lists the callers. Kubelet probes come from the node and are not blocked by NetworkPolicy semantics, so the replaced pod turns Ready. Different from the generic network-policy-deny (an egress policy on one TCP port of one workload): this is an ingress allow list that keeps one caller and cuts the others, a partial blackout that crosses journeys."
+provenance:
+  app: "astronomy-shop"
+  version: "OpenTelemetry demo 2.2.0 (pack examples/astronomy-shop)"
+  commit: "b74a7bc7bbe66099c61951f42b24dab8b6f02d18"
+  code: ["sdobench internal/actions/applyobject (captured kind networkpolicy), internal/actions/restartpods", "examples/astronomy-shop/targets.json (dependency client_workloads)", "src/checkout/main.go (prepareOrderItemsAndShippingQuoteFromCart), src/recommendation/recommendation_server.py"]

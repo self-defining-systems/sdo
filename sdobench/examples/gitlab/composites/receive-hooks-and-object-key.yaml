@@ -1,0 +1,12 @@
+name: receive-hooks-and-object-key
+description: Long repository writes and object storage authentication errors can both look like a single web or dependency incident.
+composer: named
+members:
+  - name: hooks
+    template: gitaly-pre-receive-hook-hangs
+    target: "dependency:sts/gitlab-gitaly:8075"
+  - name: objects
+    template: objectstore-key-rotated
+    target: "dependency:sts/gitlab-objectstore:8333"
+    apart_from: [hooks]
+rationale: Long repository writes and object storage authentication errors can both look like a single web or dependency incident.

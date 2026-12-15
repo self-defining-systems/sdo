@@ -1,0 +1,10 @@
+/bin/
+/viewer/node_modules/
+*.test
+*.out
+.env
+/results/
+/.claude/worktrees/
+/.claude/settings.local.json
+/sdobench
+/sdobench-bench

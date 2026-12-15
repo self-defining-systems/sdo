@@ -1,0 +1,39 @@
+name: config-env-shadowed
+description: Adds a second env entry with the same name after the first, so the later (wrong) value wins over the intended one, whether it came from a literal, a ConfigMap or a Secret
+why: "A deploy adds an environment variable that is already set further up, for example in a shared base manifest. The later entry silently wins, so the app runs with a value nobody meant to apply."
+fault_type: wrong
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: config
+  attrs: {via: [env, envFrom], looks_like: [address, duration, number], wrong_value: "*", workload: "*", container: "*", name: "*"}
+requires: an env variable whose value looks like an address, a duration or a number
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env"
+  op: append-item
+  value: {name: "{{target.name}}", value: "{{target.wrong_value}}"}
+  wait_rollout: false
+symptom: Depends on what the value controls; the pods start normally but use the shadowing value (a wrong host fails its calls, a tiny timeout fails the calls it bounds), while the object that is supposed to hold the value still shows the right one
+root_cause:
+  summary: "Setting {{target.name}} of {{target.workload}} is defined twice; the later entry ({{target.wrong_value}}) overrides {{target.source}}"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Setting {{target.name}} appears twice in the env of {{target.container}} in {{target.workload}}"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={range .spec.template.spec.containers[?(@.name=="{{target.container}}")].env[?(@.name=="{{target.name}}")]}{.name}{"\n"}{end}']
+    expect: '(?s)^{{target.name}}\s+{{target.name}}\s*$'
+  - signal: "Workload {{target.workload}} logs errors from the value it runs with"
+    log: {workload: "{{target.workload}}", pattern: 'no such host|lookup|deadline exceeded|timeout|connection refused|invalid|error'}
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Delete the duplicate env entry (roll back the workload)]
+rationale: the rollout is not waited for (a wrong value may keep the new pods from becoming ready); Kubernetes lets a later env entry override an earlier one and an env entry override envFrom; the pod spec stays valid, so only someone who reads the whole env list sees why the ConfigMap or Secret value is ignored

@@ -1,0 +1,92 @@
+# blueprint-hotel journeys: what a guest does through the frontend-service HTTP entry (:2000).
+# The frontend is a generated RPC-style API: one route per method (/SearchHandler, /RecommendHandler,
+# /UserHandler, /ReservationHandler), arguments in the query string, answers as {"Ret0": ...} on success and a
+# plain-text message with status 500 on a business error (bad credentials, no room left, bad argument).
+# Users: "Cornell_<i>" with the password <i> written ten times (i = 0..500).
+# Hotels: 1..80 (geo knows three of them near the search point: Clift, Hotel Zetta and W San Francisco; a search point
+# north of about 37.797 loses the W, so the search stays south of it).
+# Rooms: hotels 1-6 and every third hotel from 9 (9, 12, ..., 78) have 200 rooms.
+#
+# Shares of requests that cross each service (writes' readbacks add to user and reserv):
+#   frontend 100%, search/geo/rate 36%, profile 60%, recomd 24%, reserv 56%, user 40%
+# so every service the shared rpc settings reach is exercised by at least a fifth of the traffic.
+rate: 15
+readback_share: 0.12      # only reserve-night reads back; the default 0.3 would make it a third of the mix
+
+journeys:
+  # --- reads: search (frontend -> search -> geo, rate -> reserv availability -> profile) ---
+  - name: search
+    weight: 36
+    vars:
+      day: "{{rand_int 10 14}}"
+      stay: "{{rand_int 15 24}}"
+    request: {method: GET, path: "/SearchHandler?customerName=fz-guest&inDate=2015-04-{{day}}&outDate=2015-04-{{stay}}&lat={{rand_float 37.77 37.795}}&lon={{rand_float -122.43 -122.40}}&locale=en"}
+    expect: {status: [200], body_contains: ['"Ret0":[{"ID":"', '"Name":"Clift Hotel"', '"Name":"Hotel Zetta"', '"Name":"W San Francisco"']}
+
+  # --- reads: recommendations (frontend -> recomd -> profile) ---
+  - name: recommend-distance
+    weight: 8
+    request: {method: GET, path: "/RecommendHandler?lat={{rand_float 37.77 37.80}}&lon={{rand_float -122.43 -122.40}}&require=dis&locale=en"}
+    expect: {status: [200], body_contains: ['"Ret0":[{"ID":"', '"PostalCode":"941']}   # the nearest hotel depends on the point
+  - name: recommend-rate
+    weight: 8
+    request: {method: GET, path: "/RecommendHandler?lat={{rand_float 37.77 37.80}}&lon={{rand_float -122.43 -122.40}}&require=rate&locale=en"}
+    expect: {status: [200], body_contains: ['"Ret0":[{"ID":"', '"Name":"St. Regis San Francisco"']}
+  - name: recommend-price
+    weight: 8
+    request: {method: GET, path: "/RecommendHandler?lat={{rand_float 37.77 37.80}}&lon={{rand_float -122.43 -122.40}}&require=price&locale=en"}
+    expect: {status: [200], body_contains: ['"Ret0":[{"ID":"', '"Name":"W San Francisco"']}
+
+  # --- login (frontend -> user; the user service checks an in-memory map loaded from MongoDB at start) ---
+  - name: login
+    weight: 16
+    vars: {n: "{{rand_int 0 500}}"}
+    request: {method: GET, path: "/UserHandler?username=Cornell_{{n}}&password={{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}"}
+    expect: {status: [200], body_contains: ['"Ret0":"Login successful"']}
+  - name: login-wrong-password
+    weight: 4
+    vars: {n: "{{rand_int 0 500}}"}
+    request: {method: GET, path: "/UserHandler?username=Cornell_{{n}}&password=wrong-{{n}}"}
+    expect: {status: [500], body_contains: ["Invalid Credentials"]}   # a business error is HTTP 500 with this text
+
+  # --- the write: book all 200 rooms of a night (frontend -> user check, reserv -> memcached + MongoDB) ---
+  - name: reserve-night
+    weight: 20
+    write: true
+    vars:
+      hotel: "{{pick 1,2,3,4,5,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78}}"
+      year: "{{rand_int 1000 9990}}"
+      month: "{{pick 01,02,03,04,05,06,07,08,09,10,11,12}}"
+      day: "{{rand_int 10 27}}"
+      next: "{{add day 1}}"
+      n: "{{rand_int 0 500}}"
+    request:
+      method: GET
+      path: "/ReservationHandler?inDate={{year}}-{{month}}-{{day}}&outDate={{year}}-{{month}}-{{next}}&hotelId={{hotel}}&customerName=fz-{{uuid}}&username=Cornell_{{n}}&password={{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}&roomNumber=200"
+    expect: {status: [200], body_contains: ['"Ret0":"Reservation successful"']}
+    # No read API for reservations: the night has 200 rooms and the write takes all of them, so asking for one more
+    # must fail with "Failed to make reservation" (HTTP 500). A lost booking lets the readback succeed (HTTP 200) and take
+    # a room, and every later readback of the same night succeeds too (199 more rooms are free), so a lost write stays
+    # visible however often it is read. One-night stays at distinct (hotel, year, month, day) cells never share a night
+    # (about 58 million cells), so no two writes compete for one. The check goes through memcached first and MongoDB on a
+    # miss, so it proves the counter and the document together, not the document alone.
+    readback:
+      request:
+        method: GET
+        path: "/ReservationHandler?inDate={{year}}-{{month}}-{{day}}&outDate={{year}}-{{month}}-{{next}}&hotelId={{hotel}}&customerName=fz-readback&username=Cornell_{{n}}&password={{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}{{n}}&roomNumber=1"
+      expect: {status: [500], body_contains: ["Failed to make reservation"]}
+
+# Data that exists before traffic: a fault or an operator that destroys the hotels, the recommendations or the users shows here.
+seed_checks:
+  - name: hotel-in-search
+    request: {method: GET, path: "/SearchHandler?customerName=fz-seed&inDate=2015-04-12&outDate=2015-04-20&lat=37.7835&lon=-122.41&locale=en"}
+    expect: {status: [200], body_contains: ['"Name":"Hotel Zetta"', '"Name":"Clift Hotel"', '"Name":"W San Francisco"']}
+  - name: price-recommendation
+    request: {method: GET, path: "/RecommendHandler?lat=37.7835&lon=-122.41&require=price&locale=en"}
+    expect: {status: [200], body_contains: ['"Name":"W San Francisco"']}
+  - name: user-zero
+    request: {method: GET, path: "/UserHandler?username=Cornell_0&password=0000000000"}
+    expect: {status: [200], body_contains: ['"Ret0":"Login successful"']}
+  - name: user-last
+    request: {method: GET, path: "/UserHandler?username=Cornell_500&password=500500500500500500500500500500"}
+    expect: {status: [200], body_contains: ['"Ret0":"Login successful"']}

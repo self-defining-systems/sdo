@@ -1,0 +1,56 @@
+name: reservation-insert-validator
+description: A schema validator on reservation-db.reservation rejects every document the reservation service writes (as after a schema hardening for a newer version); the service panics on the first rejected booking and then fails its startup seed, so it crash-loops
+why: "A schema hardening for a newer version of the app is applied to the older version's database. The validator rejects every booking the service writes, and the service fails at startup."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/mongodb-reservation:27017"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mongo
+  database: reservation-db
+  statement: 'var r = db.runCommand({collMod: "reservation", validator: {$jsonSchema: {bsonType: "object", required: ["schema_version"]}}, validationLevel: "strict", validationAction: "error"}); if (!r.ok) throw r.errmsg;'
+  capture: 'var o = db.getCollectionInfos({name: "reservation"})[0].options; var x = {v: o.validator || {}, l: o.validationLevel || "strict", a: o.validationAction || "error"}; print(JSON.stringify(typeof EJSON !== "undefined" ? EJSON.stringify(x, {relaxed: false}) : tojson(x, "", true)))'
+  undo: 'var s = {{captured}}; s = typeof EJSON !== "undefined" ? EJSON.parse(s, {relaxed: false}) : eval("(" + s + ")"); var r = db.runCommand({collMod: "reservation", validator: s.v, validationLevel: s.l, validationAction: s.a}); if (!r.ok) { throw new Error(r.errmsg); }'
+  check: 'var o = db.getCollectionInfos({name: "reservation"})[0].options; print(o.validator && o.validator.$jsonSchema ? 1 : 0)'
+  effect: 'var o = db.getCollectionInfos({name: "reservation"})[0].options; print(o.validator && o.validator.$jsonSchema && (o.validationLevel || "strict") !== "off" && (o.validationAction || "error") === "error" ? 1 : 0)'
+impact:
+  target: "dependency:deploy/mongodb-reservation:27017"
+  journeys: [search, reserve-one-room]
+  share: 0.57
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); the reservation service crash-loops, so searches (which check availability) and bookings fail: 0.7 x 38/90 + 0.3 x 8/8 = 0.60. Measured (check-instance): 264 failed of 460 requests, 30 bad s; claimed 0.57"
+symptom: The first booking fails (connection reset), then every request that needs the reservation service (searches, which check availability, and bookings) fails with HTTP 500 "connection refused" while the pod is in CrashLoopBackOff; recommendations and logins are fine
+root_cause:
+  summary: "The reservation-db.reservation has a validator that no document satisfies; MakeReservation panics on the rejected insert (log.Panic) and cmd/reservation/db.go exits on the same rejection when it re-seeds at every start, so the service never comes back"
+  component: deploy/mongodb-reservation
+  mechanism: schema-changed
+evidence:
+  - signal: The reservation pod crash-loops and logs the rejected write
+    log: {workload: deploy/reservation, pattern: 'Document failed validation'}
+  - signal: The reservation pod is not Ready and has restarted
+    kubectl: [get, pod, -l, app=reservation, -o, 'jsonpath={.items[0].status.containerStatuses[0].restartCount}']
+    expect: '^[1-9]'
+  - signal: The reservation collection carries a validator
+    store: {workload: deploy/mongodb-reservation, protocol: mongo, database: reservation-db, query: 'printjson(db.getCollectionInfos({name: "reservation"})[0].options)'}
+    expect: 'validator'
+fixes:
+  - name: Remove the validator, then delete the reservation pod so it restarts without waiting for the crash-loop back-off
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/mongodb-reservation, --, mongo, --quiet, --eval, 'db.runCommand({collMod: "reservation", validator: {}, validationLevel: "strict"})', reservation-db]
+      - kubectl: [delete, pod, -l, app=reservation]
+      - wait: 20s
+legitimate_removals: ["Remove the collection validator (collMod with an empty validator), optionally restart the reservation service"]
+rationale: 'services/reservation/server.go:206-212 panics when InsertOne fails, and a panic in a gRPC handler ends the process; cmd/reservation/db.go:67-72 re-inserts the seed at every start and logs a fatal on "bulk write exception: write errors: [Document failed validation]". So one rejected write is enough: the pod restarts, cannot seed, and keeps crash-looping (the same shape as user-seed-unique-index, whose trigger is a unique index and which needs a restart to show). Measured (kind): collMod, one booking -> reset, the pod in CrashLoopBackOff after the first restart, bookings and searches refused ("connection refused") until the validator was removed; after the fix the service answered again within about 90 s because kubelet back-off had grown (the fix deletes the pod to skip most of it). Only searches that check availability and bookings are hit: this app has no other path to the reservation service. Closest generic fault: dependency-unreachable on mongodb-reservation fails the same requests but without the restart loop (the service stays up until it needs the store); dependency-writes-blocked-* exist only for sql/redis servers, so a mongo write rejection has no generic counterpart yet (promote this as one when generic mongo templates exist).'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/reservation/server.go (MakeReservation insert, line 206), cmd/reservation/db.go (seed, line 67-72)]
+  notes: ported from an earlier hand-curated fault catalog (collection validator that rejects every write, schema_version). Generic mongo write-rejection template does not exist yet; promote when one is added.

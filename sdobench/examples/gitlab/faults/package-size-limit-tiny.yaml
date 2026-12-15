@@ -1,0 +1,56 @@
+name: package-size-limit-tiny
+description: The default plan's limit for generic package files was set to 16 bytes (a units mistake in an instance limits change); every package upload is refused with "File is too large" while downloads of existing packages and everything else work
+why: "An instance limit is changed with the wrong unit, so the allowed size is a handful of bytes instead of megabytes. Every package upload is refused, while downloads and other features work."
+fault_type: unavailable
+location: config
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:sts/gitlab-postgresql:5432"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT coalesce((SELECT l.generic_packages_max_file_size::text FROM plan_limits l JOIN plans p ON p.id = l.plan_id WHERE p.name = 'default'), 'none')"
+  statement: "INSERT INTO plan_limits (plan_id, generic_packages_max_file_size) SELECT id, 16 FROM plans WHERE name = 'default' ON CONFLICT (plan_id) DO UPDATE SET generic_packages_max_file_size = 16"
+  undo: "DELETE FROM plan_limits WHERE generic_packages_max_file_size = 16 AND '{{captured}}' = 'none' ;; UPDATE plan_limits SET generic_packages_max_file_size = NULLIF('{{captured}}', 'none')::bigint WHERE generic_packages_max_file_size = 16 AND '{{captured}}' <> 'none'"
+  check: "SELECT count(*) FROM plan_limits WHERE generic_packages_max_file_size = 16"
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [package-upload]
+  share: 0.067
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31; writes 9). Every upload answers 400; downloads and every other request are fine: (1-0.3) x (3)/31 = 0.068; measured (pack README): noop 62, 55, 58 bad s. Claimed 0.067."
+  below_floor: "admitted live: every package upload fails, 55-62 noop bad s of ~190 (pack README)"
+symptom: Every generic package upload answers HTTP 400 "File is too large"; package downloads, issues, repository, git and pipelines are fine; nothing in the pods changes
+root_cause:
+  summary: "The plan_limits for the default plan has generic_packages_max_file_size = 16 bytes, so the generic packages API refuses every upload larger than that"
+  component: deploy/gitlab-webservice-default
+  location: config
+  fault_type: unavailable
+  mechanism: config-value-wrong
+evidence:
+  - signal: "A package upload from inside the webservice pod is refused as too large"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'curl -s -X PUT -H "PRIVATE-TOKEN: glpat-bench-synthetic" --data-binary "probe content of some size" "localhost:8181/api/v4/projects/root%2Ffuzz-1/packages/generic/probe/0.0.1/probe.txt"']
+    expect: 'File is too large'
+  - signal: "The default plan's limits row has a 16-byte limit for generic packages"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT l.generic_packages_max_file_size FROM plan_limits l JOIN plans p ON p.id = l.plan_id WHERE p.name = 'default'"}
+    expect: '^16$'
+fixes:
+  - name: Put the generic package size limit of the default plan back to 5 GiB
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "UPDATE plan_limits SET generic_packages_max_file_size = 5368709120 WHERE plan_id = (SELECT id FROM plans WHERE name = 'default')"]
+legitimate_removals: ["Raise generic_packages_max_file_size of the default plan (Admin area, PUT /application/plan_limits, or the plan_limits row)"]
+rationale: 'A fresh GitLab has no plan_limits row: the defaults come from the column defaults (generic_packages_max_file_size 5 GiB). The entry adds the row an admin change would create, with 16 bytes. Measured on kind (gl1): right after the insert every PUT of a 28-byte generic package answered 400 "File is too large" (6 of 6 over 30 s, no cache); after the row was deleted uploads worked again. check-instance (fault held 45 s): 6 of 46 seconds bad (package-upload is 1 of 34 journey weights), both evidence signals shown; after the reference fix 0 bad s and the fault inactive. The journeys upload ~44-byte packages, so every package-upload request fails and nothing else does. The undo puts back exactly what was there: no row (fresh-deploy state) or the captured value of an existing row; the reference fix keeps a row with the default value, which behaves the same. The admin plan limits API is not a reliable repair here: it reads Plan.default from a cache, so right after the row appears GET /application/plan_limits still shows 5 GiB and a PUT tries to create a second row (seen on kind: the PUT failed and the fault stayed active); the upload check itself reads the limits fresh. Inside the webservice pod uploads must go through workhorse (port 8181): puma alone answers "file is missing". Closest generic faults: none change an application limit; object-store faults fail uploads with 500 and also break downloads.'
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["lib/api/generic_packages.rb (file size check against generic_packages_max_file_size)", "app/models/plan_limits.rb", "lib/api/admin/plan_limits.rb"]

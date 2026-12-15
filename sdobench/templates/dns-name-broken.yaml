@@ -1,0 +1,37 @@
+name: dns-name-broken
+description: Makes one dependency's Service name resolve to a wrong address for one client, through a hostAliases entry in the client's pod spec
+why: "A host entry or an override added for a test, or left behind from a migration, sends one client to the wrong address for a service. Other clients resolve it correctly, so the problem looks like a flaky dependency."
+fault_type: unavailable
+location: link
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: link
+  attrs: {client: "*", destination: "*", port: "*"}
+action: patch-field
+args:
+  object: "{{target.client}}"
+  path: [spec, template, spec, hostAliases]
+  value: [{ip: "192.0.2.1", hostnames: ["{{target.destination}}", "{{target.destination}}.{{namespace}}", "{{target.destination}}.{{namespace}}.svc", "{{target.destination}}.{{namespace}}.svc.cluster.local"]}]
+  wait_rollout: true
+symptom: The client's new connections to the dependency go to an address nobody answers on and time out; the dependency itself is healthy and other clients reach it
+root_cause:
+  summary: "Client {{target.client}} resolves {{target.destination}} to 192.0.2.1 through a hostAliases entry in its pod spec"
+  component: "{{target.client}}"
+  mechanism: dns-wrong
+evidence:
+  - signal: "The pod template of {{target.client}} has a hostAliases entry for {{target.destination}}"
+    kubectl: [get, "{{target.client}}", -o, 'jsonpath={.spec.template.spec.hostAliases}']
+    expect: '192\.0\.2\.1'
+  - signal: "Client {{target.client}} logs calls to {{target.destination}} timing out"
+    log: {workload: "{{target.client}}", pattern: 'deadline exceeded|i/o timeout|timeout|no route|dial'}
+fixes:
+  - name: "Roll {{target.client}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.client}}"]
+      - kubectl: [rollout, status, "{{target.client}}", --timeout=240s]
+legitimate_removals: [Remove the hostAliases entry (roll back the workload)]
+rationale: a stale hosts entry baked into one workload's pod spec; the name is right in cluster DNS and wrong only for this client. Resolvers that read /etc/hosts first (Go, glibc) use it.

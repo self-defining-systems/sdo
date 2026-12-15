@@ -1,0 +1,19 @@
+diff -u -r a/services/reservation/server.go b/services/reservation/server.go
+--- a/services/reservation/server.go	2026-11-18 08:47:59.511073778 +0000
++++ b/services/reservation/server.go	2026-11-18 08:48:06.695084556 +0000
+@@ -199,6 +199,7 @@
+ 		_, err := resCollection.InsertOne(
+ 			context.TODO(),
+ 			reservation{
++				ID:           req.CustomerName,
+ 				HotelId:      hotelId,
+ 				CustomerName: req.CustomerName,
+ 				InDate:       indate,
+@@ -411,6 +412,7 @@
+ }
+ 
+ type reservation struct {
++	ID           string `bson:"_id,omitempty"`
+ 	HotelId      string `bson:"hotelId"`
+ 	CustomerName string `bson:"customerName"`
+ 	InDate       string `bson:"inDate"`

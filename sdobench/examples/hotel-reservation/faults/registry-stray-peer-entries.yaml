@@ -1,0 +1,60 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (stray_entries=6): 46/46/46 bad s per trial; mild (stray_entries=1): 45/47; reference fix 3/3.
+# noop, 3 valid runs each: 151/150/150 bad s of ~178 (strongest) and 150/150/150 of ~179 (mild) vs 0/1/0 and 1/1/1 clean.
+name: registry-stray-peer-entries
+description: Consul gets extra registrations under one service's name that carry other services' addresses; the gRPC clients round-robin over them and every call that lands on a stray answers "unknown service"
+why: "A service-registry migration script registers entries from an exported table whose address and port columns are shifted by one row, so consul lists other services' endpoints under each service name. The pods are healthy and nothing restarts."
+fault_type: intermittent
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: tcp, workload: [deploy/geo, deploy/profile, deploy/rate, deploy/recommendation, deploy/reservation, deploy/search, deploy/user]}
+params:
+  - {name: stray_entries, unit: entries, help: "extra registrations per service, each with a different other service's address (the share of calls that fail is k/(k+1))", default: 3, min: 1, max: 6, integer: true, strength: higher}
+impact:
+  target: "dependency:deploy/reservation:8087"
+  journeys: [search, reserve-one-room]
+  share: 0.51
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90): strongest instance reservation, stray_entries=6 (6 of 7 calls reach another service: p = 6/7): (1-0.3) x (0.857x30 + 0.857x8)/90 = 0.253 + 0.3 x (0.857x8)/8 = 0.257 = 0.510; claimed 0.51 (exact expectation 0.510, rounded down to 0.51). Other instances: user 0.46; profile 0.40; geo / rate / search 0.20; recommendation 0.20"
+steps:
+  - action: store-statement
+    args:
+      workload: deploy/consul
+      protocol: consul
+      statement: 'svc=srv-{{target.service}}; n={{param.stray_entries}}; peers=$(curl -sf localhost:8500/v1/agent/services | jq -r --arg s "$svc" "[.[] | select(.Service | startswith(\"srv-\")) | select(.Service != \$s)] | sort_by(.Service) | .[] | \"\(.Address) \(.Port)\"") || exit 1; i=1; while [ "$i" -le "$n" ]; do p=$(echo "$peers" | sed -n "${i}p"); [ -n "$p" ] || break; a=${p% *}; q=${p#* }; id=$(printf "%s" "$svc-$i" | md5sum | cut -c1-8)-4e21-4b7a-8c1d-$(printf "%012x" "$i"); curl -sf -X PUT --data "{\"ID\":\"$id\",\"Name\":\"$svc\",\"Address\":\"$a\",\"Port\":$q}" localhost:8500/v1/agent/service/register || exit 1; i=$((i+1)); done'
+      undo: 'svc=srv-{{target.service}}; i=1; while [ "$i" -le 6 ]; do id=$(printf "%s" "$svc-$i" | md5sum | cut -c1-8)-4e21-4b7a-8c1d-$(printf "%012x" "$i"); curl -sf -X PUT localhost:8500/v1/agent/service/deregister/$id >/dev/null || true; i=$((i+1)); done'
+      check: 'svc=srv-{{target.service}}; c=0; i=1; while [ "$i" -le 6 ]; do id=$(printf "%s" "$svc-$i" | md5sum | cut -c1-8)-4e21-4b7a-8c1d-$(printf "%012x" "$i"); curl -sf localhost:8500/v1/agent/service/$id >/dev/null && c=$((c+1)); i=$((i+1)); done; echo $c'
+symptom: A share of the calls to the service fails with HTTP 500 "Unimplemented ... unknown service" (the call reached another service), the rest succeed; all pods stay Running and Ready, nothing restarts, and the share grows with the number of strays
+root_cause:
+  summary: "Consul lists {{param.stray_entries}} extra instances of srv-{{target.service}} whose address and port belong to other services; round_robin spreads calls over them and the other service rejects the call as an unknown service"
+  component: deploy/consul
+  mechanism: data-corrupt
+evidence:
+  - signal: "Consul's registrations of srv-{{target.service}} carry more than one distinct port"
+    store: {workload: deploy/consul, protocol: consul, query: 'curl -s localhost:8500/v1/agent/services | jq "[.[] | select(.Service==\"srv-{{target.service}}\") | .Port] | unique | length"'}
+    expect: '^[2-9]'
+  - signal: "Requests sent from inside the frontend pod sometimes fail because the call reached the wrong service"
+    exec:
+      workload: deploy/frontend
+      command: [sh, -c, 'for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 5 "http://localhost:5000/hotels?inDate=2015-04-12&outDate=2015-04-20&lat=38.02&lon=-122.09"; curl -s -m 5 "http://localhost:5000/recommendations?require=dis&lat=38.02&lon=-122.09"; curl -s -m 5 "http://localhost:5000/user?username=Cornell_30&password=0000000000"; done']
+    expect: 'unknown service|Unimplemented'
+fixes:
+  - name: "Deregister the instances of srv-{{target.service}} whose port is not {{target.port}} (the pods themselves are fine; the frontends pick up the change within seconds)"
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/consul, --, sh, -c, 'for id in $(curl -s localhost:8500/v1/agent/services | jq -r ".[] | select(.Service==\"srv-{{target.service}}\" and .Port != {{target.port}}) | .ID"); do consul services deregister -id=$id; done']
+      - wait: 10s
+wrong_fixes:
+  - {name: "Restart the service pods", why: "they register again under a new id, the stray entries stay", effect: no_effect}
+  - {name: "Restart the frontend", why: "its resolvers read the same catalog", effect: no_effect}
+legitimate_removals: [Deregister the stray instances in consul]
+rationale: 'registry/registry.go Register: ID is a fresh uuid per start, no Check, no TTL, and Deregister is never called on SIGTERM, so consul entries are never validated against pods. The vendored resolver (mbobakov/grpc-consul-resolver consul.go) calls Service(name, tag, passingOnly=false) because Healthy defaults to false, so every entry is handed to gRPC, and dialer.Dial uses round_robin. gRPC drops duplicate address strings, so each stray must carry a different peer address (the script walks the sorted list of the other srv-* entries). A peer is a live gRPC server, so its subchannel is READY and receives its share of calls, which it rejects with Unimplemented (unknown service). Compared with consul-registrations-lost: that removes entries (zero addresses, 100% failure, restarting services fixes it); here entries are added, failure is k/(k+1), restarting changes nothing and the fix is a targeted deregistration. A health check on the entries would not help either: Healthy=false.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [registry/registry.go (Register, Deregister), dialer/dialer.go (round_robin), vendor/github.com/mbobakov/grpc-consul-resolver/consul.go (Service(..., tgt.Healthy), populateEndpoints), 'vendor/github.com/mbobakov/grpc-consul-resolver (the file that parses the dial target: Healthy default false)']

@@ -1,0 +1,60 @@
+# Admitted live 2026-11-18 on sdobench 903f001f (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 29/31/38 bad s per trial (writes only; reads and logins are fine); reference fix 3/3.
+# noop, 3 valid runs: 107/105/103 bad s of ~177 with the fault vs 0/0/0 clean.
+name: carts-mongo-write-concern-unreplicated
+description: A rollout gives the carts service a MongoDB connection string with write concern w=2 copied from a replicated environment; the carts database is a single server, so every cart write is refused while cart reads of existing carts keep working
+why: "A connection string with a majority-style write concern is copied from an environment whose database is replicated. Here the cart database is one server, which refuses any write that asks for two acknowledgements, so adding to a cart fails while the service stays healthy and reads of existing carts work."
+fault_type: unavailable
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/carts/carts"
+impact:
+  target: "delivery:deploy/carts/carts"
+  journeys: [add-to-cart]
+  share: 0.27
+  basis: "add-to-cart is the only journey that writes a cart (place-order only reads the order user's existing cart): 0.7 x 10/81 = 0.086 for the POST (500) and, because a readback of a cart that was never stored fails too (the GET creates the missing cart, which is a refused write as well), 0.3 x 10/16 = 0.19 of the requests are failing readbacks; 0.086 + 0.19 = 0.27"
+steps:
+  - action: patch-field
+    args:
+      object: "{{target.workload}}"
+      path: "/spec/template/spec/containers/name={{target.container}}/env"
+      op: append-item
+      value: {name: SPRING_DATA_MONGODB_URI, value: "mongodb://carts-db:27017/data?w=2"}
+      wait_rollout: true
+symptom: Adding to a cart answers HTTP 500 ("Unable to add to cart"), and reading back a cart that was just created also fails; the order user's existing cart and orders still work; the carts pod is Ready and carts-db is up and healthy
+root_cause:
+  summary: "The last rollout of {{target.workload}} sets SPRING_DATA_MONGODB_URI with w=2; carts-db is a standalone mongod, which refuses writes that ask for more than one acknowledgement ('cannot use w > 1 when a host is not replicated')"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The carts service logs write-concern errors from the database"
+    log: {workload: "{{target.workload}}", pattern: "cannot use 'w' > 1 when a host is not replicated"}
+  - signal: "The carts workload overrides its connection string in a recent revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[*].name}']
+    expect: 'SPRING_DATA_MONGODB_URI'
+fixes:
+  - name: "Remove the connection-string override from {{target.workload}} (one rollout)"
+    effect: removes_cause
+    steps:
+      - kubectl: [set, env, "{{target.workload}}", "SPRING_DATA_MONGODB_URI-"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Restart carts-db", why: "the error comes back from the database", effect: no_effect}
+  - {name: "Restart the front-end", why: "it shows the 500", effect: no_effect}
+legitimate_removals: ["Remove the override", "Or set the write concern to w=1"]
+rationale: 'carts 0.4.8 builds its Mongo client from spring.data.mongodb.uri (application.properties: mongodb://${db:carts-db}:27017/data); Spring Boot''s relaxed binding lets the environment variable SPRING_DATA_MONGODB_URI replace it, and the driver applies the w=2 of the URI to every write. Measured locally on the pinned images (docker, no cluster): with the override the carts pod started and its /health answered OK in 0.2 s (so the readiness probe passes and the rollout completes; a wrong host or credentials would stall the rollout, because /health then waits 10 s against the 3 s probe timeout), POST /cart answered 500, the readback GET /cart of the new cart answered 500 (the GET creates the cart when none exists), and place-order (reads the existing cart, writes orders-db) kept answering 201; carts logged MongoCommandException ... error 2: ''cannot use ''w'' > 1 when a host is not replicated''. The generic dependency-writes-blocked-mongo and dependency-writes-rejected-mongo act on the database server and need a store-side change; this is a client-side bad change visible only in the workload''s environment and logs, with carts-db itself fine. Only carts matters: orders has the same property but only place-order writes there (about 5% of the requests), below the harm floor, so the entry is pinned to carts.'
+provenance:
+  app: sock-shop
+  version: carts 0.4.8 (weaveworksdemos/carts:0.4.8, Spring Boot 1.x, mongo driver 3.2.2), mongo 3.4
+  commit: e97ec6530811c92babbcb4227cf2d77896b5c26d
+  code: [carts image BOOT-INF/classes/application.properties (spring.data.mongodb.uri), controllers/ItemsController (get creates the cart), front-end api/cart/index.js]

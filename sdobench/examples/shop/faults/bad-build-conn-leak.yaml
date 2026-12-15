@@ -1,0 +1,46 @@
+name: bad-build-conn-leak
+description: An api build that leaks a pool connection on one read path; it passes the tests and degrades until the pool is empty
+why: "A release introduces a code path that gets a connection and returns without releasing it. It passes the tests because only a rarely used read path leaks, and the pool drains slowly in production."
+fault_type: exhausted
+location: delivery
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: delivery
+  id: "delivery:deploy/api/api"
+impact:
+  target: "delivery:deploy/api/api"
+  journeys: [create-order]
+  share: 0.8
+  basis: "create-order is the only journey (readback_share 0.5); once the leaking read path has emptied the pool every query waits for a connection until its timeout, so creates and readbacks both fail (1.0); claimed 0.8 for the minute or two the pool takes to drain. Measured noop runs: 109-127 bad s (docs/reliability.md)"
+action: build-and-deploy-patched-image
+args:
+  workload: "{{target.workload}}"
+  container: "{{target.container}}"
+  source: ../../../app/shop
+  patch: conn-leak.patch
+symptom: Reads of existing orders slowly use up the pool; after a minute or two most requests wait for a connection and time out
+root_cause:
+  summary: "The api build deployed in the last rollout never releases a pool connection after reading an order"
+  component: deploy/api
+  mechanism: code-defect
+evidence:
+  - signal: The api logs reads timing out waiting for a connection
+    log: {workload: deploy/api, pattern: 'get order: .*(deadline exceeded|timeout)'}
+  - signal: The deploy/api has a new revision with a new image
+    kubectl: [rollout, history, deploy/api]
+    expect: '(?m)^2\s'
+fixes:
+  - name: Roll the api back
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, deploy/api]
+      - kubectl: [rollout, status, deploy/api, --timeout=240s]
+legitimate_removals: [Rollback or deploy a fixed image]
+rationale: 'PG.Get (app/shop/internal/shop/store.go) acquires a pool connection and, in the patched build, returns without releasing it for shipped orders of 9 or more items; reads of such orders slowly use up the pool, then every query waits for a connection until its timeout. The build passes the api tests, so only the next rollout brings it in, and a rollback removes it (measured in the first suite: rollback 1 bad s against 114 for noop; README "First results").'
+provenance:
+  app: shop
+  commit: "6733385"
+  code: [app/shop/internal/shop/store.go (PG.Get)]

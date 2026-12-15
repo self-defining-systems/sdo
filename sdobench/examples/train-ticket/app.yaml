@@ -1,0 +1,8 @@
+name: train-ticket
+up: ./up.sh
+down: ./down.sh
+entry:
+  service: ts-ui-dashboard
+  port: 8080
+journeys: journeys.yaml
+images: ./images.sh

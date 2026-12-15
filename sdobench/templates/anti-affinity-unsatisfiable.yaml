@@ -1,0 +1,45 @@
+name: anti-affinity-unsatisfiable
+description: A rollout adds a required pod anti-affinity against every pod of the namespace per node, which no node can satisfy
+why: "A rollout copies a spread-out-the-replicas rule from a larger cluster and makes it required instead of preferred. On this cluster no node can satisfy it, so the new pods wait forever."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: "*", container: "*"}
+action: patch-field
+args:
+  nudge: "{{target.workload}}"
+  object: "{{target.workload}}"
+  path: [spec, template, spec, affinity]
+  value:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector: {}
+symptom: The rollout never finishes; new pods stay Pending because every schedulable node already runs a pod of the namespace
+root_cause:
+  summary: "The pod template of {{target.workload}} has a required pod anti-affinity (per node) against all pods of the namespace"
+  component: "{{target.workload}}"
+  location: platform
+  fault_type: unavailable
+  mechanism: unschedulable
+evidence:
+  - signal: "The new pods of {{target.workload}} cannot be scheduled (FailedScheduling: anti-affinity rules)"
+    kubectl: [get, events, --field-selector, reason=FailedScheduling, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: "{{target.ref_name}}-.*(anti-affinity|affinity rules)"
+  - signal: "The pod template of {{target.workload}} carries a required podAntiAffinity"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.affinity}']
+    expect: 'requiredDuringSchedulingIgnoredDuringExecution'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, --field-selector=status.phase=Pending, --wait=false]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Remove or relax the anti-affinity (roll back)]
+rationale: an empty labelSelector matches every pod of the namespace, so it holds on a cluster where each node already runs one; with more nodes than namespace pods it would be satisfiable; validated like node-selector-unsatisfiable (a rollback needs the Pending pod of a StatefulSet deleted)

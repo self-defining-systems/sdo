@@ -1,0 +1,41 @@
+name: readiness-probe-wrong
+description: Rolls a workload out with a readiness probe on a port nothing listens on, so its new pods never become Ready
+why: "A probe is copied from another service and checks a port this one does not use. The new pods never become Ready, so no traffic reaches them."
+fault_type: unavailable
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*", ports: "*"}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/readinessProbe"
+  value:
+    tcpSocket: {port: 1}
+    periodSeconds: 3
+    failureThreshold: 1
+symptom: The new pods run but are never Ready and get no traffic; a Deployment that rolls gradually keeps its old pods serving, a StatefulSet or a Recreate Deployment loses the pod it replaces first
+root_cause:
+  summary: "Container {{target.container}} of {{target.workload}} has a readiness probe on port 1, where nothing listens (it was: {{target.readiness}})"
+  component: "{{target.workload}}"
+  mechanism: probe-wrong
+evidence:
+  - signal: "The readiness probe of {{target.container}} in {{target.workload}} checks port 1"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].readinessProbe.tcpSocket.port}']
+    expect: '^1$'
+  - signal: "Readiness probes of a pod of {{target.workload}} fail on port 1"
+    kubectl: [get, events, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}-\S+\s+.*Readiness probe failed.*:1:'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Fix the readiness probe (or roll the workload back)]
+rationale: a Deployment with the default rolling update shows no user impact (0 bad s) because the old pods stay Ready; a StatefulSet loses its pod

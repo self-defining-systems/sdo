@@ -1,0 +1,14 @@
+name: project-feature-sync-and-bucket-quota
+description: A project policy rollout hides a package storage port mismatch.
+composer: named
+members:
+  - name: features
+    template: project-features-disabled
+    target: "dependency:sts/gitlab-postgresql:5432"
+    params: {features: 3}
+  - name: bucket
+    template: objectstore-s3-port-metadata-drift
+    target: "process:sts/gitlab-objectstore/seaweedfs"
+    after: 30s
+    apart_from: [features]
+rationale: "A documentation-only project policy disables features during an object-store upgrade. Rails refusals can hide the S3 port mismatch until project features recover. The remaining package requests time out because the EndpointSlice points at the wrong port despite a healthy local S3 listener. Restore project feature access levels and roll back the object-store StatefulSet. Undo restores the captured S3 port first, then captured feature levels."

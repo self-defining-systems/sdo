@@ -1,0 +1,4 @@
+name: shared-resource
+why: two members use the same resource beyond the namespace (the nodes' disk, the host's CPU, a node helper) and would interfere
+a: shared
+b: shared

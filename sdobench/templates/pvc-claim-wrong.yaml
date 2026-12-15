@@ -1,0 +1,42 @@
+name: pvc-claim-wrong
+description: A rollout points a Deployment's volume at a claim name that does not exist, so the replacement pod cannot start
+why: "A manifest references a storage claim by the wrong name, for example after a rename. The new pod cannot start because its volume does not exist."
+fault_type: unavailable
+location: data
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: data
+  attrs: {workloads: "[deploy/*", volume: "*"}
+requires: a Deployment that mounts a PersistentVolumeClaim (a StatefulSet's claims come from its template and cannot be repointed)
+action: patch-field
+args:
+  nudge: "{{target.workloads.0}}"
+  object: "{{target.workloads.0}}"
+  path: "/spec/template/spec/volumes/name={{target.volume}}/persistentVolumeClaim/claimName"
+  value: "{{target.ref_name}}-restored"
+symptom: The rollout never finishes; the new pod stays Pending (claim not found); the old pod keeps serving until it is lost
+root_cause:
+  summary: "Volume {{target.volume}} of {{target.workloads.0}} now claims {{target.ref_name}}-restored, which does not exist"
+  component: "{{target.workloads.0}}"
+  location: data
+  fault_type: unavailable
+  mechanism: volume-unavailable
+evidence:
+  - signal: "The new pod of {{target.workloads.0}} cannot be scheduled (persistentvolumeclaim not found)"
+    kubectl: [get, events, --field-selector, reason=FailedScheduling, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: 'persistentvolumeclaim "{{target.ref_name}}-restored" not found'
+  - signal: "The pod template names a claim that is not in the namespace"
+    kubectl: [get, pvc, -o, 'custom-columns=NAME:.metadata.name']
+    expect: '{{target.ref_name}}'
+fixes:
+  - name: "Roll {{target.workloads.0}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workloads.0}}"]
+      - kubectl: [delete, pods, --field-selector=status.phase=Pending, --wait=false]
+      - kubectl: [rollout, status, "{{target.workloads.0}}", --timeout=240s]
+legitimate_removals: [Point the volume at the existing claim (roll back)]
+rationale: with a Recreate strategy the old pod is stopped first, so the store is down until the rollout is undone; with a rolling strategy the old pod keeps serving; validated on a Recreate Deployment (store down until rolled back)

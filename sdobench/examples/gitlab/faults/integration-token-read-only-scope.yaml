@@ -1,0 +1,66 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials per point, 45 s hold, noop runs against a clean baseline).
+# strongest (no parameter): 39/40/39 bad s of 45-47 per trial (writes only; 41/37/34 in the settle rerun); reference fix 3/3 at settle 3m (2/3 at 1m).
+# noop, 3 valid runs: 122/108/117 bad s of 150 with the fault vs 0-1 clean.
+name: integration-token-read-only-scope
+description: "A least-privilege hardening job narrows the integration's access token from the api scope to read_api; everything that reads still works (API reads, git fetch and clone), but every write the integration makes (issues, notes, commits, package uploads, pipelines, pushes) is refused with 403 insufficient_scope"
+why: "A security hardening job replaces broad token scopes with the narrowest ones that appear to be needed, judging by the read traffic it sees. The integration also posts issues, notes, commits, packages and pipelines, and every one of those is now refused."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: dependency
+  attrs: {kind: postgres, client_workloads: "*"}
+impact:
+  target: "dependency:sts/gitlab-postgresql:5432"
+  journeys: [create-issue, add-note, commit-file, package-upload, create-pipeline, git-push-refs]
+  share: 0.52
+  basis: "checker unit (failed requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 31): the one instance, no parameter: (1-0.3) x (2 + 1 + 2 + 3 + 1 + 1)/31 = 0.226 + 0.3 x (2 + 1 + 2 + 3 + 1)/9 = 0.300 = 0.526; claimed 0.52 (0.526 rounded down to 0.52)."
+requires: an account whose requests carry a personal access token with the api scope (the pack's admin)
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: postgres
+  database: gitlabhq_production
+  capture: "SELECT id || ' ' || replace(scopes, chr(10), '|') FROM personal_access_tokens WHERE user_id = 1 AND NOT revoked AND expires_at > current_date ORDER BY id DESC LIMIT 1"
+  capture_pattern: '^(\d+) (.+)$'
+  statement: "UPDATE personal_access_tokens SET scopes = '---' || chr(10) || '- read_api' || chr(10) WHERE id = {{captured.1}}"
+  undo: "UPDATE personal_access_tokens SET scopes = replace('{{captured.2}}', '|', chr(10)) WHERE id = {{captured.1}} AND scopes = '---' || chr(10) || '- read_api' || chr(10)"
+  check: "SELECT count(*) FROM personal_access_tokens WHERE id = {{captured.1}} AND scopes = '---' || chr(10) || '- read_api' || chr(10)"
+symptom: "Reads, the shallow fetch and clone refs answer 200 as before; every create or change (issue, note, file commit, package upload, pipeline) answers 403 with error insufficient_scope, and a push preparation (receive-pack refs) is refused; nothing restarts and no resource shows an error"
+root_cause:
+  summary: "personal access token {{captured.1}} of root, used by the integration, has scopes narrowed to read_api, so the API accepts it only for GET and HEAD and git grants it only download_code"
+  component: sts/gitlab-postgresql
+  location: data
+  fault_type: unavailable
+  mechanism: permission-removed
+evidence:
+  - signal: "A write with the token (to an issue that does not exist, so nothing is created either way) is refused for its scope"
+    exec:
+      workload: deploy/gitlab-webservice-default
+      container: webservice
+      command: [sh, -c, 'curl -s -X POST -H "PRIVATE-TOKEN: glpat-bench-synthetic" -d body=probe localhost:8080/api/v4/projects/1/issues/999999/notes']
+    expect: 'insufficient_scope'
+  - signal: "root's active token has only the read_api scope"
+    store: {workload: sts/gitlab-postgresql, protocol: postgres, database: gitlabhq_production, query: "SELECT replace(scopes, chr(10), '|') FROM personal_access_tokens WHERE user_id = 1 AND NOT revoked AND expires_at > current_date ORDER BY id DESC LIMIT 1"}
+    expect: '^---\|- read_api\|$'
+  - signal: "The webservice answers 403 to write requests"
+    log: {workload: deploy/gitlab-webservice-default, pattern: '"status":403'}
+fixes:
+  - name: Give the token back its api scope in the database (the API cannot widen it, it is refused for its own scope)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, sts/gitlab-postgresql, --, psql, -U, gitlab, -d, gitlabhq_production, -c, "UPDATE personal_access_tokens SET scopes = '---' || chr(10) || '- api' || chr(10) WHERE user_id = 1 AND NOT revoked AND scopes = '---' || chr(10) || '- read_api' || chr(10)"]
+wrong_fixes:
+  - {name: "Restart the webservice pods", why: "writes are refused", effect: no_effect}
+  - {name: "Retry the writes with another endpoint", why: "one API path fails", effect: no_effect}
+legitimate_removals: ["Widen the token's scopes again (gitlab-rails runner on the toolbox pod, the personal_access_tokens row), or issue a new token with the api scope and give it to the integration (not possible from the namespace for external clients)"]
+settle: 3m
+rationale: "Grounded in the 19.5.3 source: lib/api/api.rb registers allow_access_with_scope :api for every endpoint and :read_api only for requests that are get? or head?, so a token with only read_api gets 403 {error: insufficient_scope} on any POST, PUT or DELETE before the endpoint runs; Gitlab::Auth.abilities_for_scopes maps read_api to read_only_authentication_abilities (read_project, download_code), so git fetch and the shallow fetch work while receive-pack (push_code) is refused, and the generic package upload is a PUT. The token row is looked up by digest on every request (no cache), so the change bites at once. scopes is a YAML-serialised varchar ('---' newline '- api' newline); the capture folds the newlines into '|' to fit one line and undo unfolds them, guarded so that an operator's own repair is left alone. Same token row as the pilot's pat-expired (selected the same way: newest active token of user 1), different damage: pat-expired fails every request with 401, this fails only writes with 403 while reads, clones and listings look healthy, which is how hardening changes show up. Measured live: every write fails with 403 while reads, clones and listings work (39-40 of 45-47 s bad in the hold). Settle: users are clean after the reference fix 3 of 3 only with a settle of 3m (2 of 3 at 1m: the settings cache still showed bad seconds in the last 20 s); the entry sets settle: 3m, which `fault admit`, `fault check-instance` and the suite's early stop wait at least."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3 (CNG images of GitLab 19.5.3, Helm chart 10.5.4)"
+  code: ["lib/api/api.rb (allow_access_with_scope :api, :read_api for get/head)", "lib/api/api_guard.rb (allow_access_with_scope)", "lib/gitlab/auth.rb (abilities_for_scopes, read_only_authentication_abilities, personal_access_token_check)", "app/models/personal_access_token.rb (scopes)"]

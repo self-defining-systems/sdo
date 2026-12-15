@@ -1,0 +1,40 @@
+name: liveness-probe-too-tight
+description: Rolls a workload out with its liveness probe tightened (no initial delay, 1 s period, 1 s timeout, one failure kills), so a container that needs a moment to start or answers slowly is killed
+why: "A probe is tightened to catch hangs faster, with no startup allowance and a one-second timeout. A slightly slow container is then killed again and again."
+fault_type: intermittent
+location: process
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: process
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*", liveness: ["httpGet*", "tcpSocket*", "exec*", "grpc*"]}
+requires: a container that already has a liveness probe
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/livenessProbe"
+  op: merge
+  value: {initialDelaySeconds: 0, periodSeconds: 1, timeoutSeconds: 1, failureThreshold: 1}
+symptom: Containers that take longer than the first second to start, or answer one probe late, are killed and restart; how bad depends on how slow the app is at startup and under load
+root_cause:
+  summary: "The liveness probe of {{target.container}} in {{target.workload}} was tightened to period 1 s, timeout 1 s, one failure, no initial delay (it was: {{target.liveness}})"
+  component: "{{target.workload}}"
+  mechanism: probe-wrong
+evidence:
+  - signal: "The liveness probe of {{target.container}} in {{target.workload}} allows one failure with no initial delay"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].livenessProbe}']
+    expect: '"failureThreshold":1[,}].*"periodSeconds":1[,}]|"periodSeconds":1[,}].*"failureThreshold":1[,}]'
+  - signal: "Liveness probes of a pod of {{target.workload}} fail and the container restarts"
+    kubectl: [get, events, -o, 'custom-columns=OBJ:.involvedObject.name,MSG:.message']
+    expect: '{{target.ref_name}}-\S+\s+.*Liveness probe failed'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Relax the liveness probe (or roll the workload back)]
+rationale: only 1 bad s on a fast-starting Go API; bites harder on slow starters and under load; each probe field is captured on its own, so Undo restores the original values and removes fields that were absent

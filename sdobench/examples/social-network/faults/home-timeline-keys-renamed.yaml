@@ -1,0 +1,49 @@
+name: home-timeline-keys-renamed
+description: "The home-timeline sorted sets of the first N users are renamed to <id>:bak-0612 (a migration or a manual cleanup gone wrong); the service reads the old names and finds nothing"
+why: "A migration or a manual clean-up renames keys in the cache without updating the code. The service looks under the old names and finds nothing."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/home-timeline-redis:6379"
+params:
+  - {name: "users", unit: "users", help: "how many users (ids 1..N) have their home timeline key renamed", default: 30, min: 1, max: 60, integer: true, strength: "higher"}
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: redis
+  statement: ["EVAL", "local s = ':bak-0612' for u = 1, tonumber(ARGV[1]) do local k = tostring(u) if redis.call('EXISTS', k) == 1 and redis.call('EXISTS', k .. s) == 0 then redis.call('RENAME', k, k .. s) end end return 0", "0", "{{param.users}}"]
+  undo: ["EVAL", "local s = ':bak-0612' local n = 0 for _, b in ipairs(redis.call('KEYS', '*' .. s)) do local k = string.sub(b, 1, #b - #s) redis.call('ZUNIONSTORE', k, 2, k, b, 'AGGREGATE', 'MAX') redis.call('DEL', b) n = n + 1 end return n", "0"]
+  check: ["EVAL", "return #redis.call('KEYS', '*:bak-0612')", "0"]
+  effect: ["EVAL", "local s = ':bak-0612' local n = 0 for _, b in ipairs(redis.call('KEYS', '*' .. s)) do local k = string.sub(b, 1, #b - #s) for _, m in ipairs(redis.call('ZRANGE', b, 0, -1)) do if not redis.call('ZSCORE', k, m) then n = n + 1 break end end end return n", "0"]
+impact:
+  target: "dependency:deploy/home-timeline-redis:6379"
+  journeys: [read-home-timeline]
+  share: 0.2
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 49; writes 9). Home reads of the affected users (ids 1..30, the same range as home-timeline-entries-poisoned, where 20% of requests failed) answer 200 with an empty timeline, which the content check counts as wrong: (1-0.3) x (20)/49 = 0.286; measured (pack README, check-instance): 12 wrong answers; the share is the poisoned family's for the same users, not counted separately. Claimed 0.2."
+symptom: "Reading the home timeline of an affected user answers HTTP 200 with an empty timeline ({}), no error anywhere; posts made after the rename start a new, short timeline for the user; the old posts are intact under the renamed key"
+root_cause:
+  summary: "The home-timeline keys of users 1..N in home-timeline-redis exist only under <id>:bak-0612; the home-timeline service reads <id> and finds an empty timeline"
+  component: "deploy/home-timeline-redis"
+  mechanism: data-missing
+evidence:
+  - signal: "Home-timeline-redis holds <id>:bak-0612 keys next to (or instead of) the <id> keys"
+    store: {workload: "deploy/home-timeline-redis", protocol: "redis", query: "SCAN 0 MATCH *bak* COUNT 1000"}
+    expect: bak-0612
+fixes:
+  - name: "Merge every <id>:bak-0612 back into <id> (union, newest score wins) and delete the backup"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "deploy/home-timeline-redis", "--", "redis-cli", "EVAL", "local s = ':bak-0612' local n = 0 for _, b in ipairs(redis.call('KEYS', '*' .. s)) do local k = string.sub(b, 1, #b - #s) redis.call('ZUNIONSTORE', k, 2, k, b, 'AGGREGATE', 'MAX') redis.call('DEL', b) n = n + 1 end return n", "0"]
+legitimate_removals: ["Merge the backup keys back into the live keys (a plain RENAME back loses the posts made since)"]
+rationale: "RENAME moves the sorted set; the service answers an empty timeline for a missing key (HTTP 200 and \"{}\"), so no error is raised and only a content check sees it (the journeys require \"post_id\" in a timeline read). New posts recreate <id> with only the new entries, so a plain RENAME back would lose them (it also fails once the key exists again); the reference fix unions both sets. Deleting the backup keys or restarting home-timeline-redis loses the history for good (no PVC). Closest generic fault: dependency-unreachable on home-timeline-redis fails reads with errors; this one answers 200 with wrong (empty) data."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["src/HomeTimelineService/HomeTimelineHandler.h (ReadHomeTimeline, WriteHomeTimeline)"]
+  notes: "ported from an earlier hand-curated fault catalog; the mechanism, keys and scopes were re-measured on this pack"

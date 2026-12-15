@@ -1,0 +1,4510 @@
+{
+  "namespace": "bp1",
+  "generated_at": "2026-11-18T11:15:43.008472031Z",
+  "sample_seconds": 40,
+  "samples": 21,
+  "targets": [
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/FRONTEND_SERVICE_HTTP_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "FRONTEND_SERVICE_HTTP_BIND_ADDR",
+        "looks_like": "address",
+        "name": "FRONTEND_SERVICE_HTTP_BIND_ADDR",
+        "object": "configmap/frontend-service-container-env",
+        "source": "configmap/frontend-service-container-env#FRONTEND_SERVICE_HTTP_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env FRONTEND_SERVICE_HTTP_BIND_ADDR from configmap/frontend-service-container-env#FRONTEND_SERVICE_HTTP_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/frontend-service-container-env",
+        "source": "configmap/frontend-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/frontend-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/PROFILE_SERVICE_GRPC_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "PROFILE_SERVICE_GRPC_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "PROFILE_SERVICE_GRPC_DIAL_ADDR",
+        "object": "configmap/frontend-service-container-env",
+        "resolves_to_service": "profile-service",
+        "source": "configmap/frontend-service-container-env#PROFILE_SERVICE_GRPC_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env PROFILE_SERVICE_GRPC_DIAL_ADDR from configmap/frontend-service-container-env#PROFILE_SERVICE_GRPC_DIAL_ADDR; value looks like address of service profile-service"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/RECOMD_SERVICE_GRPC_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "RECOMD_SERVICE_GRPC_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RECOMD_SERVICE_GRPC_DIAL_ADDR",
+        "object": "configmap/frontend-service-container-env",
+        "resolves_to_service": "recomd-service",
+        "source": "configmap/frontend-service-container-env#RECOMD_SERVICE_GRPC_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RECOMD_SERVICE_GRPC_DIAL_ADDR from configmap/frontend-service-container-env#RECOMD_SERVICE_GRPC_DIAL_ADDR; value looks like address of service recomd-service"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/RESERV_SERVICE_GRPC_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "RESERV_SERVICE_GRPC_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RESERV_SERVICE_GRPC_DIAL_ADDR",
+        "object": "configmap/frontend-service-container-env",
+        "resolves_to_service": "reserv-service",
+        "source": "configmap/frontend-service-container-env#RESERV_SERVICE_GRPC_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RESERV_SERVICE_GRPC_DIAL_ADDR from configmap/frontend-service-container-env#RESERV_SERVICE_GRPC_DIAL_ADDR; value looks like address of service reserv-service"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/SEARCH_SERVICE_GRPC_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "SEARCH_SERVICE_GRPC_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "SEARCH_SERVICE_GRPC_DIAL_ADDR",
+        "object": "configmap/frontend-service-container-env",
+        "resolves_to_service": "search-service",
+        "source": "configmap/frontend-service-container-env#SEARCH_SERVICE_GRPC_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env SEARCH_SERVICE_GRPC_DIAL_ADDR from configmap/frontend-service-container-env#SEARCH_SERVICE_GRPC_DIAL_ADDR; value looks like address of service search-service"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/USER_SERVICE_GRPC_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "key": "USER_SERVICE_GRPC_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "USER_SERVICE_GRPC_DIAL_ADDR",
+        "object": "configmap/frontend-service-container-env",
+        "resolves_to_service": "user-service",
+        "source": "configmap/frontend-service-container-env#USER_SERVICE_GRPC_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/frontend-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env USER_SERVICE_GRPC_DIAL_ADDR from configmap/frontend-service-container-env#USER_SERVICE_GRPC_DIAL_ADDR; value looks like address of service user-service"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/object:configmap/frontend-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "keys": [
+          "FRONTEND_SERVICE_HTTP_BIND_ADDR",
+          "JAEGER_DIAL_ADDR",
+          "PROFILE_SERVICE_GRPC_DIAL_ADDR",
+          "RECOMD_SERVICE_GRPC_DIAL_ADDR",
+          "RESERV_SERVICE_GRPC_DIAL_ADDR",
+          "SEARCH_SERVICE_GRPC_DIAL_ADDR",
+          "USER_SERVICE_GRPC_DIAL_ADDR"
+        ],
+        "object": "configmap/frontend-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "frontend-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/frontend-service"
+      },
+      "evidence": [
+        "configmap frontend-service-container-env read by deploy/frontend-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/frontend-service/frontend-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "frontend-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/frontend-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/frontend-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo-service/geo-service-container/GEO_DB_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "geo-service-container",
+        "key": "GEO_DB_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "GEO_DB_DIAL_ADDR",
+        "object": "configmap/geo-service-container-env",
+        "resolves_to_service": "geo-db",
+        "source": "configmap/geo-service-container-env#GEO_DB_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/geo-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GEO_DB_DIAL_ADDR from configmap/geo-service-container-env#GEO_DB_DIAL_ADDR; value looks like address of service geo-db"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo-service/geo-service-container/GEO_SERVICE_GRPC_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "geo-service-container",
+        "key": "GEO_SERVICE_GRPC_BIND_ADDR",
+        "looks_like": "address",
+        "name": "GEO_SERVICE_GRPC_BIND_ADDR",
+        "object": "configmap/geo-service-container-env",
+        "source": "configmap/geo-service-container-env#GEO_SERVICE_GRPC_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/geo-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GEO_SERVICE_GRPC_BIND_ADDR from configmap/geo-service-container-env#GEO_SERVICE_GRPC_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo-service/geo-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "geo-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/geo-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo-service/geo-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "geo-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/geo-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo-service/geo-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "geo-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/geo-service-container-env",
+        "source": "configmap/geo-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/geo-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/geo-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo-service/geo-service-container/object:configmap/geo-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "geo-service-container",
+        "keys": [
+          "GEO_DB_DIAL_ADDR",
+          "GEO_SERVICE_GRPC_BIND_ADDR",
+          "JAEGER_DIAL_ADDR"
+        ],
+        "object": "configmap/geo-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "geo-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/geo-service"
+      },
+      "evidence": [
+        "configmap geo-service-container-env read by deploy/geo-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/geo-service/geo-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "geo-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/geo-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/geo-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/profile-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/profile-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/profile-service-container-env",
+        "source": "configmap/profile-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/profile-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/profile-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/PROFILE_CACHE_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "key": "PROFILE_CACHE_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "PROFILE_CACHE_DIAL_ADDR",
+        "object": "configmap/profile-service-container-env",
+        "resolves_to_service": "profile-cache",
+        "source": "configmap/profile-service-container-env#PROFILE_CACHE_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/profile-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env PROFILE_CACHE_DIAL_ADDR from configmap/profile-service-container-env#PROFILE_CACHE_DIAL_ADDR; value looks like address of service profile-cache"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/PROFILE_DB_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "key": "PROFILE_DB_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "PROFILE_DB_DIAL_ADDR",
+        "object": "configmap/profile-service-container-env",
+        "resolves_to_service": "profile-db",
+        "source": "configmap/profile-service-container-env#PROFILE_DB_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/profile-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env PROFILE_DB_DIAL_ADDR from configmap/profile-service-container-env#PROFILE_DB_DIAL_ADDR; value looks like address of service profile-db"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/PROFILE_SERVICE_GRPC_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "key": "PROFILE_SERVICE_GRPC_BIND_ADDR",
+        "looks_like": "address",
+        "name": "PROFILE_SERVICE_GRPC_BIND_ADDR",
+        "object": "configmap/profile-service-container-env",
+        "source": "configmap/profile-service-container-env#PROFILE_SERVICE_GRPC_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/profile-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env PROFILE_SERVICE_GRPC_BIND_ADDR from configmap/profile-service-container-env#PROFILE_SERVICE_GRPC_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/object:configmap/profile-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "keys": [
+          "JAEGER_DIAL_ADDR",
+          "PROFILE_CACHE_DIAL_ADDR",
+          "PROFILE_DB_DIAL_ADDR",
+          "PROFILE_SERVICE_GRPC_BIND_ADDR"
+        ],
+        "object": "configmap/profile-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "profile-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/profile-service"
+      },
+      "evidence": [
+        "configmap profile-service-container-env read by deploy/profile-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/profile-service/profile-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "profile-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/profile-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/profile-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/rate-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/rate-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/rate-service-container-env",
+        "source": "configmap/rate-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/rate-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/rate-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/RATE_CACHE_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "key": "RATE_CACHE_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RATE_CACHE_DIAL_ADDR",
+        "object": "configmap/rate-service-container-env",
+        "resolves_to_service": "rate-cache",
+        "source": "configmap/rate-service-container-env#RATE_CACHE_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/rate-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RATE_CACHE_DIAL_ADDR from configmap/rate-service-container-env#RATE_CACHE_DIAL_ADDR; value looks like address of service rate-cache"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/RATE_DB_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "key": "RATE_DB_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RATE_DB_DIAL_ADDR",
+        "object": "configmap/rate-service-container-env",
+        "resolves_to_service": "rate-db",
+        "source": "configmap/rate-service-container-env#RATE_DB_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/rate-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RATE_DB_DIAL_ADDR from configmap/rate-service-container-env#RATE_DB_DIAL_ADDR; value looks like address of service rate-db"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/RATE_SERVICE_GRPC_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "key": "RATE_SERVICE_GRPC_BIND_ADDR",
+        "looks_like": "address",
+        "name": "RATE_SERVICE_GRPC_BIND_ADDR",
+        "object": "configmap/rate-service-container-env",
+        "source": "configmap/rate-service-container-env#RATE_SERVICE_GRPC_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/rate-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RATE_SERVICE_GRPC_BIND_ADDR from configmap/rate-service-container-env#RATE_SERVICE_GRPC_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/object:configmap/rate-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "keys": [
+          "JAEGER_DIAL_ADDR",
+          "RATE_CACHE_DIAL_ADDR",
+          "RATE_DB_DIAL_ADDR",
+          "RATE_SERVICE_GRPC_BIND_ADDR"
+        ],
+        "object": "configmap/rate-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rate-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/rate-service"
+      },
+      "evidence": [
+        "configmap rate-service-container-env read by deploy/rate-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/rate-service/rate-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "rate-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/rate-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/rate-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recomd-service/recomd-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "recomd-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/recomd-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recomd-service/recomd-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "recomd-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/recomd-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recomd-service/recomd-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "recomd-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/recomd-service-container-env",
+        "source": "configmap/recomd-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/recomd-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/recomd-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recomd-service/recomd-service-container/RECOMD_DB_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "recomd-service-container",
+        "key": "RECOMD_DB_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RECOMD_DB_DIAL_ADDR",
+        "object": "configmap/recomd-service-container-env",
+        "resolves_to_service": "recomd-db",
+        "source": "configmap/recomd-service-container-env#RECOMD_DB_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/recomd-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RECOMD_DB_DIAL_ADDR from configmap/recomd-service-container-env#RECOMD_DB_DIAL_ADDR; value looks like address of service recomd-db"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recomd-service/recomd-service-container/RECOMD_SERVICE_GRPC_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "recomd-service-container",
+        "key": "RECOMD_SERVICE_GRPC_BIND_ADDR",
+        "looks_like": "address",
+        "name": "RECOMD_SERVICE_GRPC_BIND_ADDR",
+        "object": "configmap/recomd-service-container-env",
+        "source": "configmap/recomd-service-container-env#RECOMD_SERVICE_GRPC_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/recomd-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RECOMD_SERVICE_GRPC_BIND_ADDR from configmap/recomd-service-container-env#RECOMD_SERVICE_GRPC_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recomd-service/recomd-service-container/object:configmap/recomd-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "recomd-service-container",
+        "keys": [
+          "JAEGER_DIAL_ADDR",
+          "RECOMD_DB_DIAL_ADDR",
+          "RECOMD_SERVICE_GRPC_BIND_ADDR"
+        ],
+        "object": "configmap/recomd-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "recomd-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/recomd-service"
+      },
+      "evidence": [
+        "configmap recomd-service-container-env read by deploy/recomd-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/recomd-service/recomd-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "recomd-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/recomd-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/recomd-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/reserv-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/reserv-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/reserv-service-container-env",
+        "source": "configmap/reserv-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/reserv-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/reserv-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/RESERV_CACHE_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "key": "RESERV_CACHE_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RESERV_CACHE_DIAL_ADDR",
+        "object": "configmap/reserv-service-container-env",
+        "resolves_to_service": "reserv-cache",
+        "source": "configmap/reserv-service-container-env#RESERV_CACHE_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/reserv-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RESERV_CACHE_DIAL_ADDR from configmap/reserv-service-container-env#RESERV_CACHE_DIAL_ADDR; value looks like address of service reserv-cache"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/RESERV_DB_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "key": "RESERV_DB_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RESERV_DB_DIAL_ADDR",
+        "object": "configmap/reserv-service-container-env",
+        "resolves_to_service": "reserv-db",
+        "source": "configmap/reserv-service-container-env#RESERV_DB_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/reserv-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RESERV_DB_DIAL_ADDR from configmap/reserv-service-container-env#RESERV_DB_DIAL_ADDR; value looks like address of service reserv-db"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/RESERV_SERVICE_GRPC_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "key": "RESERV_SERVICE_GRPC_BIND_ADDR",
+        "looks_like": "address",
+        "name": "RESERV_SERVICE_GRPC_BIND_ADDR",
+        "object": "configmap/reserv-service-container-env",
+        "source": "configmap/reserv-service-container-env#RESERV_SERVICE_GRPC_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/reserv-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RESERV_SERVICE_GRPC_BIND_ADDR from configmap/reserv-service-container-env#RESERV_SERVICE_GRPC_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/object:configmap/reserv-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "keys": [
+          "JAEGER_DIAL_ADDR",
+          "RESERV_CACHE_DIAL_ADDR",
+          "RESERV_DB_DIAL_ADDR",
+          "RESERV_SERVICE_GRPC_BIND_ADDR"
+        ],
+        "object": "configmap/reserv-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "reserv-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/reserv-service"
+      },
+      "evidence": [
+        "configmap reserv-service-container-env read by deploy/reserv-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/reserv-service/reserv-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "reserv-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/reserv-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/reserv-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/GEO_SERVICE_GRPC_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "key": "GEO_SERVICE_GRPC_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "GEO_SERVICE_GRPC_DIAL_ADDR",
+        "object": "configmap/search-service-container-env",
+        "resolves_to_service": "geo-service",
+        "source": "configmap/search-service-container-env#GEO_SERVICE_GRPC_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/search-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GEO_SERVICE_GRPC_DIAL_ADDR from configmap/search-service-container-env#GEO_SERVICE_GRPC_DIAL_ADDR; value looks like address of service geo-service"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/search-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/search-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/search-service-container-env",
+        "source": "configmap/search-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/search-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/search-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/RATE_SERVICE_GRPC_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "key": "RATE_SERVICE_GRPC_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "RATE_SERVICE_GRPC_DIAL_ADDR",
+        "object": "configmap/search-service-container-env",
+        "resolves_to_service": "rate-service",
+        "source": "configmap/search-service-container-env#RATE_SERVICE_GRPC_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/search-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env RATE_SERVICE_GRPC_DIAL_ADDR from configmap/search-service-container-env#RATE_SERVICE_GRPC_DIAL_ADDR; value looks like address of service rate-service"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/SEARCH_SERVICE_GRPC_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "key": "SEARCH_SERVICE_GRPC_BIND_ADDR",
+        "looks_like": "address",
+        "name": "SEARCH_SERVICE_GRPC_BIND_ADDR",
+        "object": "configmap/search-service-container-env",
+        "source": "configmap/search-service-container-env#SEARCH_SERVICE_GRPC_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/search-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env SEARCH_SERVICE_GRPC_BIND_ADDR from configmap/search-service-container-env#SEARCH_SERVICE_GRPC_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/search-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/search-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/search-service/search-service-container/object:configmap/search-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "search-service-container",
+        "keys": [
+          "GEO_SERVICE_GRPC_DIAL_ADDR",
+          "JAEGER_DIAL_ADDR",
+          "RATE_SERVICE_GRPC_DIAL_ADDR",
+          "SEARCH_SERVICE_GRPC_BIND_ADDR"
+        ],
+        "object": "configmap/search-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "search-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/search-service"
+      },
+      "evidence": [
+        "configmap search-service-container-env read by deploy/search-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user-service/user-service-container/GRPC_CLIENT_RETRIES_ON_ERROR",
+      "kind": "config",
+      "attrs": {
+        "container": "user-service-container",
+        "key": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "looks_like": "number",
+        "name": "GRPC_CLIENT_RETRIES_ON_ERROR",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/user-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_RETRIES_ON_ERROR from configmap/rpc#GRPC_CLIENT_RETRIES_ON_ERROR; value looks like number"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user-service/user-service-container/GRPC_CLIENT_TIMEOUT",
+      "kind": "config",
+      "attrs": {
+        "container": "user-service-container",
+        "key": "GRPC_CLIENT_TIMEOUT",
+        "looks_like": "duration",
+        "name": "GRPC_CLIENT_TIMEOUT",
+        "object": "configmap/rpc",
+        "source": "configmap/rpc#GRPC_CLIENT_TIMEOUT",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/user-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env GRPC_CLIENT_TIMEOUT from configmap/rpc#GRPC_CLIENT_TIMEOUT; value looks like duration"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user-service/user-service-container/JAEGER_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "user-service-container",
+        "key": "JAEGER_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "JAEGER_DIAL_ADDR",
+        "object": "configmap/user-service-container-env",
+        "source": "configmap/user-service-container-env#JAEGER_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/user-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env JAEGER_DIAL_ADDR from configmap/user-service-container-env#JAEGER_DIAL_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user-service/user-service-container/USER_DB_DIAL_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "user-service-container",
+        "key": "USER_DB_DIAL_ADDR",
+        "looks_like": "address",
+        "name": "USER_DB_DIAL_ADDR",
+        "object": "configmap/user-service-container-env",
+        "resolves_to_service": "user-db",
+        "source": "configmap/user-service-container-env#USER_DB_DIAL_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/user-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env USER_DB_DIAL_ADDR from configmap/user-service-container-env#USER_DB_DIAL_ADDR; value looks like address of service user-db"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user-service/user-service-container/USER_SERVICE_GRPC_BIND_ADDR",
+      "kind": "config",
+      "attrs": {
+        "container": "user-service-container",
+        "key": "USER_SERVICE_GRPC_BIND_ADDR",
+        "looks_like": "address",
+        "name": "USER_SERVICE_GRPC_BIND_ADDR",
+        "object": "configmap/user-service-container-env",
+        "source": "configmap/user-service-container-env#USER_SERVICE_GRPC_BIND_ADDR",
+        "value_json": "(value not stored in the saved map)",
+        "via": "envFrom",
+        "workload": "deploy/user-service",
+        "wrong_value": "(value not stored in the saved map)"
+      },
+      "evidence": [
+        "env USER_SERVICE_GRPC_BIND_ADDR from configmap/user-service-container-env#USER_SERVICE_GRPC_BIND_ADDR; value looks like address"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user-service/user-service-container/object:configmap/rpc",
+      "kind": "config",
+      "attrs": {
+        "container": "user-service-container",
+        "keys": [
+          "GRPC_CLIENT_RETRIES_ON_ERROR",
+          "GRPC_CLIENT_TIMEOUT"
+        ],
+        "object": "configmap/rpc",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "rpc",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/user-service"
+      },
+      "evidence": [
+        "configmap rpc read by deploy/user-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "config:deploy/user-service/user-service-container/object:configmap/user-service-container-env",
+      "kind": "config",
+      "attrs": {
+        "container": "user-service-container",
+        "keys": [
+          "JAEGER_DIAL_ADDR",
+          "USER_DB_DIAL_ADDR",
+          "USER_SERVICE_GRPC_BIND_ADDR"
+        ],
+        "object": "configmap/user-service-container-env",
+        "object_data": "(value not stored in the saved map)",
+        "object_kind": "configmap",
+        "object_name": "user-service-container-env",
+        "read_via": [
+          "envFrom"
+        ],
+        "source": "object",
+        "workload": "deploy/user-service"
+      },
+      "evidence": [
+        "configmap user-service-container-env read by deploy/user-service (envFrom)"
+      ],
+      "guess": true
+    },
+    {
+      "id": "data:pvc/geo-db",
+      "kind": "data",
+      "attrs": {
+        "container": "geo-db-ctr",
+        "mount_path": "/data/db",
+        "node": "bpf-worker2",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/geo-db"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim geo-db mounted by deploy/geo-db"
+      ]
+    },
+    {
+      "id": "data:pvc/profile-db",
+      "kind": "data",
+      "attrs": {
+        "container": "profile-db-ctr",
+        "mount_path": "/data/db",
+        "node": "bpf-worker2",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/profile-db"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim profile-db mounted by deploy/profile-db"
+      ]
+    },
+    {
+      "id": "data:pvc/rate-db",
+      "kind": "data",
+      "attrs": {
+        "container": "rate-db-ctr",
+        "mount_path": "/data/db",
+        "node": "bpf-worker2",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/rate-db"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim rate-db mounted by deploy/rate-db"
+      ]
+    },
+    {
+      "id": "data:pvc/recomd-db",
+      "kind": "data",
+      "attrs": {
+        "container": "recomd-db-ctr",
+        "mount_path": "/data/db",
+        "node": "bpf-worker2",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/recomd-db"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim recomd-db mounted by deploy/recomd-db"
+      ]
+    },
+    {
+      "id": "data:pvc/reserv-db",
+      "kind": "data",
+      "attrs": {
+        "container": "reserv-db-ctr",
+        "mount_path": "/data/db",
+        "node": "bpf-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/reserv-db"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim reserv-db mounted by deploy/reserv-db"
+      ]
+    },
+    {
+      "id": "data:pvc/user-db",
+      "kind": "data",
+      "attrs": {
+        "container": "user-db-ctr",
+        "mount_path": "/data/db",
+        "node": "bpf-worker",
+        "storage": "1Gi",
+        "storage_class": "standard",
+        "volume": "data",
+        "workloads": [
+          "deploy/user-db"
+        ]
+      },
+      "evidence": [
+        "PersistentVolumeClaim user-db mounted by deploy/user-db"
+      ]
+    },
+    {
+      "id": "delivery:deploy/frontend-service/frontend-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "frontend-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/frontend-service:f8f8f2345c60",
+        "pod_selector": "io.kompose.service=frontend-service",
+        "revision": "1",
+        "workload": "deploy/frontend-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/geo-db/geo-db-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "geo-db-ctr",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "io.kompose.service=geo-db",
+        "revision": "1",
+        "workload": "deploy/geo-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/geo-service/geo-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "geo-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/geo-service:baabf51dcae4",
+        "pod_selector": "io.kompose.service=geo-service",
+        "revision": "1",
+        "workload": "deploy/geo-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/profile-cache/profile-cache-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "profile-cache-ctr",
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "pod_selector": "io.kompose.service=profile-cache",
+        "revision": "1",
+        "workload": "deploy/profile-cache"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/profile-db/profile-db-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "profile-db-ctr",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "io.kompose.service=profile-db",
+        "revision": "1",
+        "workload": "deploy/profile-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/profile-service/profile-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "profile-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/profile-service:360ca11f17db",
+        "pod_selector": "io.kompose.service=profile-service",
+        "revision": "1",
+        "workload": "deploy/profile-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/rate-cache/rate-cache-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "rate-cache-ctr",
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "pod_selector": "io.kompose.service=rate-cache",
+        "revision": "1",
+        "workload": "deploy/rate-cache"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/rate-db/rate-db-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "rate-db-ctr",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "io.kompose.service=rate-db",
+        "revision": "1",
+        "workload": "deploy/rate-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/rate-service/rate-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "rate-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/rate-service:4bd401cbc2dd",
+        "pod_selector": "io.kompose.service=rate-service",
+        "revision": "1",
+        "workload": "deploy/rate-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/recomd-db/recomd-db-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "recomd-db-ctr",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "io.kompose.service=recomd-db",
+        "revision": "1",
+        "workload": "deploy/recomd-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/recomd-service/recomd-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "recomd-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/recomd-service:834b68108041",
+        "pod_selector": "io.kompose.service=recomd-service",
+        "revision": "1",
+        "workload": "deploy/recomd-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/reserv-cache/reserv-cache-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "reserv-cache-ctr",
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "pod_selector": "io.kompose.service=reserv-cache",
+        "revision": "1",
+        "workload": "deploy/reserv-cache"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/reserv-db/reserv-db-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "reserv-db-ctr",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "io.kompose.service=reserv-db",
+        "revision": "1",
+        "workload": "deploy/reserv-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/reserv-service/reserv-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "reserv-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/reserv-service:f40c8aecd6ac",
+        "pod_selector": "io.kompose.service=reserv-service",
+        "revision": "1",
+        "workload": "deploy/reserv-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/search-service/search-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "search-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/search-service:7f8fc1950a72",
+        "pod_selector": "io.kompose.service=search-service",
+        "revision": "1",
+        "workload": "deploy/search-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/user-db/user-db-ctr",
+      "kind": "delivery",
+      "attrs": {
+        "container": "user-db-ctr",
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "pod_selector": "io.kompose.service=user-db",
+        "revision": "1",
+        "workload": "deploy/user-db"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "delivery:deploy/user-service/user-service-container",
+      "kind": "delivery",
+      "attrs": {
+        "container": "user-service-container",
+        "holds_data": false,
+        "image": "blueprint-hotel/user-service:051f0d5c9422",
+        "pod_selector": "io.kompose.service=user-service",
+        "revision": "1",
+        "workload": "deploy/user-service"
+      },
+      "evidence": [
+        "image from pod template, revision from workload metadata/status"
+      ]
+    },
+    {
+      "id": "dependency:deploy/geo-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/geo-service"
+        ],
+        "clients": [
+          "geo-service"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "geo-db",
+        "stateful": true,
+        "workload": "deploy/geo-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on geo-db:27017: reply 0x3f010000dc00000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/geo-service:12345",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/search-service"
+        ],
+        "clients": [
+          "search-service"
+        ],
+        "kind": "tcp",
+        "pod_port": 12345,
+        "port": 12345,
+        "service": "geo-service",
+        "stateful": false,
+        "workload": "deploy/geo-service"
+      },
+      "evidence": [
+        "handshake no-known-handshake on geo-service:12345: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/profile-cache:11211",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/profile-service"
+        ],
+        "clients": [
+          "profile-service"
+        ],
+        "kind": "memcached",
+        "pod_port": 11211,
+        "port": 11211,
+        "service": "profile-cache",
+        "stateful": false,
+        "workload": "deploy/profile-cache"
+      },
+      "evidence": [
+        "handshake memcached-version on profile-cache:11211: reply 0x56455253494f4e20312e362e370d0a -\u003e memcached"
+      ]
+    },
+    {
+      "id": "dependency:deploy/profile-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/profile-service"
+        ],
+        "clients": [
+          "profile-service"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "profile-db",
+        "stateful": true,
+        "workload": "deploy/profile-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on profile-db:27017: reply 0x3f010000e600000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/profile-service:12345",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend-service"
+        ],
+        "clients": [
+          "frontend-service"
+        ],
+        "kind": "tcp",
+        "pod_port": 12345,
+        "port": 12345,
+        "service": "profile-service",
+        "stateful": false,
+        "workload": "deploy/profile-service"
+      },
+      "evidence": [
+        "handshake no-known-handshake on profile-service:12345: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/rate-cache:11211",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/rate-service"
+        ],
+        "clients": [
+          "rate-service"
+        ],
+        "kind": "memcached",
+        "pod_port": 11211,
+        "port": 11211,
+        "service": "rate-cache",
+        "stateful": false,
+        "workload": "deploy/rate-cache"
+      },
+      "evidence": [
+        "handshake memcached-version on rate-cache:11211: reply 0x56455253494f4e20312e362e370d0a -\u003e memcached"
+      ]
+    },
+    {
+      "id": "dependency:deploy/rate-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/rate-service"
+        ],
+        "clients": [
+          "rate-service"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "rate-db",
+        "stateful": true,
+        "workload": "deploy/rate-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on rate-db:27017: reply 0x3f010000ac00000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/rate-service:12345",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/search-service"
+        ],
+        "clients": [
+          "search-service"
+        ],
+        "kind": "tcp",
+        "pod_port": 12345,
+        "port": 12345,
+        "service": "rate-service",
+        "stateful": false,
+        "workload": "deploy/rate-service"
+      },
+      "evidence": [
+        "handshake no-known-handshake on rate-service:12345: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/recomd-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/recomd-service"
+        ],
+        "clients": [
+          "recomd-service"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "recomd-db",
+        "stateful": true,
+        "workload": "deploy/recomd-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on recomd-db:27017: reply 0x3f010000dc00000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/recomd-service:12345",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend-service"
+        ],
+        "clients": [
+          "frontend-service"
+        ],
+        "kind": "tcp",
+        "pod_port": 12345,
+        "port": 12345,
+        "service": "recomd-service",
+        "stateful": false,
+        "workload": "deploy/recomd-service"
+      },
+      "evidence": [
+        "handshake no-known-handshake on recomd-service:12345: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/reserv-cache:11211",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/reserv-service"
+        ],
+        "clients": [
+          "reserv-service"
+        ],
+        "kind": "memcached",
+        "pod_port": 11211,
+        "port": 11211,
+        "service": "reserv-cache",
+        "stateful": false,
+        "workload": "deploy/reserv-cache"
+      },
+      "evidence": [
+        "handshake memcached-version on reserv-cache:11211: reply 0x56455253494f4e20312e362e370d0a -\u003e memcached"
+      ]
+    },
+    {
+      "id": "dependency:deploy/reserv-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/reserv-service"
+        ],
+        "clients": [
+          "reserv-service"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "reserv-db",
+        "stateful": true,
+        "workload": "deploy/reserv-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on reserv-db:27017: reply 0x3f0100008d1a000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/reserv-service:12345",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend-service"
+        ],
+        "clients": [
+          "frontend-service"
+        ],
+        "kind": "tcp",
+        "pod_port": 12345,
+        "port": 12345,
+        "service": "reserv-service",
+        "stateful": false,
+        "workload": "deploy/reserv-service"
+      },
+      "evidence": [
+        "handshake no-known-handshake on reserv-service:12345: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/search-service:12345",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend-service"
+        ],
+        "clients": [
+          "frontend-service"
+        ],
+        "kind": "tcp",
+        "pod_port": 12345,
+        "port": 12345,
+        "service": "search-service",
+        "stateful": false,
+        "workload": "deploy/search-service"
+      },
+      "evidence": [
+        "handshake no-known-handshake on search-service:12345: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "dependency:deploy/user-db:27017",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/user-service"
+        ],
+        "clients": [
+          "user-service"
+        ],
+        "kind": "mongo",
+        "pod_port": 27017,
+        "port": 27017,
+        "service": "user-db",
+        "stateful": true,
+        "workload": "deploy/user-db"
+      },
+      "evidence": [
+        "handshake mongo-ismaster on user-db:27017: reply 0x3f0100008202000001000000010000000800000000000000 -\u003e mongo",
+        "workload mounts a PersistentVolumeClaim"
+      ]
+    },
+    {
+      "id": "dependency:deploy/user-service:12345",
+      "kind": "dependency",
+      "attrs": {
+        "client_workloads": [
+          "deploy/frontend-service"
+        ],
+        "clients": [
+          "frontend-service"
+        ],
+        "kind": "tcp",
+        "pod_port": 12345,
+        "port": 12345,
+        "service": "user-service",
+        "stateful": false,
+        "workload": "deploy/user-service"
+      },
+      "evidence": [
+        "handshake no-known-handshake on user-service:12345: reply 0x -\u003e tcp"
+      ]
+    },
+    {
+      "id": "entry:svc/frontend-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.156.133",
+        "external": true,
+        "external_via": "nodeport",
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "frontend-service"
+          },
+          "spec": {
+            "externalTrafficPolicy": "Cluster",
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "http",
+                "nodePort": 30198,
+                "port": 2000,
+                "protocol": "TCP",
+                "targetPort": 2000
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "frontend-service"
+            },
+            "sessionAffinity": "None",
+            "type": "NodePort"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "http",
+            "name": "http",
+            "node_port": 30198,
+            "port": 2000,
+            "protocol": "TCP",
+            "target_port": 2000
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "frontend-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "NodePort",
+        "workloads": [
+          "deploy/frontend-service"
+        ]
+      },
+      "evidence": [
+        "service frontend-service type NodePort",
+        "externally exposed via nodeport"
+      ]
+    },
+    {
+      "id": "entry:svc/geo-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.183.46",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "geo-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "geo-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "geo-db"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/geo-db"
+        ]
+      },
+      "evidence": [
+        "service geo-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/geo-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.28.86",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "geo-service"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "grpc",
+                "port": 12345,
+                "protocol": "TCP",
+                "targetPort": 12345
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "geo-service"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "grpc",
+            "port": 12345,
+            "protocol": "TCP",
+            "target_port": 12345
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "geo-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/geo-service"
+        ]
+      },
+      "evidence": [
+        "service geo-service type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/profile-cache",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.64.191",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "profile-cache"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 11211,
+                "protocol": "TCP",
+                "targetPort": 11211
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "profile-cache"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "memcached",
+            "name": "",
+            "port": 11211,
+            "protocol": "TCP",
+            "target_port": 11211
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "profile-cache"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/profile-cache"
+        ]
+      },
+      "evidence": [
+        "service profile-cache type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/profile-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.14.165",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "profile-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "profile-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "profile-db"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/profile-db"
+        ]
+      },
+      "evidence": [
+        "service profile-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/profile-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.73.232",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "profile-service"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "grpc",
+                "port": 12345,
+                "protocol": "TCP",
+                "targetPort": 12345
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "profile-service"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "grpc",
+            "port": 12345,
+            "protocol": "TCP",
+            "target_port": 12345
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "profile-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/profile-service"
+        ]
+      },
+      "evidence": [
+        "service profile-service type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/rate-cache",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.93.177",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "rate-cache"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 11211,
+                "protocol": "TCP",
+                "targetPort": 11211
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "rate-cache"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "memcached",
+            "name": "",
+            "port": 11211,
+            "protocol": "TCP",
+            "target_port": 11211
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "rate-cache"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/rate-cache"
+        ]
+      },
+      "evidence": [
+        "service rate-cache type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/rate-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.91.0",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "rate-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "rate-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "rate-db"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/rate-db"
+        ]
+      },
+      "evidence": [
+        "service rate-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/rate-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.52.237",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "rate-service"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "grpc",
+                "port": 12345,
+                "protocol": "TCP",
+                "targetPort": 12345
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "rate-service"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "grpc",
+            "port": 12345,
+            "protocol": "TCP",
+            "target_port": 12345
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "rate-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/rate-service"
+        ]
+      },
+      "evidence": [
+        "service rate-service type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/recomd-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.218.171",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "recomd-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "recomd-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "recomd-db"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/recomd-db"
+        ]
+      },
+      "evidence": [
+        "service recomd-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/recomd-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.65.255",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "recomd-service"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "grpc",
+                "port": 12345,
+                "protocol": "TCP",
+                "targetPort": 12345
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "recomd-service"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "grpc",
+            "port": 12345,
+            "protocol": "TCP",
+            "target_port": 12345
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "recomd-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/recomd-service"
+        ]
+      },
+      "evidence": [
+        "service recomd-service type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/reserv-cache",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.49.103",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "reserv-cache"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 11211,
+                "protocol": "TCP",
+                "targetPort": 11211
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "reserv-cache"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "memcached",
+            "name": "",
+            "port": 11211,
+            "protocol": "TCP",
+            "target_port": 11211
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "reserv-cache"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/reserv-cache"
+        ]
+      },
+      "evidence": [
+        "service reserv-cache type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/reserv-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.155.69",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "reserv-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "reserv-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "reserv-db"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/reserv-db"
+        ]
+      },
+      "evidence": [
+        "service reserv-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/reserv-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.171.249",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "reserv-service"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "grpc",
+                "port": 12345,
+                "protocol": "TCP",
+                "targetPort": 12345
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "reserv-service"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "grpc",
+            "port": 12345,
+            "protocol": "TCP",
+            "target_port": 12345
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "reserv-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/reserv-service"
+        ]
+      },
+      "evidence": [
+        "service reserv-service type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/search-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.32.205",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "search-service"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "grpc",
+                "port": 12345,
+                "protocol": "TCP",
+                "targetPort": 12345
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "search-service"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "grpc",
+            "port": 12345,
+            "protocol": "TCP",
+            "target_port": 12345
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "search-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/search-service"
+        ]
+      },
+      "evidence": [
+        "service search-service type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/user-db",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.174.249",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "user-db"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "port": 27017,
+                "protocol": "TCP",
+                "targetPort": 27017
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "user-db"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "mongo",
+            "name": "",
+            "port": 27017,
+            "protocol": "TCP",
+            "target_port": 27017
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "user-db"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/user-db"
+        ]
+      },
+      "evidence": [
+        "service user-db type ClusterIP"
+      ]
+    },
+    {
+      "id": "entry:svc/user-service",
+      "kind": "entry",
+      "attrs": {
+        "cluster_ip": "10.96.213.48",
+        "external": false,
+        "headless": false,
+        "manifest": {
+          "apiVersion": "v1",
+          "kind": "Service",
+          "metadata": {
+            "name": "user-service"
+          },
+          "spec": {
+            "internalTrafficPolicy": "Cluster",
+            "ipFamilies": [
+              "IPv4"
+            ],
+            "ipFamilyPolicy": "SingleStack",
+            "ports": [
+              {
+                "name": "grpc",
+                "port": 12345,
+                "protocol": "TCP",
+                "targetPort": 12345
+              }
+            ],
+            "selector": {
+              "io.kompose.service": "user-service"
+            },
+            "sessionAffinity": "None",
+            "type": "ClusterIP"
+          }
+        },
+        "ports": [
+          {
+            "handshake": "tcp",
+            "name": "grpc",
+            "port": 12345,
+            "protocol": "TCP",
+            "target_port": 12345
+          }
+        ],
+        "selector": {
+          "io.kompose.service": "user-service"
+        },
+        "selector_keys": [
+          "io.kompose.service"
+        ],
+        "type": "ClusterIP",
+        "workloads": [
+          "deploy/user-service"
+        ]
+      },
+      "evidence": [
+        "service user-service type ClusterIP"
+      ]
+    },
+    {
+      "id": "link:frontend-service-\u003eprofile-service:12345",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend-service",
+        "client_name": "frontend-service",
+        "client_pods": [
+          "frontend-service-7b75c68896-8xwfg"
+        ],
+        "connections": 21,
+        "dest_pod_port": 12345,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/profile-service",
+        "destination": "profile-service",
+        "port": 12345,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.73.232:12345 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods frontend-service-7b75c68896-8xwfg"
+      ]
+    },
+    {
+      "id": "link:frontend-service-\u003erecomd-service:12345",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend-service",
+        "client_name": "frontend-service",
+        "client_pods": [
+          "frontend-service-7b75c68896-8xwfg"
+        ],
+        "connections": 21,
+        "dest_pod_port": 12345,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/recomd-service",
+        "destination": "recomd-service",
+        "port": 12345,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.65.255:12345 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods frontend-service-7b75c68896-8xwfg"
+      ]
+    },
+    {
+      "id": "link:frontend-service-\u003ereserv-service:12345",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend-service",
+        "client_name": "frontend-service",
+        "client_pods": [
+          "frontend-service-7b75c68896-8xwfg"
+        ],
+        "connections": 21,
+        "dest_pod_port": 12345,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/reserv-service",
+        "destination": "reserv-service",
+        "port": 12345,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.171.249:12345 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods frontend-service-7b75c68896-8xwfg"
+      ]
+    },
+    {
+      "id": "link:frontend-service-\u003esearch-service:12345",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend-service",
+        "client_name": "frontend-service",
+        "client_pods": [
+          "frontend-service-7b75c68896-8xwfg"
+        ],
+        "connections": 21,
+        "dest_pod_port": 12345,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/search-service",
+        "destination": "search-service",
+        "port": 12345,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.32.205:12345 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods frontend-service-7b75c68896-8xwfg"
+      ]
+    },
+    {
+      "id": "link:frontend-service-\u003euser-service:12345",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/frontend-service",
+        "client_name": "frontend-service",
+        "client_pods": [
+          "frontend-service-7b75c68896-8xwfg"
+        ],
+        "connections": 21,
+        "dest_pod_port": 12345,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/user-service",
+        "destination": "user-service",
+        "port": 12345,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.213.48:12345 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods frontend-service-7b75c68896-8xwfg"
+      ]
+    },
+    {
+      "id": "link:geo-service-\u003egeo-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/geo-service",
+        "client_name": "geo-service",
+        "client_pods": [
+          "geo-service-d9876df44-c6pwx"
+        ],
+        "connections": 63,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/geo-db",
+        "destination": "geo-db",
+        "port": 27017,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.183.46:27017 seen in 21/21 samples (63 connection observations) in /proc/net/tcp of pods geo-service-d9876df44-c6pwx"
+      ]
+    },
+    {
+      "id": "link:profile-service-\u003eprofile-cache:11211",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/profile-service",
+        "client_name": "profile-service",
+        "client_pods": [
+          "profile-service-7565cfcbb8-4n2sx"
+        ],
+        "connections": 21,
+        "dest_pod_port": 11211,
+        "dest_protocol": "memcached",
+        "dest_workload": "deploy/profile-cache",
+        "destination": "profile-cache",
+        "port": 11211,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.64.191:11211 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods profile-service-7565cfcbb8-4n2sx"
+      ]
+    },
+    {
+      "id": "link:profile-service-\u003eprofile-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/profile-service",
+        "client_name": "profile-service",
+        "client_pods": [
+          "profile-service-7565cfcbb8-4n2sx"
+        ],
+        "connections": 63,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/profile-db",
+        "destination": "profile-db",
+        "port": 27017,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.14.165:27017 seen in 21/21 samples (63 connection observations) in /proc/net/tcp of pods profile-service-7565cfcbb8-4n2sx"
+      ]
+    },
+    {
+      "id": "link:rate-service-\u003erate-cache:11211",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/rate-service",
+        "client_name": "rate-service",
+        "client_pods": [
+          "rate-service-79d6bd5976-9f2xg"
+        ],
+        "connections": 21,
+        "dest_pod_port": 11211,
+        "dest_protocol": "memcached",
+        "dest_workload": "deploy/rate-cache",
+        "destination": "rate-cache",
+        "port": 11211,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.93.177:11211 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods rate-service-79d6bd5976-9f2xg"
+      ]
+    },
+    {
+      "id": "link:rate-service-\u003erate-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/rate-service",
+        "client_name": "rate-service",
+        "client_pods": [
+          "rate-service-79d6bd5976-9f2xg"
+        ],
+        "connections": 63,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/rate-db",
+        "destination": "rate-db",
+        "port": 27017,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.91.0:27017 seen in 21/21 samples (63 connection observations) in /proc/net/tcp of pods rate-service-79d6bd5976-9f2xg"
+      ]
+    },
+    {
+      "id": "link:recomd-service-\u003erecomd-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/recomd-service",
+        "client_name": "recomd-service",
+        "client_pods": [
+          "recomd-service-744fcb4bb-xg894"
+        ],
+        "connections": 63,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/recomd-db",
+        "destination": "recomd-db",
+        "port": 27017,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.218.171:27017 seen in 21/21 samples (63 connection observations) in /proc/net/tcp of pods recomd-service-744fcb4bb-xg894"
+      ]
+    },
+    {
+      "id": "link:reserv-service-\u003ereserv-cache:11211",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/reserv-service",
+        "client_name": "reserv-service",
+        "client_pods": [
+          "reserv-service-67fd479b85-sswsk"
+        ],
+        "connections": 168,
+        "dest_pod_port": 11211,
+        "dest_protocol": "memcached",
+        "dest_workload": "deploy/reserv-cache",
+        "destination": "reserv-cache",
+        "port": 11211,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.49.103:11211 seen in 21/21 samples (168 connection observations) in /proc/net/tcp of pods reserv-service-67fd479b85-sswsk"
+      ]
+    },
+    {
+      "id": "link:reserv-service-\u003ereserv-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/reserv-service",
+        "client_name": "reserv-service",
+        "client_pods": [
+          "reserv-service-67fd479b85-sswsk"
+        ],
+        "connections": 63,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/reserv-db",
+        "destination": "reserv-db",
+        "port": 27017,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.155.69:27017 seen in 21/21 samples (63 connection observations) in /proc/net/tcp of pods reserv-service-67fd479b85-sswsk"
+      ]
+    },
+    {
+      "id": "link:search-service-\u003egeo-service:12345",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/search-service",
+        "client_name": "search-service",
+        "client_pods": [
+          "search-service-84ffb7cdb-c74t6"
+        ],
+        "connections": 21,
+        "dest_pod_port": 12345,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/geo-service",
+        "destination": "geo-service",
+        "port": 12345,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.28.86:12345 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods search-service-84ffb7cdb-c74t6"
+      ]
+    },
+    {
+      "id": "link:search-service-\u003erate-service:12345",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/search-service",
+        "client_name": "search-service",
+        "client_pods": [
+          "search-service-84ffb7cdb-c74t6"
+        ],
+        "connections": 21,
+        "dest_pod_port": 12345,
+        "dest_protocol": "tcp",
+        "dest_workload": "deploy/rate-service",
+        "destination": "rate-service",
+        "port": 12345,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.52.237:12345 seen in 21/21 samples (21 connection observations) in /proc/net/tcp of pods search-service-84ffb7cdb-c74t6"
+      ]
+    },
+    {
+      "id": "link:user-service-\u003euser-db:27017",
+      "kind": "link",
+      "attrs": {
+        "client": "deploy/user-service",
+        "client_name": "user-service",
+        "client_pods": [
+          "user-service-7766d5bfcd-xcmnr"
+        ],
+        "connections": 63,
+        "dest_pod_port": 27017,
+        "dest_protocol": "mongo",
+        "dest_workload": "deploy/user-db",
+        "destination": "user-db",
+        "port": 27017,
+        "samples_seen": 21,
+        "samples_total": 21,
+        "via": "cluster-ip"
+      },
+      "evidence": [
+        "ESTABLISHED to 10.96.174.249:27017 seen in 21/21 samples (63 connection observations) in /proc/net/tcp of pods user-service-7766d5bfcd-xcmnr"
+      ]
+    },
+    {
+      "id": "platform:deploy/frontend-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker2": 1
+        },
+        "pod_selector": "io.kompose.service=frontend-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/frontend-service"
+      ]
+    },
+    {
+      "id": "platform:deploy/geo-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker2": 1
+        },
+        "pod_selector": "io.kompose.service=geo-db",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/geo-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/geo-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=geo-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/geo-service"
+      ]
+    },
+    {
+      "id": "platform:deploy/profile-cache",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=profile-cache",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/profile-cache"
+      ]
+    },
+    {
+      "id": "platform:deploy/profile-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker2": 1
+        },
+        "pod_selector": "io.kompose.service=profile-db",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/profile-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/profile-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker2": 1
+        },
+        "pod_selector": "io.kompose.service=profile-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/profile-service"
+      ]
+    },
+    {
+      "id": "platform:deploy/rate-cache",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=rate-cache",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/rate-cache"
+      ]
+    },
+    {
+      "id": "platform:deploy/rate-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker2": 1
+        },
+        "pod_selector": "io.kompose.service=rate-db",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/rate-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/rate-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=rate-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/rate-service"
+      ]
+    },
+    {
+      "id": "platform:deploy/recomd-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker2": 1
+        },
+        "pod_selector": "io.kompose.service=recomd-db",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/recomd-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/recomd-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=recomd-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/recomd-service"
+      ]
+    },
+    {
+      "id": "platform:deploy/reserv-cache",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=reserv-cache",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/reserv-cache"
+      ]
+    },
+    {
+      "id": "platform:deploy/reserv-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=reserv-db",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/reserv-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/reserv-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=reserv-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/reserv-service"
+      ]
+    },
+    {
+      "id": "platform:deploy/search-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker2": 1
+        },
+        "pod_selector": "io.kompose.service=search-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/search-service"
+      ]
+    },
+    {
+      "id": "platform:deploy/user-db",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": true,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=user-db",
+        "replicas": 1,
+        "update_strategy": "Recreate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/user-db"
+      ]
+    },
+    {
+      "id": "platform:deploy/user-service",
+      "kind": "platform",
+      "attrs": {
+        "holds_data": false,
+        "nodes": {
+          "bpf-worker": 1
+        },
+        "pod_selector": "io.kompose.service=user-service",
+        "replicas": 1,
+        "update_strategy": "RollingUpdate"
+      },
+      "evidence": [
+        "pod placement from pods of deploy/user-service"
+      ]
+    },
+    {
+      "id": "process:deploy/frontend-service/frontend-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "frontend-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/frontend-service:f8f8f2345c60",
+          "name": "frontend-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 2000,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/frontend-service:f8f8f2345c60",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=frontend-service",
+        "ports": [
+          2000
+        ],
+        "readiness": "tcpSocket:2000 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/frontend-service"
+      },
+      "evidence": [
+        "pod template of deploy/frontend-service"
+      ]
+    },
+    {
+      "id": "process:deploy/geo-db/geo-db-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "geo-db-ctr",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "geo-db-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=geo-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/geo-db"
+      },
+      "evidence": [
+        "pod template of deploy/geo-db"
+      ]
+    },
+    {
+      "id": "process:deploy/geo-service/geo-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "geo-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/geo-service:baabf51dcae4",
+          "name": "geo-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 12345,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/geo-service:baabf51dcae4",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=geo-service",
+        "ports": [
+          12345
+        ],
+        "readiness": "tcpSocket:12345 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/geo-service"
+      },
+      "evidence": [
+        "pod template of deploy/geo-service"
+      ]
+    },
+    {
+      "id": "process:deploy/profile-cache/profile-cache-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "profile-cache-ctr",
+        "container_copy": {
+          "image": "memcached:1.6.7",
+          "name": "profile-cache-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 11211,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=profile-cache",
+        "ports": [
+          11211
+        ],
+        "readiness": "tcpSocket:11211 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "32Mi"
+        },
+        "runtime": "memcached",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/profile-cache"
+      },
+      "evidence": [
+        "pod template of deploy/profile-cache"
+      ]
+    },
+    {
+      "id": "process:deploy/profile-db/profile-db-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "profile-db-ctr",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "profile-db-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=profile-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/profile-db"
+      },
+      "evidence": [
+        "pod template of deploy/profile-db"
+      ]
+    },
+    {
+      "id": "process:deploy/profile-service/profile-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "profile-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/profile-service:360ca11f17db",
+          "name": "profile-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 12345,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/profile-service:360ca11f17db",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=profile-service",
+        "ports": [
+          12345
+        ],
+        "readiness": "tcpSocket:12345 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/profile-service"
+      },
+      "evidence": [
+        "pod template of deploy/profile-service"
+      ]
+    },
+    {
+      "id": "process:deploy/rate-cache/rate-cache-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "rate-cache-ctr",
+        "container_copy": {
+          "image": "memcached:1.6.7",
+          "name": "rate-cache-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 11211,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=rate-cache",
+        "ports": [
+          11211
+        ],
+        "readiness": "tcpSocket:11211 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "32Mi"
+        },
+        "runtime": "memcached",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/rate-cache"
+      },
+      "evidence": [
+        "pod template of deploy/rate-cache"
+      ]
+    },
+    {
+      "id": "process:deploy/rate-db/rate-db-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "rate-db-ctr",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "rate-db-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=rate-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/rate-db"
+      },
+      "evidence": [
+        "pod template of deploy/rate-db"
+      ]
+    },
+    {
+      "id": "process:deploy/rate-service/rate-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "rate-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/rate-service:4bd401cbc2dd",
+          "name": "rate-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 12345,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/rate-service:4bd401cbc2dd",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=rate-service",
+        "ports": [
+          12345
+        ],
+        "readiness": "tcpSocket:12345 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/rate-service"
+      },
+      "evidence": [
+        "pod template of deploy/rate-service"
+      ]
+    },
+    {
+      "id": "process:deploy/recomd-db/recomd-db-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "recomd-db-ctr",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "recomd-db-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=recomd-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/recomd-db"
+      },
+      "evidence": [
+        "pod template of deploy/recomd-db"
+      ]
+    },
+    {
+      "id": "process:deploy/recomd-service/recomd-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "recomd-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/recomd-service:834b68108041",
+          "name": "recomd-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 12345,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/recomd-service:834b68108041",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=recomd-service",
+        "ports": [
+          12345
+        ],
+        "readiness": "tcpSocket:12345 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/recomd-service"
+      },
+      "evidence": [
+        "pod template of deploy/recomd-service"
+      ]
+    },
+    {
+      "id": "process:deploy/reserv-cache/reserv-cache-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "reserv-cache-ctr",
+        "container_copy": {
+          "image": "memcached:1.6.7",
+          "name": "reserv-cache-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 11211,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "20m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "memcached:1.6.7",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=reserv-cache",
+        "ports": [
+          11211
+        ],
+        "readiness": "tcpSocket:11211 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "20m",
+          "memory": "32Mi"
+        },
+        "runtime": "memcached",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/reserv-cache"
+      },
+      "evidence": [
+        "pod template of deploy/reserv-cache"
+      ]
+    },
+    {
+      "id": "process:deploy/reserv-db/reserv-db-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "reserv-db-ctr",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "reserv-db-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=reserv-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/reserv-db"
+      },
+      "evidence": [
+        "pod template of deploy/reserv-db"
+      ]
+    },
+    {
+      "id": "process:deploy/reserv-service/reserv-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "reserv-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/reserv-service:f40c8aecd6ac",
+          "name": "reserv-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 12345,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/reserv-service:f40c8aecd6ac",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=reserv-service",
+        "ports": [
+          12345
+        ],
+        "readiness": "tcpSocket:12345 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/reserv-service"
+      },
+      "evidence": [
+        "pod template of deploy/reserv-service"
+      ]
+    },
+    {
+      "id": "process:deploy/search-service/search-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "search-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/search-service:7f8fc1950a72",
+          "name": "search-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 12345,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/search-service:7f8fc1950a72",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=search-service",
+        "ports": [
+          12345
+        ],
+        "readiness": "tcpSocket:12345 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/search-service"
+      },
+      "evidence": [
+        "pod template of deploy/search-service"
+      ]
+    },
+    {
+      "id": "process:deploy/user-db/user-db-ctr",
+      "kind": "process",
+      "attrs": {
+        "container": "user-db-ctr",
+        "container_copy": {
+          "image": "mongo:4.4.6",
+          "name": "user-db-ctr-sidecar",
+          "ports": [
+            {
+              "containerPort": 27017,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "64Mi"
+            }
+          }
+        },
+        "holds_data": true,
+        "image": "mongo:4.4.6",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=user-db",
+        "ports": [
+          27017
+        ],
+        "readiness": "tcpSocket:27017 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "64Mi"
+        },
+        "runtime": "mongod",
+        "startup": "",
+        "stateful": true,
+        "update_strategy": "Recreate",
+        "workload": "deploy/user-db"
+      },
+      "evidence": [
+        "pod template of deploy/user-db"
+      ]
+    },
+    {
+      "id": "process:deploy/user-service/user-service-container",
+      "kind": "process",
+      "attrs": {
+        "container": "user-service-container",
+        "container_copy": {
+          "image": "blueprint-hotel/user-service:051f0d5c9422",
+          "name": "user-service-container-sidecar",
+          "ports": [
+            {
+              "containerPort": 12345,
+              "protocol": "TCP"
+            }
+          ],
+          "resources": {
+            "requests": {
+              "cpu": "50m",
+              "memory": "32Mi"
+            }
+          }
+        },
+        "holds_data": false,
+        "image": "blueprint-hotel/user-service:051f0d5c9422",
+        "init_containers": 0,
+        "limits": null,
+        "liveness": "",
+        "pod_selector": "io.kompose.service=user-service",
+        "ports": [
+          12345
+        ],
+        "readiness": "tcpSocket:12345 period=3s failures=3",
+        "ready_replicas": 1,
+        "replicas": 1,
+        "requests": {
+          "cpu": "50m",
+          "memory": "32Mi"
+        },
+        "runtime": "sh",
+        "startup": "",
+        "stateful": false,
+        "update_strategy": "RollingUpdate",
+        "workload": "deploy/user-service"
+      },
+      "evidence": [
+        "pod template of deploy/user-service"
+      ]
+    }
+  ]
+}

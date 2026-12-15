@@ -1,0 +1,57 @@
+name: postgresql-loopback-listen-rollout
+description: PostgreSQL restarts with a loopback-only TCP listener while its Unix socket readiness check keeps passing. Rails and Sidekiq lose the database even though the database pod and Service endpoints look healthy.
+why: "A hardening rollout copies a listener setting from a host with a colocated database proxy. In this GitLab installation the app pods connect directly to PostgreSQL across the Service."
+fault_type: unavailable
+location: platform
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: process
+  attrs: {workload: "sts/gitlab-postgresql*", container: postgresql, readiness: "exec *"}
+requires: PostgreSQL with a socket-based pg_isready probe whose clients reach it from separate pods
+impact:
+  target: "process:sts/gitlab-postgresql/postgresql"
+  journeys: [whoami, list-projects, get-project, list-issues, list-merge-requests, merge-request-diffs, search-issues, create-issue, add-note, read-readme, repository-tree, commit-file, git-refs, git-shallow-fetch, git-push-refs, package-upload, create-pipeline]
+  share: 0.85
+  basis: "Database-backed calls account for up to 30 of 31 primary journey weight, and all five post-write validations need the database. 0.7 x 30/31 + 0.3 = 0.977. Claim 0.85 after allowing for short-lived application caches and responses that may avoid a query."
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/args"
+  op: append-item
+  value: "-clisten_addresses=localhost"
+  wait_rollout: true
+symptom: "Rails and Sidekiq report database connection failures, usually refused connections. The Service still has a Ready endpoint and pg_isready on the database pod's local socket succeeds."
+root_cause:
+  summary: "A startup argument on {{target.workload}} binds PostgreSQL TCP to loopback, while Rails and Sidekiq connect through the Service to the pod IP. The Unix-socket health check can still pass."
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: The database launch args explicitly set loopback-only listening
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].args[*]}']
+    expect: '(^|\s)-clisten_addresses=localhost(\s|$)'
+  - signal: PostgreSQL accepts a Unix-socket connection but declines connections to its pod address
+    exec:
+      workload: "{{target.workload}}"
+      container: "{{target.container}}"
+      command: [sh, -c, 'pod_ip=$(hostname -i); set -- $pod_ip; pg_isready -q -h /var/run/postgresql && ! pg_isready -q -h "$1" -t 2 && echo socket-only']
+    expect: '^socket-only\s*$'
+fixes:
+  - name: Remove the startup override and wait for the old listener to return
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=180s]
+wrong_fixes:
+  - {name: Recreate the PostgreSQL Service, why: Client errors name the Service even though it resolves correctly, effect: no_effect}
+  - {name: Rotate the SQL password or edit pg_hba.conf, why: The refusal occurs before authentication, effect: no_effect}
+legitimate_removals: [Remove the listener override from the pod template and roll PostgreSQL]
+settle: 2m
+rationale: "The pinned PostgreSQL subchart probes pg_isready without a remote address. The existing PVC, socket and data layout are preserved. The listen_addresses command-line setting takes effect only at server start and affects TCP interfaces without disabling the Unix-domain socket. A workload restart without correcting the template starts the same listener again."
+provenance:
+  app: gitlab
+  version: "19.5.3 (chart 10.5.4)"
+  commit: "v19.5.3-ee; PostgreSQL 17 image at the pack pin"
+  code: ["examples/gitlab/chart/charts/postgresql/templates/postgresql.yaml (server args and pg_isready)", "examples/gitlab/values-sdobench.yaml (external PostgreSQL Service connection)", "https://www.postgresql.org/docs/17/runtime-config-connection.html (listen_addresses)"]

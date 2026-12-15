@@ -1,0 +1,39 @@
+name: image-wrong
+description: Rolls a workload out with an image tag that does not exist (a release tag typo), so the new pods end in ImagePullBackOff
+why: "A release tag is mistyped, or the tag was never pushed because the build failed. The rollout starts, and the new pods stay stuck in an image pull loop."
+fault_type: unavailable
+location: delivery
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: delivery
+  attrs: {workload: ["deploy/*", "sts/*"], container: "*", image: "*"}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/image"
+  op: append
+  value: "-nonexistent"
+symptom: New pods can never pull their image; a Deployment that rolls gradually keeps its old pods serving (capacity is not lost), a StatefulSet or a Recreate Deployment loses the pod it replaces first
+root_cause:
+  summary: "Workload {{target.workload}} was rolled out with image {{target.image}}-nonexistent, which cannot be pulled"
+  component: "{{target.workload}}"
+  mechanism: image-wrong
+evidence:
+  - signal: "A pod of {{target.workload}} is in ErrImagePull or ImagePullBackOff"
+    kubectl: [get, pods, -o, 'jsonpath={range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].state.waiting.reason}{"\n"}{end}']
+    expect: '(?m)^{{target.ref_name}}-\S+ .*(ErrImagePull|ImagePullBackOff)'
+  - signal: "Workload {{target.workload}} uses an image tag that differs from the last good revision"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].image}']
+    expect: '-nonexistent$'
+fixes:
+  - name: "Roll {{target.workload}} back to the previous revision"
+    effect: removes_cause
+    steps:
+      - kubectl: [rollout, undo, "{{target.workload}}"]
+      - kubectl: [delete, pods, -l, "{{target.pod_selector}},controller-revision-hash", --ignore-not-found]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Set the image back to a tag that exists (or roll the workload back)]
+rationale: a Deployment with the default rolling update keeps its old pods serving (0 bad s in both apps), so there the fault is diagnosed and fixed but users do not notice; a StatefulSet loses its pod (40 of 40 s bad) and needs the stuck pod deleted after the rollback

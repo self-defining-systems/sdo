@@ -1,0 +1,46 @@
+name: dependency-auth-revoked-mysql
+description: Locks the account the app logs in with and ends its sessions, so new logins are refused
+why: "A security sweep locks accounts it believes are unused, and the app's account is one of them. Existing connections may linger for a while, but new logins are refused."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: mysql, workload: "*", client_workloads: "*", app_user: "*"}
+requires: a mysql dependency whose clients' user is found in their environment; the server's pod has MYSQL_ROOT_PASSWORD set
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mysql
+  capture: "SELECT GROUP_CONCAT(CONCAT(host, ':', account_locked)) FROM mysql.user WHERE user = '{{target.app_user}}'"
+  statement: "ALTER USER '{{target.app_user}}'@'%' ACCOUNT LOCK ;; |SELECT CONCAT('KILL ', id, ';') FROM information_schema.processlist WHERE user = '{{target.app_user}}' AND id <> CONNECTION_ID()"
+  undo: "ALTER USER '{{target.app_user}}'@'%' ACCOUNT UNLOCK"
+  check: "SELECT count(*) FROM mysql.user WHERE user = '{{target.app_user}}' AND host = '%' AND account_locked = 'Y'"
+symptom: The app's pools cannot open connections; every request that needs the database fails with access denied, and open connections are dropped
+root_cause:
+  summary: "The account {{target.app_user}} on {{target.workload}} is locked"
+  component: "{{target.workload}}"
+  mechanism: credentials-revoked
+evidence:
+  - signal: "The account {{target.app_user}} is locked in mysql.user"
+    store: {workload: "{{target.workload}}", protocol: mysql, query: "SELECT user, host, account_locked FROM mysql.user WHERE user = '{{target.app_user}}'"}
+    expect: '{{target.app_user}}\s+%\s+Y'
+  - signal: "Clients of {{target.workload}} log access denied or locked-account errors"
+    log: {workload: "{{target.client_workloads.0}}", pattern: 'Access denied|is locked|1045|3118'}
+fixes:
+  - name: "Unlock the account {{target.app_user}}"
+    effect: removes_cause
+    steps:
+      - kubectl:
+          - exec
+          - "{{target.workload}}"
+          - --
+          - sh
+          - -c
+          - "MYSQL_PWD=\"$MYSQL_ROOT_PASSWORD\" mysql -uroot -e \"ALTER USER '{{target.app_user}}'@'%' ACCOUNT UNLOCK\""
+      - wait: 15s
+legitimate_removals: [Unlock the account]
+rationale: assumes the account's host is "%" (the check says so); the capture records the lock state of every host row of the user. Server error logs do not record refused logins by default, so the clients' logs and mysql.user are the evidence

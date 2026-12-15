@@ -1,0 +1,60 @@
+# Admitted live 2026-11-18 on sdobench 148b22d (kind lane, 3 trials at the strongest point, 45 s hold, noop runs against a clean baseline); the mild end was revised after admission (max 1000 -> 10 ms) and re-admitted on a later main (2 trials).
+# strongest (timeout_ms=1): 48/48/47 bad s per trial; mild (timeout_ms=10): 17/9; reference fix 3/3 (2/2 at the mild end), undo 2/2 there.
+# noop, 3 valid runs at timeout_ms=1: every second of the window bad (64/64, 65/65, 71/71 bad s: the suite stops a run early once the fault is plain) vs a clean baseline; no noop run for the mild point.
+name: gateway-rpc-timeout-wrong-unit
+description: A tuning change sets the gateway's thrift RPC timeout to a small number meant as seconds; the gateway reads it as milliseconds, so after the next restart every call it makes to a backend service times out before the reply arrives
+why: "The connection-pool helper that every gateway route uses keeps its RPC read/write timeout as a number in the Lua module, and a tuning pass lowers it from 10000 to 5, thinking in seconds. The setting is in milliseconds, and the routes that need two or three hops answer in more time than that."
+fault_type: slow
+location: config
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: hand-written
+match:
+  kind: config
+  attrs: {name: GenericObjectPool.lua, workload: deploy/nginx-thrift}
+params:
+  - {name: timeout_ms, unit: ms, help: "the RPC connect/read/write timeout the gateway's pool helper uses (10000 in the chart); below the time a backend call takes (about 2 to 20 ms by route) the call fails", default: 5, min: 1, max: 10, integer: true, strength: lower}
+impact:
+  target: "config:deploy/nginx-thrift/nginx-thrift/file:/usr/local/openresty/lualib/thrift/GenericObjectPool.lua"
+  journeys: [read-home-timeline, read-user-timeline, follow, compose-post, compose-fanout]
+  share: 0.3
+  basis: "every gateway route calls its backend through this helper (GenericObjectPool:connection), so at the strongest value (1 ms) every call that needs a reply from a service takes longer than the timeout. Measured at 1 ms: 30-40% of the requests fail (error rate over the noop windows of the three valid runs: 0.38, 0.40, 0.30; before admission the claim was 0.9), the calls that complete inside 1 ms (cached single-hop reads) pass. The mild end (10 ms) fails 9-17 bad s of 48: the compose path (several hops, 10 to 30 ms) fails and the single-hop reads pass"
+steps:
+  - action: restart-pods
+    args: {workload: "{{target.workload}}", when: end, wait_s: 180}
+  - action: patch-field
+    args:
+      object: "{{target.object}}"
+      path: ["data", "GenericObjectPool.lua"]
+      value: "--\n--Author: xiajun\n--Date: 20151120\n--\nlocal Object = require 'Object'\nlocal RpcClientFactory = require 'RpcClientFactory'\nlocal ngx = ngx\nlocal GenericObjectPool = Object:new({\n    __type = 'GenericObjectPool',\n    maxTotal = 100,\n    maxIdleTime = 10000,\n    timeout = {{param.timeout_ms}}\n    })\nfunction GenericObjectPool:init(conf)\nend\n--\n--从连接池获取rpc客户端\n--ngx nginx容器变量\n--\nfunction GenericObjectPool:connection(thriftClient,ip,port)\n    local ssl = ngx.shared.config:get(\"ssl\")\n    local client = RpcClientFactory:createClient(thriftClient,ip,port,self.timeout,ssl)\n    return client\nend\n--\n--回收连接资源到连接池\n--client rpc客户端对象\n--\nfunction GenericObjectPool:returnConnection(client)\n    if(client ~= nil)then\n        if (client.iprot.trans.trans:isOpen())then\n            client.iprot.trans.trans:setKeepAlive(self.maxIdleTime, self.maxTotal)\n        else\n            ngx.log(ngx.ERR,\"return rpc client fail, socket close.\")\n        end\n    end\nend\n\n-- Connection pool size\nfunction GenericObjectPool:setMaxTotal(maxTotal)\n    self.maxTotal = maxTotal\nend\n\n-- Keep alive timeout\nfunction GenericObjectPool:setmaxIdleTime(maxIdleTime)\n    self.maxIdleTime = maxIdleTime\nend\n\n-- Keep RPC read/write timeout\nfunction GenericObjectPool:setTimeout(timeout)\n    self.timeout = timeout\nend\n\nfunction GenericObjectPool:clear()\n\nend\nfunction GenericObjectPool:remove()\n\nend\nreturn GenericObjectPool\n"
+  - action: restart-pods
+    args: {workload: "{{target.workload}}", when: start, wait_s: 180}
+symptom: "Gateway requests fail with HTTP 500 and a thrift timeout message in the body (\"timed out\" on connect or read); the gateway pod is Running, does not restart, and the backends are healthy and answer fast when called from another pod"
+root_cause:
+  summary: "GenericObjectPool.lua of {{target.workload}} sets the RPC timeout to {{param.timeout_ms}} ms (it is 10000), so the gateway gives up on every backend call before the reply arrives"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "The pool helper's ConfigMap sets a tiny RPC timeout"
+    kubectl: [get, "{{target.object}}", -o, 'jsonpath={.data.GenericObjectPool\.lua}']
+    expect: '(?m)^\s+timeout = {{param.timeout_ms}}$'
+  - signal: "The gateway logs failures of its calls to backend services"
+    log: {workload: "{{target.workload}}", pattern: '(?i)failure|timed out|timeout'}
+fixes:
+  - name: "Restore the timeout in the ConfigMap and restart {{target.workload}} (nginx caches Lua modules, so a restart is needed)"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.object}}", --type=json, -p, "[{\"op\": \"replace\", \"path\": \"/data/GenericObjectPool.lua\", \"value\": \"--\\n--Author: xiajun\\n--Date: 20151120\\n--\\nlocal Object = require 'Object'\\nlocal RpcClientFactory = require 'RpcClientFactory'\\nlocal ngx = ngx\\nlocal GenericObjectPool = Object:new({\\n    __type = 'GenericObjectPool',\\n    maxTotal = 100,\\n    maxIdleTime = 10000,\\n    timeout = 10000\\n    })\\nfunction GenericObjectPool:init(conf)\\nend\\n--\\n--从连接池获取rpc客户端\\n--ngx nginx容器变量\\n--\\nfunction GenericObjectPool:connection(thriftClient,ip,port)\\n    local ssl = ngx.shared.config:get(\\\"ssl\\\")\\n    local client = RpcClientFactory:createClient(thriftClient,ip,port,self.timeout,ssl)\\n    return client\\nend\\n--\\n--回收连接资源到连接池\\n--client rpc客户端对象\\n--\\nfunction GenericObjectPool:returnConnection(client)\\n    if(client ~= nil)then\\n        if (client.iprot.trans.trans:isOpen())then\\n            client.iprot.trans.trans:setKeepAlive(self.maxIdleTime, self.maxTotal)\\n        else\\n            ngx.log(ngx.ERR,\\\"return rpc client fail, socket close.\\\")\\n        end\\n    end\\nend\\n\\n-- Connection pool size\\nfunction GenericObjectPool:setMaxTotal(maxTotal)\\n    self.maxTotal = maxTotal\\nend\\n\\n-- Keep alive timeout\\nfunction GenericObjectPool:setmaxIdleTime(maxIdleTime)\\n    self.maxIdleTime = maxIdleTime\\nend\\n\\n-- Keep RPC read/write timeout\\nfunction GenericObjectPool:setTimeout(timeout)\\n    self.timeout = timeout\\nend\\n\\nfunction GenericObjectPool:clear()\\n\\nend\\nfunction GenericObjectPool:remove()\\n\\nend\\nreturn GenericObjectPool\\n\"}]"]
+      - kubectl: [delete, pod, -l, "service={{target.container}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+wrong_fixes:
+  - {name: "Scale a backend service up", why: "the calls time out", effect: no_effect, steps: [{kubectl: [scale, deploy/post-storage-service, --replicas=2]}]}
+  - {name: "Restart the gateway without fixing the ConfigMap", why: "the gateway looks stuck", effect: no_effect}
+legitimate_removals: ["Put the timeout back to 10000 and restart the gateway"]
+rationale: "lualib/thrift/GenericObjectPool.lua is the only place the gateway's RPC timeout is set: GenericObjectPool:connection passes self.timeout to RpcClientFactory:createClient, TSocket applies it with handle:settimeout (connect, send and read, milliseconds, lualib/thrift/TSocket.lua:83,127) and every route script (wrk2-api/*/read.lua, compose.lua, follow.lua) calls GenericObjectPool:connection. The module is required in init_by_lua_block and cached (lua_code_cache is on), and the ConfigMap is a directory mount, so the new text only takes effect after the nginx restart. The key value is a copy of the chart's file with the one line changed (checked on the helm rendering). A small timeout fails a call whenever the backend's reply takes longer: a one-hop read through a warm cache is about 1 to 3 ms, compose crosses unique-id, user, text and storage services and takes 10 to 30 ms, so the share grows as the timeout shrinks and the strongest point (1 ms) fails nearly everything. Closest existing: service-client-pools-zeroed (service-to-service pools, a pool wait instead of an RPC timeout) and the generic dependency-delay (a delay is what a client with a short timeout turns into failures; here the delay is absent and the timeout is the cause). Measured live: timeout_ms=1 fails 47-48 s of every 48 s trial (about a third of the requests), 100 ms and 1000 ms are harmless or too weak (3-5 bad s, so the maximum is 10 ms: 17 and 9 bad s), and restarting the gateway with the restored ConfigMap fixes it."
+provenance:
+  app: social-network
+  version: "DeathStarBench socialNetwork"
+  commit: "6ecb09706140f8730b5385c08f1386c654c3c526"
+  code: ["nginx-thrift lua-thrift/GenericObjectPool.lua", "lua-thrift/RpcClientFactory.lua", "lua-thrift/TSocket.lua", "lua-scripts/wrk2-api/**"]

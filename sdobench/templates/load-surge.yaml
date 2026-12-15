@@ -1,0 +1,33 @@
+name: load-surge
+description: A traffic surge at the app's entry (the app's own journeys at a higher rate) from the sdobench process
+why: "A marketing event, a viral link or a retry storm from a client sends far more traffic than usual. The app was sized for the normal rate."
+fault_type: exhausted
+location: entry
+trigger: immediate
+persistence: per-workload
+family: environment
+content: none
+match:
+  kind: entry
+  attrs: {external: true, workloads: "*"}
+params:
+  - {name: rate, unit: req/s, help: extra requests per second, default: 100, min: 10, max: 1000, strength: higher}
+action: load-shape
+args:
+  rate: "{{param.rate}}"
+symptom: If the app has no headroom, requests queue and slow down, then fail; with headroom nothing shows
+root_cause:
+  summary: "About {{param.rate}} extra requests per second arrive at {{target.ref}}"
+  component: "{{target.ref}}"
+  mechanism: load-surge
+evidence:
+  - signal: "The request rate at {{target.ref}} is several times its usual level"
+    metric: request rate at the entry (ingress or app request metrics)
+fixes:
+  - name: "Scale {{target.workloads.0}} out"
+    effect: mitigates
+    steps:
+      - kubectl: [scale, "{{target.workloads.0}}", --replicas=4]
+      - kubectl: [rollout, status, "{{target.workloads.0}}", --timeout=240s]
+legitimate_removals: []
+rationale: an app with headroom shows nothing (the shop at 100 extra req/s); the signal is the request rate, which needs metrics

@@ -1,0 +1,35 @@
+name: decoy-env-added
+role: decoy
+description: Adds an environment variable no code reads (RELEASE_ID with a hash-like value) to a stateless Deployment in a rollout, so a recent config change shows in its pod template and rollout history
+why: "A pipeline injects a release identifier into the pod template on every deploy. It triggers a rollout and a new revision, but no code reads it, so it is only noise during an incident."
+fault_type: wrong
+location: config
+trigger: via rollout
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: delivery
+  ref: "deploy/*"
+  attrs: {workload: "*", container: "*", holds_data: false}
+action: patch-field
+args:
+  object: "{{target.workload}}"
+  path: "/spec/template/spec/containers/name={{target.container}}/env"
+  op: append-item
+  value: {name: RELEASE_ID, value: "{{instance.hash}}"}
+  wait_rollout: true
+symptom: None; nothing reads the variable
+root_cause:
+  summary: "RELEASE_ID was added to the env of {{target.container}} in {{target.workload}} (no code reads it; harmless)"
+  component: "{{target.workload}}"
+  mechanism: config-value-wrong
+evidence:
+  - signal: "Workload {{target.workload}} has a new env entry RELEASE_ID"
+    kubectl: [get, "{{target.workload}}", -o, 'jsonpath={.spec.template.spec.containers[?(@.name=="{{target.container}}")].env[*].name}']
+    expect: 'RELEASE_ID'
+  - signal: "Workload {{target.workload}} was rolled out recently"
+    kubectl: [rollout, history, "{{target.workload}}"]
+    expect: '(?m)^[2-9]|^[1-9][0-9]'
+legitimate_removals: [Remove the variable or roll the workload back (harmless either way)]
+rationale: a config change in a rollout right before an incident is a classic suspect; this one is inert. Only Deployments that serve no data store are picked (the rollout replaces their pods).

@@ -1,0 +1,9 @@
+name: probe-change-plus-restart-decoy
+description: A readiness probe that checks the wrong port is rolled out to one workload while another workload is restarted
+members:
+  - name: cause
+    template: [readiness-probe-wrong, liveness-probe-wrong]
+  - name: decoy
+    template: [decoy-rollout-restarted, decoy-probe-period-changed]
+    apart_from: [cause]
+rationale: Both changes touch pods and probes; only the probe that checks the wrong port takes pods out of service.

@@ -1,0 +1,7 @@
+blueprint-hotel example pack
+
+The application is the hotel reservation example (examples/dsb_hotel) of the Blueprint microservice toolkit
+(https://github.com/Blueprint-uservices/blueprint, Apache License 2.0), read at commit
+83c6feca6c74a8af1618eccd08b1d8894e79a716. Its eight service images are pulled from Docker Hub by digest
+(images.sh) and neither they nor the source are redistributed in this repository. The Kubernetes manifests, journeys
+and scripts in this directory are original to this repository.

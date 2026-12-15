@@ -1,0 +1,10 @@
+name: slow-dependency-then-cpu-limit
+description: A cascade; a dependency becomes slow and, once that is in effect, a workload is starved of CPU, so requests pile up where they can no longer be absorbed
+members:
+  - name: dependency
+    template: dependency-delay
+  - name: capacity
+    template: process-cpu-starved
+    after_active: dependency
+    apart_from: [dependency]
+rationale: A slow dependency alone is often absorbed by spare capacity, and a CPU limit alone by an idle service; together they can tip over. Either removal should help users; the per-member grades say which one the operator found.

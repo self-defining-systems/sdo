@@ -1,0 +1,7 @@
+Hotel Reservation example pack
+
+The application is DeathStarBench hotelReservation
+(https://github.com/delimitrou/DeathStarBench, Apache License 2.0), pinned to commit
+6ecb09706140f8730b5385c08f1386c654c3c526. up.sh fetches that source into a local cache to build the
+image; it is not redistributed in this repository. The Kubernetes manifests, journeys and scripts in this
+directory are original to this repository.

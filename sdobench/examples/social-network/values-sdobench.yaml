@@ -1,0 +1,10 @@
+# Overrides on top of the vendored chart. The stock 100m/128Mi limit OOM-kills nginx-thrift under ~15 rps (and the 200-post fan-out readback reads need headroom).
+# The entry is a NodePort in the chart itself: patching it after `helm upgrade` made every re-apply
+# turn it back into ClusterIP and then hand out a new nodePort, so a lane never matched its baseline.
+# nodePort is left unset (parallel namespaces); Kubernetes assigns it and helm keeps it.
+nginx-thrift:
+  type: NodePort
+  container:
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: "1", memory: 1Gi}

@@ -1,0 +1,55 @@
+name: reserve-capacity-cache-garbage-partial
+description: The cached capacity of the 30 hotels the booking journey uses in memcached-reserve is not a number; the reservation service reads it as 0 rooms and refuses every booking of the affected hotels, with no error anywhere
+why: "A faulty writer puts non-numeric values into the cache for some hotels. The service reads them as zero rooms and refuses every booking for those hotels, with no error logged."
+fault_type: wrong
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/memcached-reserve:11211"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: memcached
+  statement: 'for h in 1 2 3 4 5 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 66 69 72 75 78; do mc "set ${h}_cap 0 0 7" notjson; done >/dev/null'
+  undo: 'for h in 1 2 3 4 5 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 66 69 72 75 78; do mc "delete ${h}_cap"; done >/dev/null'
+  check: 'for h in 1 2 3 4 5 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 66 69 72 75 78; do mc "get ${h}_cap"; done | grep -cx notjson || true'
+impact:
+  target: "dependency:deploy/memcached-reserve:11211"
+  journeys: [reserve-one-room]
+  share: 0.05
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 90); bookings of the 30 affected hotels answer 'already reserved' (a wrong answer): 0.7 x 8/90 = 0.06 at most. Measured (check-instance): 23 wrong answers of about 460 requests; claimed 0.05"
+  below_floor: "admitted live: wrong answers on bookings of the 30 hotels, 27-33 bad s in the noop runs (docs/app-specific-faults.md)"
+symptom: Bookings of the affected hotels answer "Failed. Already reserved." although the hotel is empty (a wrong answer, HTTP 200, no error); bookings of other hotels, searches, recommendations and logins are fine; nothing restarts, and restarting the reservation service does not help
+root_cause:
+  summary: "Memcached-reserve holds a non-numeric <hotel>_cap for the 30 hotels the booking journey uses; MakeReservation parses it with Atoi, ignores the error (capacity 0) and so rejects every booking; the value never expires"
+  component: deploy/memcached-reserve
+  mechanism: data-corrupt
+evidence:
+  - signal: The cached capacity of a hotel in memcached-reserve is not a number (reservation-db.number says 200-300)
+    store:
+      workload: deploy/memcached-reserve
+      protocol: memcached
+      query: 'mc "get 3_cap"'
+    expect: '(?m)^notjson$'
+  - signal: A booking of one room sent from inside the frontend pod is refused for an empty hotel
+    exec:
+      workload: deploy/frontend
+      command: [curl, -s, -m, '10', 'http://localhost:5000/reservation?inDate=2099-02-10&outDate=2099-02-12&hotelId=3&customerName=probe&username=Cornell_30&password=0000000000&number=1']
+    expect: 'Already reserved'
+fixes:
+  - name: Flush memcached-reserve (capacities are read again from reservation-db, counters are recomputed)
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/memcached-reserve, --, bash, -c, 'exec 3<>/dev/tcp/127.0.0.1/11211; printf "flush_all\r\nquit\r\n" >&3; cat <&3']
+legitimate_removals: [Flush or restart memcached-reserve, Or delete the <hotel>_cap keys]
+rationale: 'services/reservation/server.go:157-181: the capacity is read from memcached; on a hit the value goes through strconv.Atoi with the error dropped (line 163), so a non-numeric value is capacity 0 and count+rooms > 0 returns an empty result ("Already reserved"). It is written without expiry, so it is never corrected. The opposite of reserve-capacity-cache-inflated (rooms sold twice): here rooms the hotel has are refused. The journey sees it as a wrong answer ("Reserve successfully!" expected; the readback, which expects "Already reserved", passes by luck). Scope partial: the 30 hotels the booking journey uses. Closest generic fault: dependency-unreachable on memcached-reserve gives errors and restarts the reservation service; this one has no error, no restart and no log line.'
+provenance:
+  app: hotel-reservation
+  version: DeathStarBench hotelReservation
+  commit: 6ecb09706140f8730b5385c08f1386c654c3c526
+  code: [services/reservation/server.go (MakeReservation, lines 155-181)]
+  notes: 're-admit pending (2026-11-27): its live numbers were measured while the checker still read back bookings it had refused, so every refusal became one wrong answer after the undo; measure the noop runs and the users after the undo again. Ported from an earlier hand-curated fault catalog (memcached poisoned entries, garbage_bytes, hotel capacity keys). A generic memcached poisoned-entries template does not exist yet; promote when one is added.'

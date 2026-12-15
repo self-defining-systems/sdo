@@ -1,0 +1,36 @@
+name: dependency-writes-blocked-mongo
+description: "Locks the MongoDB server for writes (fsyncLock): reads work, every write waits until the lock is released"
+why: "A backup tool locks the database for a consistent snapshot and fails before it releases the lock. Reads keep working while every write waits."
+fault_type: unavailable
+location: dependency
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: mechanical
+match:
+  kind: dependency
+  attrs: {kind: "mongo", workload: "*", client_workloads: "*"}
+requires: "a standalone mongod reachable without credentials from inside its pod"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: mongo
+  statement: "var r = db.getSiblingDB(\"admin\").fsyncLock(); if (!r.ok) { throw new Error(r.errmsg); }"
+  undo: "var a = db.getSiblingDB(\"admin\"); var n = 0; while (a.runCommand({currentOp: 1}).fsyncLock === true && n < 20) { a.fsyncUnlock(); n++; }"
+  check: "print(db.getSiblingDB(\"admin\").runCommand({currentOp: 1}).fsyncLock === true ? 1 : 0)"
+symptom: "Reads work; every insert, update and delete hangs until the client gives up, so writing requests are slow and then fail"
+root_cause:
+  summary: "Workload {{target.workload}} is fsync-locked: it accepts connections and reads but blocks every write"
+  component: "{{target.workload}}"
+  mechanism: read-only
+evidence:
+  - signal: "Workload {{target.workload}} reports an active fsync lock"
+    store: {workload: "{{target.workload}}", protocol: "mongo", query: "print(db.getSiblingDB(\"admin\").runCommand({currentOp: 1}).fsyncLock)"}
+    expect: "true"
+fixes:
+  - name: "Release the fsync lock on {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl: ["exec", "{{target.workload}}", "--", "sh", "-c", "if command -v mongosh >/dev/null 2>&1; then exec mongosh --quiet --eval \"$0\"; else exec mongo --quiet --eval \"$0\"; fi", "var a = db.getSiblingDB(\"admin\"); var n = 0; while (a.runCommand({currentOp: 1}).fsyncLock === true && n < 20) { a.fsyncUnlock(); n++; }"]
+legitimate_removals: ["Run db.fsyncUnlock() until the lock count is zero; a restart of the server also clears it (and loses data held only in the pod)"]
+rationale: "the analogue of the SQL read-only entries for MongoDB: a lock nests, so undo unlocks until none is left. Clients log nothing while their writes wait (the callers time out first: measured on the social network, compose answers HTTP 500 after 10 s and the user-timeline service logs no error), so the only reliable signal is the lock itself. Closest generic fault: dependency-writes-rejected-mongo, where writes fail at once with an error instead of waiting."

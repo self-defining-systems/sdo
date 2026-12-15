@@ -1,0 +1,8 @@
+name: sock-shop
+up: ./up.sh
+down: ./down.sh
+images: ./images.sh
+entry:
+  service: front-end   # up.sh must make it type NodePort, with the nodePort left for Kubernetes to pick
+  port: 80
+journeys: journeys.yaml

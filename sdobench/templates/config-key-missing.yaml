@@ -1,0 +1,39 @@
+name: config-key-missing
+description: Removes one key from a ConfigMap that a workload reads (env, envFrom or a mounted file)
+why: "A config cleanup removes a key that looks unused but that one workload still reads. The workload fails at its next start or the next time it re-reads the file."
+fault_type: unavailable
+location: config
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: config
+  attrs: {object: "configmap/*", key: "*", value_json: "*", via: [env, envFrom, file], workload: "*", container: "*"}
+requires: a workload that reads a ConfigMap key
+action: patch-field
+args:
+  object: "{{target.object}}"
+  path: [data, "{{target.key}}"]
+  op: remove
+symptom: Running pods keep what they read at start; a replaced pod fails to start when the key is referenced explicitly (CreateContainerConfigError) or starts without the value when it comes from envFrom or a file
+root_cause:
+  summary: "Key {{target.key}} was removed from {{target.object}}, which {{target.workload}} reads"
+  component: "{{target.workload}}"
+  mechanism: config-missing
+evidence:
+  - signal: "Object {{target.object}} has no key {{target.key}}"
+    kubectl: [get, "{{target.object}}", -o, 'go-template={{with .data}}{{index . "{{target.key}}"}}{{else}}<no value>{{end}}']
+    expect: '^<no value>$'
+  - signal: "Pods of {{target.workload}} cannot start for the missing key"
+    kubectl: [get, events, -o, 'jsonpath={.items[*].message}']
+    expect: "couldn't find key {{target.key}}"
+fixes:
+  - name: "Put key {{target.key}} back into {{target.object}} and restart {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [patch, "{{target.object}}", --type=merge, -p, '{"data":{"{{target.key}}":{{target.value_json}}}}']
+      - kubectl: [rollout, restart, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Restore the key (re-apply the ConfigMap from source)]
+rationale: the removed key is only noticed when a pod is replaced, so check-instance replaces one pod of the workload after the injection; a Secret key goes through secret-key-missing because its value cannot be restored from the target map

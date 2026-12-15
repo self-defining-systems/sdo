@@ -1,0 +1,63 @@
+# hotelReservation journeys. Frontend is a plain HTTP GET API (no body, no auth token).
+# Users: stored username is "Cornell_" + hex(ascii bytes of i), password is the decimal i
+# repeated 10 times.
+rate: 15
+journeys:
+  - name: search
+    weight: 30
+    request: {method: GET, path: "/hotels?inDate=2015-04-{{rand_int 10 14}}&outDate=2015-04-{{rand_int 15 24}}&lat={{rand_float 38.00 38.05}}&lon={{rand_float -122.12 -122.07}}"}
+    expect: {status: [200], body_contains: ["FeatureCollection"]}
+  - name: recommend-dis
+    weight: 10
+    request: {method: GET, path: "/recommendations?require=dis&lat={{rand_float 38.00 38.05}}&lon={{rand_float -122.12 -122.07}}"}
+    expect: {status: [200], body_contains: ["FeatureCollection"]}
+  - name: recommend-rate
+    weight: 10
+    request: {method: GET, path: "/recommendations?require=rate&lat={{rand_float 38.00 38.05}}&lon={{rand_float -122.12 -122.07}}"}
+    expect: {status: [200], body_contains: ["FeatureCollection"]}
+  - name: recommend-price
+    weight: 10
+    request: {method: GET, path: "/recommendations?require=price&lat={{rand_float 38.00 38.05}}&lon={{rand_float -122.12 -122.07}}"}
+    expect: {status: [200], body_contains: ["FeatureCollection"]}
+  - name: login-user0
+    weight: 4
+    request: {method: GET, path: "/user?username=Cornell_30&password=0000000000"}
+    expect: {status: [200], body_contains: ["Login successfully!"]}
+  - name: login-user1
+    weight: 4
+    request: {method: GET, path: "/user?username=Cornell_31&password=1111111111"}
+    expect: {status: [200], body_contains: ["Login successfully!"]}
+  - name: login-user2
+    weight: 4
+    request: {method: GET, path: "/user?username=Cornell_32&password=2222222222"}
+    expect: {status: [200], body_contains: ["Login successfully!"]}
+  - name: login-user3
+    weight: 4
+    request: {method: GET, path: "/user?username=Cornell_33&password=3333333333"}
+    expect: {status: [200], body_contains: ["Login successfully!"]}
+  - name: login-user4
+    weight: 4
+    request: {method: GET, path: "/user?username=Cornell_34&password=4444444444"}
+    expect: {status: [200], body_contains: ["Login successfully!"]}
+  - name: login-badpass
+    weight: 2
+    request: {method: GET, path: "/user?username=Cornell_30&password=wrongpassword"}
+    expect: {status: [200], body_contains: ["Failed. Please check your username and password."]}
+  - name: reserve-one-room
+    weight: 8
+    write: true
+    vars:
+      hotel: "{{pick 1,2,3,4,5,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78}}"
+      year: "{{rand_int 2100 9990}}"
+      month: "{{rand_int 10 12}}"
+    request:
+      method: GET
+      path: "/reservation?inDate={{year}}-{{month}}-10&outDate={{year}}-{{month}}-12&hotelId={{hotel}}&customerName=fz-{{uuid}}&username=Cornell_30&password=0000000000&number=1"
+    expect: {status: [200], body_contains: ["Reserve successfully!"]}
+    # No read API for reservations: ask for all 200 rooms of the same hotel/dates;
+    # "Already reserved" proves the 1-room write consumed capacity.
+    readback:
+      request:
+        method: GET
+        path: "/reservation?inDate={{year}}-{{month}}-10&outDate={{year}}-{{month}}-12&hotelId={{hotel}}&customerName=fz-readback&username=Cornell_30&password=0000000000&number=200"
+      expect: {status: [200], body_contains: ["Already reserved"]}

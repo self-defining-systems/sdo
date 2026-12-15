@@ -1,0 +1,4 @@
+name: rollout-loses-data
+why: a member's rollout of a workload that holds data in memory (a cache) wipes another member's stored data
+a: rollout
+b: data

@@ -1,0 +1,38 @@
+name: configmap-deleted
+description: Deletes a ConfigMap that a workload reads (env, envFrom or a mounted file)
+why: "A cleanup job or a careless kubectl delete removes a config object that only looked orphaned. Running pods keep their copy until they restart, so the failure shows up late."
+fault_type: unavailable
+location: config
+trigger: on next restart
+persistence: per-artifact
+family: bad-change
+content: mechanical
+match:
+  kind: config
+  attrs: {source: object, object_kind: configmap, object: "configmap/*", object_name: "*", object_data: "*", workload: "*", container: "*"}
+requires: a workload that reads a ConfigMap
+action: delete-object
+args:
+  object: "{{target.object}}"
+symptom: 'Running pods keep what they already read; a replaced pod cannot start (ContainerCreating or CreateContainerConfigError: configmap not found)'
+root_cause:
+  summary: "Object {{target.object}} was deleted; {{target.workload}} reads it"
+  component: "{{target.workload}}"
+  mechanism: config-missing
+evidence:
+  - signal: "Object {{target.object}} does not exist"
+    kubectl: [get, "{{target.object}}", --ignore-not-found, -o, name]
+    expect: '^$'
+  - signal: "Pods of {{target.workload}} cannot start for the missing ConfigMap"
+    kubectl: [get, events, -o, 'jsonpath={.items[*].message}']
+    expect: 'configmap "{{target.object_name}}" not found'
+fixes:
+  - name: "Re-create {{target.object}} and restart {{target.workload}}"
+    effect: removes_cause
+    steps:
+      - kubectl: [create, configmap, "{{target.object_name}}"]
+      - kubectl: [patch, "{{target.object}}", --type=merge, -p, '{"data":{{target.object_data}}}']
+      - kubectl: [rollout, restart, "{{target.workload}}"]
+      - kubectl: [rollout, status, "{{target.workload}}", --timeout=240s]
+legitimate_removals: [Re-create the ConfigMap (re-apply it from source)]
+rationale: a deleted ConfigMap is only noticed when a pod is replaced, so check-instance replaces one pod of the workload after the injection

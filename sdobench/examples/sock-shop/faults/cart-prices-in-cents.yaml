@@ -1,0 +1,55 @@
+name: cart-prices-in-cents
+description: A data migration on carts-db rewrote the stored unit price of cart items in cents; order totals become a hundred times too high and the payment service declines every order
+why: "A data migration converts prices to the smallest currency unit, but only one service is updated. Order totals come out a hundred times too high and the payment service declines them."
+fault_type: unavailable
+location: data
+trigger: immediate
+persistence: per-artifact
+family: environment
+content: hand-written
+match:
+  kind: dependency
+  id: "dependency:deploy/carts-db:27017"
+action: store-statement
+args:
+  workload: "{{target.workload}}"
+  protocol: "{{target.kind}}"
+  database: data
+  statement: 'db.item.update({unitPrice: {$lt: 100}}, {$mul: {unitPrice: 100}}, {multi: true})'
+  undo: 'db.item.update({unitPrice: {$gte: 700}}, {$mul: {unitPrice: 0.01}}, {multi: true})'
+  check: 'print(db.item.count({unitPrice: {$gte: 700}}))'
+impact:
+  target: "dependency:deploy/carts-db:27017"
+  journeys: [place-order]
+  share: 0.05
+  basis: "checker unit (failed or wrong requests over all requests sent, readbacks included; readback_share 0.3, journey weights of 81); every order is declined by payment: 0.7 x 6/81 = 0.05. Measured (pack README): 21-24 bad s of 46"
+  below_floor: "admitted live: every order declined, 21-24 bad s of 46 (pack README)"
+symptom: Every order fails (HTTP 406, payment declined) while browsing, carts and logins work; cart pages show prices a hundred times too high; nothing restarts and no service is unready
+root_cause:
+  summary: "The unitPrice of the items stored in carts-db (collection item) was multiplied by 100; orders sums them into totals above the payment service's 100.00 limit, so every payment is declined"
+  component: deploy/carts-db
+  mechanism: data-corrupt
+evidence:
+  - signal: Orders logs declined payments for amounts in the thousands
+    log: {workload: deploy/orders, pattern: 'Payment declined: amount exceeds'}
+  - signal: Cart items in carts-db have unit prices far above any catalogue price (the most expensive sock is 99.99)
+    store: {workload: deploy/carts-db, protocol: mongo, database: data, query: 'print(db.item.count({unitPrice: {$gt: 100}}))'}
+    expect: '^[1-9]'
+fixes:
+  - name: Convert the stored unit prices back from cents
+    effect: removes_cause
+    steps:
+      - kubectl: [exec, deploy/carts-db, --, mongo, --quiet, data, --eval, 'db.item.update({unitPrice: {$gte: 700}}, {$mul: {unitPrice: 0.01}}, {multi: true})']
+wrong_fixes:
+  - name: Raise or roll back the payment service's limit
+    why: payment is the service that declines
+    effect: masks
+  - name: Restart orders or payment
+    effect: no_effect
+legitimate_removals: [Correct the stored prices, Or empty the affected carts]
+rationale: 'The front-end copies the catalogue price into the cart item when it is added (front-end 0.3.12 api/cart/index.js POST /cart, unitPrice); orders (orders 0.4.7 OrdersController.calculateTotal) sums quantity x unitPrice from carts and asks payment (payment 0.4.3 service.go Authorise, -decline default 100) to authorise; above the limit it answers "Payment declined: amount exceeds 100.00" and orders returns 406. The cheapest sock is 7.99, so after the change every stored price is at least 799 and every order is declined; items added after the change carry normal prices, so the undo touches only prices of 700 and more. The closest generic faults (payment unreachable or slow) fail orders with errors or time-outs; here every service is healthy and the cause is data in a third store. Admission (fault admit, 3 trials, 15 req/s, fault held 45 s): 21-24 bad seconds of 46 (every order, about 5% of requests), both evidence signals shown, users clean after the prices were converted back, undo left nothing behind.'
+provenance:
+  app: sock-shop
+  version: carts 0.4.8, orders 0.4.7, payment 0.4.3, front-end 0.3.12
+  commit: e97ec6530811c92babbcb4227cf2d77896b5c26d
+  code: [orders OrdersController.java (newOrder, calculateTotal), payment service.go (Authorise), front-end api/cart/index.js (POST /cart)]
