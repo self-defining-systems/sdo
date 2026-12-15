@@ -114,10 +114,10 @@ def config(tmp_path: Path, problems: list[tuple[str, str]], **changes: object) -
         "memory_endpoints": endpoints,
         "build": "h1",
         "hosts": {
-            "chelan5": {"prefix": "c5", "lease": "pool-c5", "work_root": "/w5", "code_root": "/c", "python": "/p"},
-            "chelan4": {
+            "host-a": {"prefix": "c5", "lease": "pool-c5", "work_root": "/w5", "code_root": "/c", "python": "/p"},
+            "host-b": {
                 "prefix": "c4",
-                "address": "192.168.1.107",
+                "address": "192.0.2.10",
                 "lease": "pool-c4",
                 "work_root": "/w4",
                 "code_root": "/c",
@@ -134,7 +134,7 @@ def config(tmp_path: Path, problems: list[tuple[str, str]], **changes: object) -
 def scheduler(
     tmp_path: Path, problems: list[tuple[str, str]], script: Script | None = None, **changes: object
 ) -> tuple[Scheduler, dict[str, FakeHost], list[str]]:
-    hosts = {name: FakeHost(name, cores=8, script=script or {}) for name in ("chelan5", "chelan4")}
+    hosts = {name: FakeHost(name, cores=8, script=script or {}) for name in ("host-a", "host-b")}
     posts: list[str] = []
     cfg = config(tmp_path, problems, **changes)
     return Scheduler(cfg, hosts, LaneRegistry(cfg.registry), posts.append), hosts, posts
@@ -154,7 +154,7 @@ def test_four_pairs_across_two_lanes_on_each_host(tmp_path: Path) -> None:
     assert summary["done"] == 4
     assert summary["held"] == 0
     lanes = LaneRegistry(tmp_path / "lanes.json").read().lanes
-    assert sorted(lane.host for lane in lanes) == ["chelan4", "chelan4", "chelan5", "chelan5"]
+    assert sorted(lane.host for lane in lanes) == ["host-a", "host-a", "host-b", "host-b"]
     assert all(lane.state == "ready" for lane in lanes)
     assert all(host.max_preparing_seen <= 2 for host in hosts.values())
     pairs = [argv for host in hosts.values() for _, argv in host.spawned if "pair" in argv]
@@ -237,7 +237,7 @@ def test_status_line_counts(tmp_path: Path) -> None:
     final = [post for post in posts if post.startswith("STATUS ")][-1]
     assert "pairs done=4/4" in final
     assert "held=0" in final
-    assert "chelan4" in final
+    assert "host-b" in final
 
 
 def test_redeploy_runs_redeploy_steps_on_the_same_lane(tmp_path: Path) -> None:
@@ -246,11 +246,11 @@ def test_redeploy_runs_redeploy_steps_on_the_same_lane(tmp_path: Path) -> None:
         tmp_path, problems, redeploy_steps=[["retire", "{previous_app}", "{app}", "{run_dir}"]]
     )
     for host in hosts.values():
-        host.cores = 4 if host.name == "chelan5" else 0  # room for exactly one lane
+        host.cores = 4 if host.name == "host-a" else 0  # room for exactly one lane
     assert run(pool)["done"] == 2
     [lane] = LaneRegistry(tmp_path / "lanes.json").read().lanes
     assert (lane.id, lane.app) == ("c5-l0", "social_network")
-    specs = [json.loads(hosts["chelan5"].files[a[a.index("--spec") + 1]]) for _, a in hosts["chelan5"].spawned]
+    specs = [json.loads(hosts["host-a"].files[a[a.index("--spec") + 1]]) for _, a in hosts["host-a"].spawned]
     deploys = [spec for spec in specs if "steps" in spec]
     assert deploys[0]["steps"] == [["true"]]
     assert deploys[1]["steps"] == [["retire", "hotel_reservation", "social_network", str(lane.run_dir)]]

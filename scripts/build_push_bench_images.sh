@@ -19,15 +19,15 @@
 #   * every step is skipped when its result already exists: the build when the images
 #     for <sha> are in the local daemon, a host's copy when its image ID matches.
 #
-# Hosts: `chelan5` (this machine), `spokane1`, `chelan4` (via the `dock` jump host) are
-# known. Any other `name[=jump][:registry_port]` is an ssh host with a registry on
-# 127.0.0.1:5001 (override with :port). The local host is `local` or this machine's
-# short hostname.
+# Hosts: each `name[=jump][:registry_port]` is an ssh host (reached through the optional
+# jump host) with a registry on 127.0.0.1:5001 (override with :port). The local host is
+# `local`, this machine's short hostname, or $SDO_LOCAL_HOST.
 #
 # Environment:
 #   SDO_BENCH_WORKTREE_ROOT  where bench-sdo-<sha8> worktrees live (default: the repo's parent directory)
 #   SDO_BENCH_LOG_DIR        build and smoke-gate logs (default: $TMPDIR or /tmp)
 #   SDO_BENCH_PARALLEL       image pushes and pulls per host at once (default and maximum 3)
+#   SDO_LOCAL_HOST           another name that means this machine (default: none)
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -137,15 +137,10 @@ resolve_host() {
   name="${spec%%[=:]*}"
   [[ "${spec}" == *=* ]] && { jump="${spec#*=}"; jump="${jump%%:*}"; }
   [[ "${spec}" == *:* ]] && port="${spec##*:}"
-  case "${name}" in
-  chelan5 | local) is_local=1 ;;
-  chelan4)
-    [[ -z "${jump}" && "${spec}" != *=* ]] && jump=dock
-    [[ "${spec}" == *:* ]] || port=5301
-    ;;
-  *) is_local=0 ;;
-  esac
-  [[ "${name}" == "$(hostname -s)" ]] && is_local=1
+  is_local=0
+  if [[ "${name}" == local || "${name}" == "$(hostname -s)" || "${name}" == "${SDO_LOCAL_HOST:-local}" ]]; then
+    is_local=1
+  fi
   host_name="${name}"
   host_port="${port}"
   host_ssh_opts=(-o BatchMode=yes -o ControlPath=none)
